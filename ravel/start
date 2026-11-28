@@ -91,7 +91,11 @@ echo "start: MemTotal ${mem_kb} kB, decoded cache ${decoded_cache_bytes} bytes" 
 # shellcheck disable=SC2206
 tuned_args=(${RAVEL_TUNED_ARGS:-})
 
+# --no-declared-stat-aggregates: the server is a producer of the column sums
+# too (a flush or a compaction writes them), so it withholds them as ./load
+# does. See the comment there.
 nohup "$RAVEL_SERVER" \
+    --no-declared-stat-aggregates \
     --store s3 \
     --s3-auth static \
     --tenant-hash-unkeyed \
