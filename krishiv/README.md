@@ -6,8 +6,9 @@ runs embedded in Python (`pip install krishiv`).
 
 The entry keeps one Krishiv session alive in a small FastAPI server (`server.py`),
 as an application embedding the engine would, and queries the Parquet files in
-place: `load` only registers the `hits` view, with `EventTime` and `EventDate`
-converted by `timestamp_seconds` and `date_from_unix_date`. The partitioned files
+place: `load` only registers the `hits` view, with `EventTime`, `ClientEventTime`,
+`LocalEventTime` and `EventDate` converted by `timestamp_seconds` and
+`date_from_unix_date`. The partitioned files
 store strings as `BINARY`, so the session sets `spark.sql.parquet.binaryAsString`.
 The timing covers the full result, materialized as an Arrow table.
 

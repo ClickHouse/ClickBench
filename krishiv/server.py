@@ -46,12 +46,10 @@ def load():
     start = timeit.default_timer()
     data_bytes = parquet_bytes()
     session.read.parquet(PARQUET).createOrReplaceTempView("hits_raw")
-    # EventTime is stored as Unix seconds and EventDate as days since the
+    # The times are stored as Unix seconds and EventDate as days since the
     # epoch; expose them as TIMESTAMP and DATE, keeping the column order.
-    exprs = {
-        "EventTime": "timestamp_seconds(EventTime) AS EventTime",
-        "EventDate": "date_from_unix_date(EventDate) AS EventDate",
-    }
+    exprs = {c: f"timestamp_seconds({c}) AS {c}" for c in ("EventTime", "ClientEventTime", "LocalEventTime")}
+    exprs["EventDate"] = "date_from_unix_date(EventDate) AS EventDate"
     select = ", ".join(exprs.get(c, c) for c in session.table("hits_raw").columns)
     session.sql(f"CREATE OR REPLACE TEMPORARY VIEW hits AS SELECT {select} FROM hits_raw")
     return {"elapsed": round(timeit.default_timer() - start, 3)}
