@@ -12,8 +12,22 @@ if [ ! -x ./parseable ]; then
     # equal Int64". Net effect: 0 rows loaded, every query returns 0.
     # v2.7.2 fixes the inference; verified locally end-to-end against
     # the bundled static_schema.json and hits.json.
+    case "$(uname -m)" in
+        x86_64|amd64)
+            target="x86_64-unknown-linux-gnu"
+            ;;
+        aarch64|arm64)
+            target="aarch64-unknown-linux-gnu"
+            ;;
+        *)
+            echo "Unsupported architecture: $(uname -m)" >&2
+            exit 1
+            ;;
+    esac
+
+    binary="Parseable_OSS_${target}"
     wget --continue --progress=dot:giga \
-        https://github.com/parseablehq/parseable/releases/download/v3.2.8/Parseable_OSS_x86_64-unknown-linux-gnu
-    mv Parseable_OSS_x86_64-unknown-linux-gnu parseable
+        "https://github.com/parseablehq/parseable/releases/download/v3.2.8/${binary}"
+    mv "$binary" parseable
     chmod +x parseable
 fi
