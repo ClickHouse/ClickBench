@@ -15,4 +15,4 @@ The ClickBench scripts install PostgreSQL 18 from PGDG, build `pg_yaap` from sou
 Environment overrides for `install`:
 - `PGVERSION` (default: `18`)
 - `PG_YAAP_REPO` (default: `https://github.com/yuuch/pg_yaap.git`)
-- `PG_YAAP_REF` (default: `branch4clickbench`)
+- `PG_YAAP_REF` (default: `v0.0.2`)
