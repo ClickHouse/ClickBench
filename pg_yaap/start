@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+PGVERSION="${PGVERSION:-18}"
+if sudo -u postgres psql --tuples-only --no-align -c "SELECT 1" >/dev/null 2>&1; then
+  exit 0
+fi
+
+sudo systemctl start "postgresql@${PGVERSION}-main"
+
+for _ in $(seq 1 60); do
+  if sudo -u postgres psql --tuples-only --no-align -c "SELECT 1" >/dev/null 2>&1; then
+    exit 0
+  fi
+  sleep 1
+done
+
+echo "PostgreSQL ${PGVERSION} did not become ready in time" >&2
+exit 1
