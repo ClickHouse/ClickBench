@@ -56,7 +56,7 @@ def load():
     # The partitioned files store strings as BYTE_ARRAY without a UTF8
     # annotation, so they are read as Binary; cast them back to String.
     hits = pl.scan_parquet(parquet_glob).with_columns(
-        pl.col(pl.Binary).cast(pl.String),
+        pl.col(pl.Binary).cast(pl.String, strict=False),
         (pl.col("EventTime") * int(1e6)).cast(pl.Datetime(time_unit="us")),
         pl.col("EventDate").cast(pl.Date),
     )
