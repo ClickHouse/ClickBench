@@ -1267,7 +1267,7 @@
    "data_size_after": 95127967211,
    "total_time": 2191.914,
    "penalized_time": 5641.914,
-   "geomean": 1.0,
+   "geomean": 1.0356,
    "counts": {
     "ok": 276,
     "error": 20,
@@ -4106,15 +4106,3142 @@
      "reported_time": 42.75
     }
    ]
-  }
- ],
- "missing": [
+  },
   {
    "directory": "parseable",
+   "system": "Parseable (Parquet, partitioned)",
    "machine": "c6a.4xlarge",
-   "error": "the run failed without a result"
+   "proprietary": "no",
+   "tuned": "no",
+   "tags": [
+    "Rust",
+    "column-oriented"
+   ],
+   "repo": "nikhilsinhaparseable/ClickBench",
+   "branch": "update/parseable-v3.2.8",
+   "commit": "794ecba4a55ac359b4f7447a14dc3232c72aeff9",
+   "translator": "codex-cli:default",
+   "translations": {
+    "q001": "WITH base AS (SELECT COALESCE(NULLIF(TRIM(\"UTMMedium\"), ''), 'unknown') AS medium_name, COALESCE(NULLIF(TRIM(\"OpenstatCampaignID\"), ''), 'unknown') AS campaign_name, COALESCE(\"SearchEngineID\", 0) AS search_engine_id, COALESCE(\"Interests\", 0) AS interest_code, \"GoodEvent\" FROM hits WHERE \"UTMMedium\" <> '' OR \"OpenstatCampaignID\" <> ''), qualified AS (SELECT medium_name, search_engine_id, interest_code, COUNT(*) AS views, COALESCE(SUM(\"GoodEvent\"), 0) AS good_hits, COUNT(DISTINCT campaign_name) AS campaigns FROM base GROUP BY medium_name, search_engine_id, interest_code HAVING COUNT(*) >= 9 AND COUNT(DISTINCT campaign_name) >= 2), ranked AS (SELECT medium_name, search_engine_id, interest_code, views, good_hits, campaigns, ROW_NUMBER() OVER (PARTITION BY medium_name ORDER BY good_hits DESC, views DESC, campaigns DESC, search_engine_id ASC, interest_code ASC) AS zenith_rank FROM qualified) SELECT medium_name, search_engine_id, interest_code, views, good_hits, campaigns, zenith_rank FROM ranked WHERE zenith_rank <= 2 ORDER BY medium_name ASC, zenith_rank ASC, search_engine_id ASC, interest_code ASC, views DESC, good_hits DESC, campaigns DESC LIMIT 100",
+    "q002": "WITH daily_campaign AS (SELECT \"EventDate\" AS event_date, \"UTMCampaign\" AS campaign, COUNT(*) AS hit_count, SUM(CASE WHEN \"IsDownload\" <> 0 THEN 1 ELSE 0 END) AS downloads FROM hits WHERE \"EventDate\" >= '2013-07-02' AND \"EventDate\" <= '2013-07-29' AND \"UTMCampaign\" <> '' GROUP BY \"EventDate\", \"UTMCampaign\") SELECT a.event_date, a.campaign, a.hit_count FROM daily_campaign AS a WHERE a.downloads = 0 AND NOT EXISTS (SELECT 1 FROM daily_campaign AS b WHERE b.campaign = a.campaign AND b.event_date < a.event_date AND b.downloads > 0) ORDER BY a.campaign, a.event_date LIMIT 75",
+    "q003": "WITH model_users AS (SELECT COALESCE(\"MobilePhone\", 0) AS phone_code, COALESCE(NULLIF(TRIM(\"MobilePhoneModel\"), ''), 'unknown') AS model_name, COUNT(DISTINCT COALESCE(\"UserID\", 0)) AS users FROM hits WHERE \"IsMobile\" = 1 AND \"MobilePhoneModel\" <> '' GROUP BY COALESCE(\"MobilePhone\", 0), COALESCE(NULLIF(TRIM(\"MobilePhoneModel\"), ''), 'unknown')) SELECT m.phone_code, m.model_name, m.users FROM model_users AS m WHERE m.users = (SELECT MAX(m2.users) FROM model_users AS m2 WHERE m2.phone_code = m.phone_code) ORDER BY m.phone_code ASC, m.model_name ASC, m.users DESC LIMIT 100",
+    "q004": "WITH daily_pages AS (SELECT \"EventDate\" AS event_day, COALESCE(\"OriginalURL\", '') AS original_url, COUNT(*) AS page_views, SUM(CASE WHEN \"IsEvent\" <> 0 THEN 1 ELSE 0 END) AS event_hits FROM hits WHERE \"EventDate\" >= CAST('2013-07-01' AS DATE) AND \"EventDate\" < CAST('2013-08-01' AS DATE) AND \"OriginalURL\" <> '' AND \"IsRefresh\" = 0 GROUP BY \"EventDate\", COALESCE(\"OriginalURL\", '')) SELECT event_day, original_url, page_views, event_hits, rn FROM (SELECT event_day, original_url, page_views, event_hits, ROW_NUMBER() OVER (PARTITION BY event_day ORDER BY event_hits DESC, page_views DESC, original_url) AS rn FROM daily_pages) AS ranked WHERE rn <= 3 ORDER BY event_day, rn, original_url LIMIT 100",
+    "q005": "WITH routes AS (SELECT \"RefererRegionID\" AS origin_region, \"URLRegionID\" AS destination_region, COUNT(*) AS route_hits, SUM(CASE WHEN \"GoodEvent\" <> 0 THEN 1 ELSE 0 END) AS route_good_hits FROM hits WHERE \"RefererRegionID\" <> 0 AND \"URLRegionID\" <> 0 GROUP BY \"RefererRegionID\", \"URLRegionID\" HAVING COUNT(*) >= 9), destination_funnel AS (SELECT \"URLRegionID\" AS region_id, COUNT(DISTINCT \"HID\") AS destination_actors, SUM(CASE WHEN \"IsDownload\" <> 0 THEN 1 ELSE 0 END) AS destination_downloads FROM hits WHERE \"URLRegionID\" <> 0 GROUP BY \"URLRegionID\") SELECT r.origin_region, r.destination_region, r.route_hits, r.route_good_hits, d.destination_actors, d.destination_downloads FROM routes AS r JOIN destination_funnel AS d ON r.destination_region = d.region_id ORDER BY r.route_hits DESC, r.origin_region, r.destination_region LIMIT 100",
+    "q006": "SELECT period_name, views, event_views FROM (SELECT 'kelp' AS period_name, COUNT(*) AS views, SUM(CASE WHEN \"IsEvent\" <> 0 THEN 1 ELSE 0 END) AS event_views FROM hits WHERE \"EventDate\" >= CAST('2013-07-01' AS DATE) AND \"EventDate\" < CAST('2013-07-08' AS DATE) UNION ALL SELECT 'aurora' AS period_name, COUNT(*) AS views, SUM(CASE WHEN \"IsEvent\" <> 0 THEN 1 ELSE 0 END) AS event_views FROM hits WHERE \"EventDate\" >= CAST('2013-07-12' AS DATE) AND \"EventDate\" < CAST('2013-07-19' AS DATE) UNION ALL SELECT 'onyx' AS period_name, COUNT(*) AS views, SUM(CASE WHEN \"IsEvent\" <> 0 THEN 1 ELSE 0 END) AS event_views FROM hits WHERE \"EventDate\" >= CAST('2013-07-24' AS DATE) AND \"EventDate\" < CAST('2013-07-31' AS DATE)) AS periods ORDER BY period_name",
+    "q007": "SELECT COALESCE(\"UserAgent\", 0) AS user_agent, COUNT(*) AS views, COUNT(DISTINCT COALESCE(\"OriginalURL\", '')) AS distinct_pages FROM hits WHERE COALESCE(\"UserAgentMajor\", 0) IN (SELECT COALESCE(\"UserAgentMajor\", 0) FROM hits WHERE \"OriginalURL\" LIKE '%.html%' GROUP BY COALESCE(\"UserAgentMajor\", 0) HAVING COUNT(*) > 100) AND \"IsRefresh\" = 0 GROUP BY COALESCE(\"UserAgent\", 0) ORDER BY views DESC, user_agent LIMIT 60",
+    "q008": "WITH daily_campaign AS (SELECT \"EventDate\" AS event_day, \"OpenstatCampaignID\" AS campaign_id, COUNT(*) AS hit_count FROM hits WHERE \"OpenstatCampaignID\" <> '' AND \"EventDate\" >= '2013-07-01' AND \"EventDate\" <= '2013-07-31' GROUP BY \"EventDate\", \"OpenstatCampaignID\") SELECT d.event_day, d.campaign_id, d.hit_count FROM daily_campaign AS d WHERE d.hit_count = (SELECT MAX(x.hit_count) FROM daily_campaign AS x WHERE x.campaign_id = d.campaign_id) ORDER BY d.hit_count DESC, d.campaign_id ASC, d.event_day ASC LIMIT 100",
+    "q009": "WITH user_days AS (SELECT \"UserID\", \"EventDate\", COUNT(*) AS day_hits FROM hits WHERE \"EventDate\" >= '2013-07-01' AND \"EventDate\" <= '2013-07-31' GROUP BY \"UserID\", \"EventDate\") SELECT d.\"EventDate\", COUNT(*) AS returning_users, SUM(d.day_hits) AS returning_hits FROM user_days AS d WHERE EXISTS (SELECT 1 FROM user_days AS p WHERE p.\"UserID\" = d.\"UserID\" AND p.\"EventDate\" < d.\"EventDate\") GROUP BY d.\"EventDate\" ORDER BY d.\"EventDate\" ASC",
+    "q010": "WITH funnel AS (SELECT \"UTMSource\" AS utm_source, \"UTMCampaign\" AS campaign, COUNT(DISTINCT \"HID\") AS entrants, COUNT(DISTINCT CASE WHEN \"IsNotBounce\" <> 0 THEN \"HID\" ELSE NULL END) AS engaged_actors, SUM(CASE WHEN \"IsDownload\" <> 0 THEN 1 ELSE 0 END) AS downloads FROM hits WHERE \"UTMSource\" <> '' AND \"UTMCampaign\" <> '' GROUP BY \"UTMSource\", \"UTMCampaign\" HAVING COUNT(*) >= 13), ranked AS (SELECT utm_source, campaign, entrants, engaged_actors, downloads, RANK() OVER (PARTITION BY utm_source ORDER BY engaged_actors DESC, downloads DESC, entrants DESC, campaign) AS source_rank FROM funnel) SELECT utm_source, campaign, entrants, engaged_actors, downloads, source_rank FROM ranked WHERE source_rank <= 4 ORDER BY utm_source, source_rank, campaign LIMIT 100",
+    "q011": "WITH daily_campaigns AS (SELECT COALESCE(\"EventDate\", CAST('2013-07-01' AS DATE)) AS event_day, COALESCE(NULLIF(TRIM(\"OpenstatCampaignID\"), ''), 'unknown') AS campaign_name, COUNT(*) AS views FROM hits WHERE \"OpenstatCampaignID\" <> '' GROUP BY COALESCE(\"EventDate\", CAST('2013-07-01' AS DATE)), COALESCE(NULLIF(TRIM(\"OpenstatCampaignID\"), ''), 'unknown')) SELECT d.event_day, d.campaign_name, d.views FROM daily_campaigns AS d WHERE d.views = (SELECT MAX(x.views) FROM daily_campaigns AS x WHERE x.event_day = d.event_day) ORDER BY d.event_day ASC, d.campaign_name ASC, d.views DESC LIMIT 100",
+    "q012": "SELECT y.\"RegionID\", y.younger_users, COALESCE(o.older_users, 0) AS older_users, y.younger_engaged_hits, COALESCE(o.older_engaged_hits, 0) AS older_engaged_hits FROM (SELECT \"RegionID\", COUNT(DISTINCT \"UserID\") AS younger_users, SUM(CASE WHEN \"IsNotBounce\" <> 0 THEN 1 ELSE 0 END) AS younger_engaged_hits FROM hits WHERE \"RegionID\" IS NOT NULL AND \"Age\" IS NOT NULL AND \"Age\" < 35 GROUP BY \"RegionID\") AS y LEFT JOIN (SELECT \"RegionID\", COUNT(DISTINCT \"UserID\") AS older_users, SUM(CASE WHEN \"IsNotBounce\" <> 0 THEN 1 ELSE 0 END) AS older_engaged_hits FROM hits WHERE \"RegionID\" IS NOT NULL AND \"Age\" IS NOT NULL AND \"Age\" >= 35 GROUP BY \"RegionID\") AS o ON o.\"RegionID\" = y.\"RegionID\" ORDER BY y.younger_users DESC, older_users DESC, y.younger_engaged_hits DESC, older_engaged_hits DESC, y.\"RegionID\" LIMIT 50",
+    "q013": "WITH daily_buckets AS (SELECT COALESCE(\"EventDate\", CAST('2013-07-01' AS DATE)) AS event_day, CASE WHEN CHAR_LENGTH(COALESCE(\"Title\", '')) = 0 THEN 'empty' WHEN CHAR_LENGTH(COALESCE(\"Title\", '')) <= 20 THEN 'short' WHEN CHAR_LENGTH(COALESCE(\"Title\", '')) <= 60 THEN 'medium' ELSE 'long' END AS title_bucket, COUNT(*) AS daily_views FROM hits GROUP BY COALESCE(\"EventDate\", CAST('2013-07-01' AS DATE)), CASE WHEN CHAR_LENGTH(COALESCE(\"Title\", '')) = 0 THEN 'empty' WHEN CHAR_LENGTH(COALESCE(\"Title\", '')) <= 20 THEN 'short' WHEN CHAR_LENGTH(COALESCE(\"Title\", '')) <= 60 THEN 'medium' ELSE 'long' END HAVING COUNT(*) >= 10) SELECT title_bucket, COUNT(*) AS qualifying_days, MIN(daily_views) AS minimum_daily_views, MAX(daily_views) AS maximum_daily_views FROM daily_buckets GROUP BY title_bucket ORDER BY title_bucket ASC, qualifying_days DESC, minimum_daily_views ASC, maximum_daily_views ASC",
+    "q014": "WITH language_days AS (SELECT COALESCE(\"EventDate\", CAST('2013-07-01' AS DATE)) AS event_day, COALESCE(NULLIF(TRIM(\"BrowserLanguage\"), ''), 'unknown') AS language_name, COUNT(*) AS views, COUNT(DISTINCT COALESCE(\"URLHash\", 0)) AS pages FROM hits WHERE \"IsRefresh\" = 0 GROUP BY COALESCE(\"EventDate\", CAST('2013-07-01' AS DATE)), COALESCE(NULLIF(TRIM(\"BrowserLanguage\"), ''), 'unknown')), ranked AS (SELECT event_day, language_name, views, pages, ROW_NUMBER() OVER (PARTITION BY event_day ORDER BY views DESC, pages DESC, language_name ASC) AS language_rank FROM language_days) SELECT event_day, language_name, views, pages, language_rank FROM ranked WHERE language_rank <= 2 ORDER BY event_day ASC, language_rank ASC, language_name ASC, views DESC, pages DESC LIMIT 67",
+    "q015": "SELECT \"MobilePhoneModel\" AS model, COUNT(*) AS hit_count, COUNT(DISTINCT \"HID\") AS actors, SUM(CASE WHEN \"IsNotBounce\" <> 0 THEN 1 ELSE 0 END) AS nonbounce_hits FROM hits WHERE \"MobilePhoneModel\" <> '' AND \"MobilePhoneModel\" IN (SELECT \"MobilePhoneModel\" FROM hits WHERE \"MobilePhoneModel\" <> '' AND \"IsDownload\" <> 0 GROUP BY \"MobilePhoneModel\" HAVING COUNT(*) >= 3) GROUP BY \"MobilePhoneModel\" HAVING COUNT(DISTINCT \"HID\") >= 2 ORDER BY actors DESC, model LIMIT 25",
+    "q016": "SELECT original_url FROM (SELECT COALESCE(\"OriginalURL\", '') AS original_url FROM hits WHERE \"OriginalURL\" <> '' AND \"JavaEnable\" <> 0 GROUP BY COALESCE(\"OriginalURL\", '') HAVING COUNT(*) > 20 INTERSECT SELECT COALESCE(\"OriginalURL\", '') AS original_url FROM hits WHERE \"OriginalURL\" <> '' AND \"CookieEnable\" <> 0 GROUP BY COALESCE(\"OriginalURL\", '') HAVING COUNT(*) > 20) AS shared_pages ORDER BY original_url LIMIT 50",
+    "q017": "WITH model_languages AS (SELECT COALESCE(NULLIF(TRIM(\"MobilePhoneModel\"), ''), 'unknown') AS model_name, COALESCE(NULLIF(TRIM(\"BrowserLanguage\"), ''), 'unknown') AS language_name, COUNT(*) AS views FROM hits WHERE \"IsMobile\" = 1 AND \"MobilePhoneModel\" <> '' GROUP BY COALESCE(NULLIF(TRIM(\"MobilePhoneModel\"), ''), 'unknown'), COALESCE(NULLIF(TRIM(\"BrowserLanguage\"), ''), 'unknown')) SELECT m.model_name, m.language_name, m.views FROM model_languages AS m WHERE NOT EXISTS (SELECT 1 FROM model_languages AS rival WHERE rival.model_name = m.model_name AND rival.views > m.views) ORDER BY m.model_name ASC, m.language_name ASC, m.views DESC LIMIT 67",
+    "q018": "SELECT \"URLCategoryID\", \"NetMajor\", COUNT(*) AS hit_count, COUNT(DISTINCT \"URLHash\") AS landing_count FROM hits WHERE \"SearchPhrase\" <> '' AND \"CounterID\" = (SELECT \"CounterID\" FROM (SELECT \"CounterID\", COUNT(*) AS phrase_hits FROM hits WHERE \"SearchPhrase\" <> '' GROUP BY \"CounterID\" ORDER BY phrase_hits DESC, \"CounterID\" ASC LIMIT 1) AS ranked_counters) GROUP BY \"URLCategoryID\", \"NetMajor\" ORDER BY hit_count DESC, \"URLCategoryID\" ASC, \"NetMajor\" ASC LIMIT 100",
+    "q019": "WITH top_urls AS (SELECT COALESCE(\"URLHash\", 0) AS url_hash, COUNT(*) AS global_hits FROM hits WHERE \"URL\" <> '' GROUP BY COALESCE(\"URLHash\", 0) ORDER BY global_hits DESC, url_hash LIMIT 25) SELECT t.url_hash, t.global_hits, COUNT(*) AS july_hits, COUNT(DISTINCT h.\"RefererHash\") AS distinct_referers, SUM(CASE WHEN h.\"DontCountHits\" = 0 THEN 1 ELSE 0 END) AS countable_hits FROM top_urls AS t JOIN hits AS h ON COALESCE(h.\"URLHash\", 0) = t.url_hash WHERE h.\"EventDate\" >= '2013-07-01' AND h.\"EventDate\" <= '2013-07-31' GROUP BY t.url_hash, t.global_hits ORDER BY t.global_hits DESC, t.url_hash",
+    "q020": "WITH campaigns AS (SELECT COALESCE(NULLIF(TRIM(\"UTMMedium\"), ''), 'unknown') AS medium_name, COALESCE(NULLIF(TRIM(\"OpenstatCampaignID\"), ''), 'unknown') AS campaign_name, COUNT(*) AS views, COALESCE(SUM(\"GoodEvent\"), 0) AS good_hits FROM hits WHERE \"OpenstatCampaignID\" <> '' GROUP BY COALESCE(NULLIF(TRIM(\"UTMMedium\"), ''), 'unknown'), COALESCE(NULLIF(TRIM(\"OpenstatCampaignID\"), ''), 'unknown') HAVING COUNT(*) >= 4) SELECT c.medium_name, c.campaign_name, c.views, c.good_hits FROM campaigns AS c WHERE EXISTS (SELECT 1 FROM campaigns AS stronger WHERE stronger.medium_name = c.medium_name AND stronger.views > c.views) ORDER BY c.medium_name ASC, c.views DESC, c.good_hits DESC, c.campaign_name ASC LIMIT 67",
+    "q021": "WITH campaign_day AS (SELECT \"EventDate\" AS event_date, COALESCE(\"UTMCampaign\", '') AS campaign, COUNT(*) AS visits, SUM(CASE WHEN \"GoodEvent\" <> 0 THEN 1 ELSE 0 END) AS good_hits, SUM(CASE WHEN \"IsDownload\" <> 0 THEN 1 ELSE 0 END) AS downloads, COUNT(DISTINCT CASE WHEN \"IsNotBounce\" <> 0 THEN \"UserID\" ELSE NULL END) AS engaged_users FROM hits WHERE \"EventDate\" >= '2013-07-04' AND \"EventDate\" <= '2013-07-24' AND \"UTMCampaign\" <> '' GROUP BY \"EventDate\", COALESCE(\"UTMCampaign\", '') HAVING COUNT(*) >= 17), cascade_rows AS (SELECT event_date, campaign, visits, good_hits, downloads, engaged_users, LAG(good_hits) OVER (PARTITION BY campaign ORDER BY event_date) AS previous_good_hits FROM campaign_day) SELECT event_date, campaign, visits, good_hits, downloads, engaged_users, previous_good_hits FROM cascade_rows ORDER BY campaign, event_date LIMIT 80",
+    "q022": "WITH country_pages AS (SELECT COALESCE(\"BrowserCountry\", '') AS browser_country, COALESCE(\"OriginalURL\", '') AS original_url, COUNT(*) AS views FROM hits WHERE \"EventDate\" = CAST('2013-07-29' AS DATE) AND \"BrowserCountry\" <> '' AND \"OriginalURL\" <> '' AND \"IsRefresh\" = 0 GROUP BY COALESCE(\"BrowserCountry\", ''), COALESCE(\"OriginalURL\", '')) SELECT browser_country, original_url, views, rn FROM (SELECT browser_country, original_url, views, ROW_NUMBER() OVER (PARTITION BY browser_country ORDER BY views DESC, original_url) AS rn FROM country_pages) AS ranked WHERE rn <= 3 ORDER BY browser_country, rn, original_url LIMIT 100",
+    "q023": "WITH busy_counters AS (SELECT COALESCE(\"CounterID\", 0) AS counter_id, COUNT(*) AS views FROM hits GROUP BY COALESCE(\"CounterID\", 0) ORDER BY views DESC, counter_id ASC LIMIT 5) SELECT COALESCE(NULLIF(TRIM(\"Title\"), ''), 'untitled') AS title_name, COUNT(*) AS views, COUNT(DISTINCT COALESCE(\"URLHash\", 0)) AS pages FROM hits WHERE COALESCE(\"CounterID\", 0) IN (SELECT counter_id FROM busy_counters) GROUP BY COALESCE(NULLIF(TRIM(\"Title\"), ''), 'untitled') ORDER BY views DESC, pages DESC, title_name ASC LIMIT 67",
+    "q024": "SELECT country, COUNT(*) AS cohort_count, SUM(cohort_hits) AS total_hits, SUM(nonbounce_hits) AS total_nonbounce_hits, COUNT(DISTINCT social_network) AS social_networks FROM (SELECT \"BrowserCountry\" AS country, COALESCE(\"SocialNetwork\", '') AS social_network, COALESCE(\"IsMobile\", -1) AS mobile_flag, COUNT(*) AS cohort_hits, SUM(CASE WHEN \"IsNotBounce\" <> 0 THEN 1 ELSE 0 END) AS nonbounce_hits FROM hits WHERE \"BrowserCountry\" <> '' GROUP BY \"BrowserCountry\", COALESCE(\"SocialNetwork\", ''), COALESCE(\"IsMobile\", -1)) AS country_cohorts GROUP BY country HAVING SUM(cohort_hits) >= 31 ORDER BY total_hits DESC, country LIMIT 40",
+    "q025": "WITH daily_categories AS (SELECT \"EventDate\" AS event_day, \"URLCategoryID\", COUNT(*) AS hit_count FROM hits WHERE \"EventDate\" >= CAST('2013-07-01' AS DATE) AND \"EventDate\" < CAST('2013-08-01' AS DATE) GROUP BY \"EventDate\", \"URLCategoryID\") SELECT d.event_day, d.\"URLCategoryID\", d.hit_count FROM daily_categories AS d WHERE NOT EXISTS (SELECT 1 FROM daily_categories AS x WHERE x.event_day = d.event_day AND (x.hit_count > d.hit_count OR (x.hit_count = d.hit_count AND x.\"URLCategoryID\" < d.\"URLCategoryID\"))) ORDER BY d.event_day ASC, d.\"URLCategoryID\" ASC",
+    "q026": "SELECT source_kind, event_day, views FROM (SELECT 'search' AS source_kind, COALESCE(\"EventDate\", CAST('2013-07-01' AS DATE)) AS event_day, COUNT(*) AS views FROM hits WHERE \"SearchEngineID\" <> 0 GROUP BY COALESCE(\"EventDate\", CAST('2013-07-01' AS DATE)) UNION ALL SELECT 'advertising' AS source_kind, COALESCE(\"EventDate\", CAST('2013-07-01' AS DATE)) AS event_day, COUNT(*) AS views FROM hits WHERE \"AdvEngineID\" <> 0 GROUP BY COALESCE(\"EventDate\", CAST('2013-07-01' AS DATE)) UNION ALL SELECT 'tagged' AS source_kind, COALESCE(\"EventDate\", CAST('2013-07-01' AS DATE)) AS event_day, COUNT(*) AS views FROM hits WHERE \"HasGCLID\" = 1 GROUP BY COALESCE(\"EventDate\", CAST('2013-07-01' AS DATE))) AS source_days ORDER BY source_kind ASC, event_day ASC, views ASC LIMIT 100",
+    "q027": "WITH model_net AS (SELECT \"MobilePhoneModel\" AS model, COALESCE(\"NetMinor\", -1) AS net_minor, COUNT(*) AS cohort_hits, COUNT(DISTINCT \"HID\") AS actors FROM hits WHERE \"MobilePhoneModel\" <> '' GROUP BY \"MobilePhoneModel\", COALESCE(\"NetMinor\", -1)) SELECT a.model, a.net_minor, a.cohort_hits, a.actors FROM model_net AS a WHERE a.cohort_hits = (SELECT MAX(b.cohort_hits) FROM model_net AS b WHERE b.model = a.model) ORDER BY a.model, a.net_minor, a.cohort_hits, a.actors LIMIT 80",
+    "q028": "WITH user_day AS (SELECT \"UserID\", \"EventDate\", MAX(\"CookieEnable\") AS cookie_flag, MAX(\"IsMobile\") AS mobile_flag, COUNT(*) AS day_hits FROM hits GROUP BY \"UserID\", \"EventDate\"), bounds AS (SELECT \"UserID\", MIN(\"EventDate\") AS first_day, MAX(\"EventDate\") AS last_day FROM user_day GROUP BY \"UserID\"), transitions AS (SELECT CASE WHEN f.cookie_flag = 0 AND l.cookie_flag = 1 THEN 'enabled' WHEN f.cookie_flag = 1 AND l.cookie_flag = 0 THEN 'disabled' ELSE 'unchanged' END AS cookie_transition, CASE WHEN f.mobile_flag = 0 AND l.mobile_flag = 1 THEN 'became_mobile' WHEN f.mobile_flag = 1 AND l.mobile_flag = 0 THEN 'left_mobile' ELSE 'unchanged' END AS mobile_transition, f.day_hits AS first_hits, l.day_hits AS last_hits FROM bounds AS b JOIN user_day AS f ON f.\"UserID\" = b.\"UserID\" AND f.\"EventDate\" = b.first_day JOIN user_day AS l ON l.\"UserID\" = b.\"UserID\" AND l.\"EventDate\" = b.last_day) SELECT cookie_transition, mobile_transition, COUNT(*) AS user_count, SUM(first_hits) AS first_day_hits, SUM(last_hits) AS last_day_hits FROM transitions GROUP BY cookie_transition, mobile_transition ORDER BY cookie_transition ASC, mobile_transition ASC",
+    "q029": "WITH daily_pages AS (SELECT COALESCE(\"EventDate\", CAST('2013-07-01' AS DATE)) AS event_day, COALESCE(\"URLHash\", 0) AS page_hash, COUNT(*) AS views FROM hits WHERE \"EventDate\" >= CAST('2013-07-20' AS DATE) AND \"URL\" <> '' GROUP BY COALESCE(\"EventDate\", CAST('2013-07-01' AS DATE)), COALESCE(\"URLHash\", 0) HAVING COUNT(*) >= 4) SELECT d.event_day, d.page_hash, d.views FROM daily_pages AS d WHERE NOT EXISTS (SELECT 1 FROM hits AS earlier WHERE COALESCE(earlier.\"URLHash\", 0) = d.page_hash AND earlier.\"EventDate\" >= CAST('2013-07-01' AS DATE) AND earlier.\"EventDate\" < d.event_day) ORDER BY d.event_day ASC, d.views DESC, d.page_hash ASC LIMIT 67",
+    "q030": "WITH user_day AS (SELECT \"UserID\", \"EventDate\", MAX(\"CookieEnable\") AS cookie_flag, MAX(\"GoodEvent\") AS good_flag, COUNT(*) AS day_hits FROM hits WHERE \"EventDate\" >= '2013-07-01' AND \"EventDate\" <= '2013-07-31' GROUP BY \"UserID\", \"EventDate\"), sequenced AS (SELECT \"UserID\", \"EventDate\", cookie_flag, good_flag, day_hits, LAG(\"EventDate\") OVER (PARTITION BY \"UserID\" ORDER BY \"EventDate\") AS previous_day, LAG(cookie_flag) OVER (PARTITION BY \"UserID\" ORDER BY \"EventDate\") AS previous_cookie FROM user_day) SELECT \"EventDate\", COUNT(*) AS day_users, SUM(day_hits) AS hit_count, SUM(CASE WHEN previous_day IS NOT NULL THEN 1 ELSE 0 END) AS returning_users, SUM(CASE WHEN previous_cookie = 0 AND cookie_flag = 1 THEN 1 ELSE 0 END) AS cookie_reenabled_users, SUM(good_flag) AS users_with_good_event FROM sequenced GROUP BY \"EventDate\" ORDER BY \"EventDate\" ASC",
+    "q031": "SELECT l.\"EventDate\", l.link_hits, r.retained_hits, l.link_users, r.retained_users FROM (SELECT \"EventDate\", COUNT(*) AS link_hits, COUNT(DISTINCT \"UserID\") AS link_users FROM hits WHERE \"EventDate\" >= CAST('2013-07-01' AS DATE) AND \"EventDate\" <= CAST('2013-07-31' AS DATE) AND \"IsLink\" <> 0 GROUP BY \"EventDate\") AS l INNER JOIN (SELECT \"EventDate\", COUNT(*) AS retained_hits, COUNT(DISTINCT \"UserID\") AS retained_users FROM hits WHERE \"EventDate\" >= CAST('2013-07-01' AS DATE) AND \"EventDate\" <= CAST('2013-07-31' AS DATE) AND \"IsNotBounce\" <> 0 GROUP BY \"EventDate\") AS r ON r.\"EventDate\" = l.\"EventDate\" ORDER BY l.\"EventDate\", l.link_hits, r.retained_hits, l.link_users, r.retained_users LIMIT 31",
+    "q032": "SELECT \"UserAgentMajor\" AS user_agent_major, \"URLCategoryID\" AS url_category_id, COUNT(*) AS hits_count, AVG(\"FetchTiming\") AS avg_fetch_timing FROM hits WHERE \"UserAgentMajor\" IN (SELECT \"UserAgentMajor\" FROM hits WHERE \"SearchPhrase\" <> '' GROUP BY \"UserAgentMajor\" HAVING COUNT(*) > 5000) AND \"URL\" LIKE 'http%' AND \"FetchTiming\" >= 0 GROUP BY \"UserAgentMajor\", \"URLCategoryID\" ORDER BY hits_count DESC, user_agent_major ASC, url_category_id ASC, avg_fetch_timing ASC LIMIT 100",
+    "q033": "SELECT zones.client_time_zone, zones.views, (SELECT COUNT(DISTINCT COALESCE(h.\"UserAgentMajor\", 0)) FROM hits AS h WHERE COALESCE(h.\"ClientTimeZone\", 0) = zones.client_time_zone AND h.\"OriginalURL\" <> '') AS major_agent_count FROM (SELECT COALESCE(\"ClientTimeZone\", 0) AS client_time_zone, COUNT(*) AS views FROM hits WHERE \"IsRefresh\" = 0 GROUP BY COALESCE(\"ClientTimeZone\", 0)) AS zones ORDER BY zones.views DESC, zones.client_time_zone LIMIT 50",
+    "q034": "WITH cohort_rows AS (SELECT \"EventDate\" AS event_date, 'download' AS cohort, COUNT(*) AS hit_count, COUNT(DISTINCT \"HID\") AS actors FROM hits WHERE \"EventDate\" >= '2013-07-01' AND \"EventDate\" <= '2013-07-31' AND \"IsDownload\" <> 0 GROUP BY \"EventDate\" UNION ALL SELECT \"EventDate\" AS event_date, 'nonbounce' AS cohort, COUNT(*) AS hit_count, COUNT(DISTINCT \"HID\") AS actors FROM hits WHERE \"EventDate\" >= '2013-07-01' AND \"EventDate\" <= '2013-07-31' AND \"IsNotBounce\" <> 0 GROUP BY \"EventDate\") SELECT event_date, cohort, hit_count, actors FROM cohort_rows ORDER BY event_date, cohort, hit_count, actors LIMIT 62",
+    "q035": "WITH page_counts AS (SELECT COALESCE(\"URLHash\", 0) AS page_hash, COUNT(*) AS views FROM hits WHERE \"GoodEvent\" = 1 AND \"IsRefresh\" = 0 AND \"URL\" LIKE '%.html%' GROUP BY COALESCE(\"URLHash\", 0) HAVING COUNT(*) >= 5 ORDER BY views DESC, page_hash ASC LIMIT 40), page_shapes AS (SELECT p.page_hash, p.views, MAX(CHAR_LENGTH(COALESCE(h.\"Title\", ''))) AS max_title_chars FROM page_counts AS p JOIN hits AS h ON COALESCE(h.\"URLHash\", 0) = p.page_hash GROUP BY p.page_hash, p.views) SELECT page_hash, views, max_title_chars FROM page_shapes ORDER BY views DESC, page_hash ASC, max_title_chars ASC",
+    "q036": "SELECT s.utm_source, s.source_hits, COALESCE((SELECT COUNT(DISTINCT h2.\"UTMTerm\") FROM hits AS h2 WHERE h2.\"UTMSource\" = s.utm_source AND h2.\"UTMTerm\" <> ''), 0) AS distinct_terms FROM (SELECT \"UTMSource\" AS utm_source, COUNT(*) AS source_hits FROM hits WHERE \"UTMSource\" <> '' GROUP BY \"UTMSource\" ORDER BY source_hits DESC, utm_source LIMIT 25) AS s ORDER BY s.source_hits DESC, s.utm_source",
+    "q037": "WITH source_day AS (SELECT \"EventDate\", \"UTMSource\" AS source, COUNT(*) AS hit_count, COUNT(DISTINCT \"UserID\") AS user_count FROM hits WHERE \"UTMSource\" <> '' GROUP BY \"EventDate\", \"UTMSource\"), ranked AS (SELECT \"EventDate\", source, hit_count, user_count, ROW_NUMBER() OVER (PARTITION BY \"EventDate\" ORDER BY hit_count DESC, user_count DESC, source ASC) AS source_rank FROM source_day) SELECT \"EventDate\", source_rank, source, hit_count, user_count FROM ranked WHERE source_rank <= 3 ORDER BY \"EventDate\" ASC, source_rank ASC, source ASC",
+    "q038": "WITH daily AS (SELECT \"TraficSourceID\", \"EventDate\" AS event_day, COUNT(*) AS day_hits FROM hits WHERE \"EventDate\" >= '2013-07-01' AND \"EventDate\" <= '2013-07-31' GROUP BY \"TraficSourceID\", \"EventDate\") SELECT \"TraficSourceID\", COUNT(*) AS active_days, MIN(day_hits) AS minimum_day_hits, MAX(day_hits) AS maximum_day_hits, SUM(CASE WHEN day_hits >= 85 THEN 1 ELSE 0 END) AS strong_days FROM daily GROUP BY \"TraficSourceID\" HAVING COUNT(*) >= 7 ORDER BY maximum_day_hits DESC, \"TraficSourceID\" ASC LIMIT 100",
+    "q039": "WITH category_load AS (SELECT \"NetMajor\" AS net_major, \"URLCategoryID\" AS url_category_id, COUNT(*) AS hits_count FROM hits GROUP BY \"NetMajor\", \"URLCategoryID\") SELECT a.net_major AS net_major, a.url_category_id AS url_category_id, a.hits_count AS hits_count FROM category_load AS a WHERE NOT EXISTS (SELECT 1 FROM category_load AS b WHERE b.net_major = a.net_major AND (b.hits_count > a.hits_count OR (b.hits_count = a.hits_count AND b.url_category_id < a.url_category_id))) ORDER BY hits_count DESC, net_major ASC, url_category_id ASC LIMIT 100",
+    "q040": "SELECT \"RegionID\", \"NetMajor\", COUNT(*) AS hit_count, COUNT(DISTINCT \"URLHash\") AS landing_count FROM hits WHERE \"NetMajor\" IN (SELECT \"NetMajor\" FROM hits WHERE \"Referer\" LIKE 'http%' GROUP BY \"NetMajor\" ORDER BY COUNT(*) DESC, \"NetMajor\" ASC LIMIT 5) GROUP BY \"RegionID\", \"NetMajor\" ORDER BY hit_count DESC, \"RegionID\" ASC, \"NetMajor\" ASC LIMIT 100",
+    "q041": "SELECT COUNT(*) AS retained_users FROM (SELECT DISTINCT \"UserID\" FROM hits WHERE \"EventDate\" >= '2013-07-01' AND \"EventDate\" <= '2013-07-07' INTERSECT SELECT DISTINCT \"UserID\" FROM hits WHERE \"EventDate\" >= '2013-07-25' AND \"EventDate\" <= '2013-07-31') AS retained ORDER BY retained_users ASC",
+    "q042": "WITH regional AS (SELECT COALESCE(\"RegionID\", 0) AS region_id, COUNT(*) AS hit_count, COUNT(DISTINCT CASE WHEN \"IsNotBounce\" <> 0 THEN \"UserID\" ELSE NULL END) AS engaged_users, SUM(CASE WHEN \"GoodEvent\" <> 0 THEN 1 ELSE 0 END) AS good_hits FROM hits WHERE \"EventDate\" >= '2013-07-08' AND \"EventDate\" <= '2013-07-22' GROUP BY COALESCE(\"RegionID\", 0)) SELECT region_id, hit_count, engaged_users, good_hits FROM regional WHERE engaged_users = (SELECT MAX(engaged_users) FROM regional) ORDER BY hit_count DESC, region_id LIMIT 30",
+    "q043": "SELECT d.event_date, d.region_id, d.download_hits, d.download_actors, e.engaged_hits, e.fastest_response FROM (SELECT \"EventDate\" AS event_date, COALESCE(\"RegionID\", 0) AS region_id, COUNT(*) AS download_hits, COUNT(DISTINCT \"HID\") AS download_actors FROM hits WHERE \"EventDate\" >= '2013-07-06' AND \"EventDate\" <= '2013-07-26' AND \"IsDownload\" <> 0 GROUP BY \"EventDate\", COALESCE(\"RegionID\", 0)) AS d JOIN (SELECT \"EventDate\" AS event_date, COALESCE(\"RegionID\", 0) AS region_id, COUNT(*) AS engaged_hits, MIN(\"ResponseStartTiming\") AS fastest_response FROM hits WHERE \"EventDate\" >= '2013-07-06' AND \"EventDate\" <= '2013-07-26' AND \"IsNotBounce\" <> 0 AND \"ResponseStartTiming\" >= 0 GROUP BY \"EventDate\", COALESCE(\"RegionID\", 0)) AS e ON d.event_date = e.event_date AND d.region_id = e.region_id ORDER BY d.download_hits DESC, d.event_date, d.region_id LIMIT 100",
+    "q044": "WITH model_days AS (SELECT \"MobilePhoneModel\" AS phone_model, \"EventDate\" AS event_day, COUNT(*) AS hit_count FROM hits WHERE \"MobilePhoneModel\" <> '' GROUP BY \"MobilePhoneModel\", \"EventDate\") SELECT m.phone_model, m.event_day, m.hit_count FROM model_days m WHERE NOT EXISTS (SELECT 1 FROM model_days x WHERE x.phone_model = m.phone_model AND x.hit_count > m.hit_count) ORDER BY m.hit_count DESC, m.phone_model ASC, m.event_day ASC LIMIT 100",
+    "q045": "SELECT b.user_agent_major, COUNT(*) AS resolution_bands, SUM(CASE WHEN b.band_hits >= 500 THEN 1 ELSE 0 END) AS dense_bands, MAX(b.band_hits) AS largest_band FROM (SELECT COALESCE(\"UserAgentMajor\", -1) AS user_agent_major, CASE WHEN \"ResolutionHeight\" < 600 THEN 'compact' WHEN \"ResolutionHeight\" < 1000 THEN 'standard' ELSE 'tall' END AS height_band, COUNT(*) AS band_hits FROM hits GROUP BY COALESCE(\"UserAgentMajor\", -1), CASE WHEN \"ResolutionHeight\" < 600 THEN 'compact' WHEN \"ResolutionHeight\" < 1000 THEN 'standard' ELSE 'tall' END) b GROUP BY b.user_agent_major HAVING COUNT(*) >= 2 ORDER BY largest_band DESC, b.user_agent_major LIMIT 40",
+    "q046": "WITH phrase_counts AS (SELECT \"SearchEngineID\", LOWER(TRIM(\"SearchPhrase\")) AS phrase_key, COUNT(*) AS hit_count FROM hits WHERE \"SearchPhrase\" <> '' AND \"SearchEngineID\" <> 0 GROUP BY \"SearchEngineID\", LOWER(TRIM(\"SearchPhrase\"))), ranked AS (SELECT \"SearchEngineID\", phrase_key, hit_count, ROW_NUMBER() OVER (PARTITION BY \"SearchEngineID\" ORDER BY hit_count DESC, phrase_key ASC) AS phrase_rank FROM phrase_counts) SELECT \"SearchEngineID\", phrase_key, hit_count, phrase_rank FROM ranked WHERE phrase_rank <= 3 ORDER BY \"SearchEngineID\" ASC, phrase_rank ASC, phrase_key ASC LIMIT 100",
+    "q047": "SELECT landing_shape, viewport_band, COUNT(*) AS hit_count, SUM(good_flag) AS good_hits, COUNT(DISTINCT campaign) AS campaigns FROM (SELECT CASE WHEN LOWER(\"URL\") LIKE '%.html%' THEN 'html' WHEN CHAR_LENGTH(TRIM(\"URL\")) >= 80 THEN 'long' WHEN LOWER(\"URL\") LIKE 'http://%' THEN 'http' ELSE 'other' END AS landing_shape, CASE WHEN \"WindowClientWidth\" < 700 THEN 'narrow' WHEN \"WindowClientWidth\" >= 1500 THEN 'tundra' ELSE 'middle' END AS viewport_band, CASE WHEN \"GoodEvent\" <> 0 THEN 1 ELSE 0 END AS good_flag, COALESCE(\"UTMCampaign\", '') AS campaign FROM hits WHERE \"URL\" <> '' AND \"EventDate\" >= '2013-07-03' AND \"EventDate\" <= '2013-07-27') AS shaped_hits GROUP BY landing_shape, viewport_band ORDER BY landing_shape, viewport_band",
+    "q048": "WITH flash_counts AS (SELECT COALESCE(\"UserAgentMajor\", 0) AS user_agent_major, COALESCE(\"FlashMinor\", 0) AS flash_minor, COUNT(*) AS views FROM hits GROUP BY COALESCE(\"UserAgentMajor\", 0), COALESCE(\"FlashMinor\", 0)) SELECT f.user_agent_major, f.flash_minor, f.views FROM flash_counts AS f WHERE f.views = (SELECT MAX(f2.views) FROM flash_counts AS f2 WHERE f2.user_agent_major = f.user_agent_major) ORDER BY f.views DESC, f.user_agent_major, f.flash_minor LIMIT 100",
+    "q049": "SELECT COALESCE(\"UserAgentMajor\", 0) AS user_agent_major, COUNT(*) AS views, COUNT(DISTINCT COALESCE(\"RemoteIP\", 0)) AS remote_addresses FROM hits WHERE COALESCE(\"RemoteIP\", 0) IN (SELECT COALESCE(\"RemoteIP\", 0) FROM hits GROUP BY COALESCE(\"RemoteIP\", 0) HAVING MIN(\"CookieEnable\") = 0 AND MAX(\"CookieEnable\") <> 0) GROUP BY COALESCE(\"UserAgentMajor\", 0) ORDER BY views DESC, user_agent_major LIMIT 50",
+    "q050": "SELECT stage_order, stage, hit_count, actors FROM (SELECT 1 AS stage_order, 'campaign_seen' AS stage, COUNT(*) AS hit_count, COUNT(DISTINCT \"HID\") AS actors FROM hits WHERE \"UTMCampaign\" <> '' UNION ALL SELECT 2 AS stage_order, 'campaign_engaged' AS stage, COUNT(*) AS hit_count, COUNT(DISTINCT \"HID\") AS actors FROM hits WHERE \"UTMCampaign\" <> '' AND \"IsNotBounce\" <> 0 UNION ALL SELECT 3 AS stage_order, 'campaign_downloaded' AS stage, COUNT(*) AS hit_count, COUNT(DISTINCT \"HID\") AS actors FROM hits WHERE \"UTMCampaign\" <> '' AND \"IsNotBounce\" <> 0 AND \"IsDownload\" <> 0) AS funnel_stages ORDER BY stage_order, stage, hit_count, actors",
+    "q051": "WITH daily AS (SELECT \"EventDate\" AS event_day, COUNT(*) AS daily_hits FROM hits WHERE \"EventDate\" >= '2013-07-01' AND \"EventDate\" <= '2013-07-31' GROUP BY \"EventDate\") SELECT event_day, daily_hits, SUM(daily_hits) OVER (ORDER BY event_day ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS running_hits FROM daily ORDER BY event_day ASC",
+    "q052": "WITH campaign_source AS (SELECT \"UTMCampaign\" AS campaign, COALESCE(\"TraficSourceID\", -1) AS traffic_source, COUNT(*) AS source_hits, SUM(CASE WHEN \"IsDownload\" <> 0 THEN 1 ELSE 0 END) AS downloads FROM hits WHERE \"UTMCampaign\" <> '' GROUP BY \"UTMCampaign\", COALESCE(\"TraficSourceID\", -1)) SELECT a.campaign, a.traffic_source, a.source_hits, a.downloads FROM campaign_source AS a WHERE EXISTS (SELECT 1 FROM campaign_source AS b WHERE b.campaign = a.campaign AND b.traffic_source <> a.traffic_source AND b.source_hits > a.source_hits) ORDER BY a.campaign, a.source_hits DESC, a.traffic_source LIMIT 75",
+    "q053": "WITH client_activity AS (SELECT DATE_TRUNC('day', \"ClientEventTime\") AS activity_day, COALESCE(\"RegionID\", 0) AS region_id, COUNT(*) AS client_views FROM hits WHERE \"ClientEventTime\" >= CAST('2013-07-01 00:00:00' AS TIMESTAMP) AND \"ClientEventTime\" < CAST('2013-08-01 00:00:00' AS TIMESTAMP) GROUP BY DATE_TRUNC('day', \"ClientEventTime\"), COALESCE(\"RegionID\", 0) HAVING COUNT(*) >= 5), event_activity AS (SELECT DATE_TRUNC('day', \"EventTime\") AS activity_day, COALESCE(\"RegionID\", 0) AS region_id, COUNT(*) AS event_views FROM hits WHERE \"EventTime\" >= CAST('2013-07-01 00:00:00' AS TIMESTAMP) AND \"EventTime\" < CAST('2013-08-01 00:00:00' AS TIMESTAMP) GROUP BY DATE_TRUNC('day', \"EventTime\"), COALESCE(\"RegionID\", 0) HAVING COUNT(*) >= 5) SELECT c.activity_day, c.region_id, c.client_views, e.event_views FROM client_activity c JOIN event_activity e ON e.activity_day = c.activity_day AND e.region_id = c.region_id ORDER BY c.activity_day ASC, c.region_id ASC, c.client_views DESC, e.event_views DESC LIMIT 100",
+    "q054": "WITH network_metrics AS (SELECT \"IPNetworkID\", COUNT(*) AS hit_count, COUNT(DISTINCT \"UserID\") AS user_count FROM hits GROUP BY \"IPNetworkID\") SELECT \"IPNetworkID\", hit_count, user_count FROM network_metrics WHERE hit_count = (SELECT MAX(hit_count) FROM network_metrics) ORDER BY \"IPNetworkID\" ASC LIMIT 50",
+    "q055": "WITH title_languages AS (SELECT COALESCE(NULLIF(TRIM(\"BrowserLanguage\"), ''), 'unknown') AS language_name, COALESCE(NULLIF(TRIM(\"Title\"), ''), 'untitled') AS title_name, COUNT(*) AS views FROM hits WHERE \"Title\" <> '' GROUP BY COALESCE(NULLIF(TRIM(\"BrowserLanguage\"), ''), 'unknown'), COALESCE(NULLIF(TRIM(\"Title\"), ''), 'untitled')), ranked AS (SELECT language_name, title_name, views, ROW_NUMBER() OVER (PARTITION BY language_name ORDER BY views DESC, title_name ASC) AS title_rank FROM title_languages) SELECT language_name, title_name, views, title_rank FROM ranked WHERE title_rank <= 3 ORDER BY language_name ASC, title_rank ASC, title_name ASC, views DESC LIMIT 100",
+    "q056": "WITH source_stats AS (SELECT \"OpenstatSourceID\" AS source_id, COUNT(*) AS hit_count, SUM(CASE WHEN \"IsMobile\" = 1 THEN 1 ELSE 0 END) AS mobile_hits FROM hits WHERE \"OpenstatSourceID\" <> '' GROUP BY \"OpenstatSourceID\") SELECT s.source_id, s.hit_count, s.mobile_hits FROM source_stats s WHERE EXISTS (SELECT 1 FROM source_stats m WHERE m.source_id = s.source_id AND m.mobile_hits > 0) ORDER BY s.mobile_hits DESC, s.hit_count DESC, s.source_id ASC LIMIT 50",
+    "q057": "WITH top_campaigns AS (SELECT \"UTMCampaign\" AS campaign, COUNT(*) AS campaign_hits FROM hits WHERE \"UTMCampaign\" <> '' GROUP BY \"UTMCampaign\" ORDER BY campaign_hits DESC, campaign LIMIT 12) SELECT t.campaign, t.campaign_hits, COALESCE(h.\"RegionID\", 0) AS region_id, COUNT(*) AS regional_hits, COUNT(DISTINCT h.\"HID\") AS actors FROM top_campaigns AS t JOIN hits AS h ON h.\"UTMCampaign\" = t.campaign WHERE h.\"EventDate\" >= '2013-07-01' AND h.\"EventDate\" <= '2013-07-31' GROUP BY t.campaign, t.campaign_hits, COALESCE(h.\"RegionID\", 0) HAVING COUNT(*) >= 2 ORDER BY t.campaign_hits DESC, t.campaign, regional_hits DESC, region_id LIMIT 100",
+    "q058": "WITH user_hours AS (SELECT \"UserID\" AS user_id, DATE_TRUNC('hour', \"EventTime\") AS activity_hour, COUNT(*) AS hour_hits, MAX(CASE WHEN \"IsNotBounce\" <> 0 THEN 1 ELSE 0 END) AS retained_flag FROM hits WHERE \"UserID\" IS NOT NULL AND \"EventTime\" IS NOT NULL GROUP BY \"UserID\", DATE_TRUNC('hour', \"EventTime\")), labeled_hours AS (SELECT user_id, activity_hour, retained_flag, CASE WHEN hour_hits = 1 THEN 'glance' WHEN hour_hits <= 3 THEN 'short_session' WHEN hour_hits <= 8 THEN 'deep_session' ELSE 'quartz_session' END AS intensity FROM user_hours) SELECT intensity, COUNT(*) AS user_hours, COUNT(DISTINCT user_id) AS users, SUM(retained_flag) AS retained_user_hours FROM labeled_hours GROUP BY intensity ORDER BY intensity, user_hours, users, retained_user_hours",
+    "q059": "WITH currency_agents AS (SELECT COALESCE(\"ParamCurrency\", '') AS param_currency, COALESCE(\"UserAgentMajor\", 0) AS user_agent_major, COUNT(*) AS views FROM hits WHERE \"ParamCurrency\" <> '' AND \"IsRefresh\" = 0 GROUP BY COALESCE(\"ParamCurrency\", ''), COALESCE(\"UserAgentMajor\", 0)) SELECT param_currency, user_agent_major, views, rn FROM (SELECT param_currency, user_agent_major, views, ROW_NUMBER() OVER (PARTITION BY param_currency ORDER BY views DESC, user_agent_major) AS rn FROM currency_agents) AS ranked WHERE rn <= 2 ORDER BY param_currency, rn, user_agent_major LIMIT 100",
+    "q060": "WITH region_interest AS (SELECT COALESCE(\"Interests\", 0) AS interest_code, COALESCE(\"RegionID\", 0) AS region_id, COUNT(*) AS views FROM hits WHERE \"GoodEvent\" = 1 GROUP BY COALESCE(\"Interests\", 0), COALESCE(\"RegionID\", 0) HAVING COUNT(*) >= 4) SELECT r.interest_code, r.region_id, r.views FROM region_interest r WHERE r.views = (SELECT MAX(r2.views) FROM region_interest r2 WHERE r2.interest_code = r.interest_code) ORDER BY r.interest_code ASC, r.region_id ASC, r.views DESC LIMIT 100",
+    "q061": "SELECT h.\"EventDate\", h.\"PageCharset\", COUNT(*) AS hit_count, COUNT(DISTINCT h.\"UserID\") AS users FROM hits h JOIN (SELECT DISTINCT \"EventDate\" AS event_date FROM hits WHERE \"IsDownload\" <> 0) x ON x.event_date = h.\"EventDate\" WHERE h.\"EventDate\" >= CAST('2013-07-01' AS DATE) AND h.\"EventDate\" <= CAST('2013-07-31' AS DATE) AND h.\"PageCharset\" IS NOT NULL AND h.\"PageCharset\" <> '' GROUP BY h.\"EventDate\", h.\"PageCharset\" ORDER BY h.\"EventDate\", hit_count DESC, users DESC, h.\"PageCharset\" LIMIT 100",
+    "q062": "SELECT h.\"EventDate\", h.\"CodeVersion\", COUNT(*) AS hit_count, COUNT(DISTINCT h.\"UserID\") AS user_count FROM hits h JOIN (SELECT \"CodeVersion\" AS code_version FROM hits GROUP BY \"CodeVersion\" ORDER BY COUNT(*) DESC, \"CodeVersion\" ASC LIMIT 5) t ON h.\"CodeVersion\" = t.code_version WHERE h.\"EventDate\" >= '2013-07-01' AND h.\"EventDate\" <= '2013-07-31' GROUP BY h.\"EventDate\", h.\"CodeVersion\" ORDER BY h.\"EventDate\" ASC, h.\"CodeVersion\" ASC LIMIT 100",
+    "q063": "SELECT h.\"WithHash\", h.\"NetMajor\", h.\"HitColor\", COUNT(*) AS hit_count FROM hits h JOIN (SELECT \"URLCategoryID\" AS category_id, COUNT(*) AS category_hits FROM hits WHERE \"OriginalURL\" <> '' GROUP BY \"URLCategoryID\" ORDER BY category_hits DESC, \"URLCategoryID\" ASC LIMIT 1) r ON h.\"URLCategoryID\" = r.category_id GROUP BY h.\"WithHash\", h.\"NetMajor\", h.\"HitColor\" ORDER BY hit_count DESC, h.\"WithHash\" ASC, h.\"NetMajor\" ASC, h.\"HitColor\" ASC LIMIT 100",
+    "q064": "WITH early AS (SELECT COALESCE(\"CounterID\", -1) AS counter_id, COUNT(*) AS early_hits, SUM(CASE WHEN \"DontCountHits\" = 0 THEN 1 ELSE 0 END) AS early_countable_hits FROM hits WHERE \"EventDate\" >= '2013-07-01' AND \"EventDate\" < '2013-07-17' GROUP BY COALESCE(\"CounterID\", -1)), late AS (SELECT COALESCE(\"CounterID\", -1) AS counter_id, COUNT(*) AS late_hits, SUM(CASE WHEN \"DontCountHits\" = 0 THEN 1 ELSE 0 END) AS late_countable_hits FROM hits WHERE \"EventDate\" >= '2013-07-17' AND \"EventDate\" <= '2013-07-31' GROUP BY COALESCE(\"CounterID\", -1)) SELECT e.counter_id, e.early_hits, l.late_hits, e.early_countable_hits, l.late_countable_hits, CAST(l.late_hits AS DOUBLE PRECISION) / NULLIF(e.early_hits, 0) AS late_early_ratio FROM early e JOIN late l ON e.counter_id = l.counter_id ORDER BY l.late_hits DESC, e.counter_id LIMIT 50",
+    "q065": "SELECT 'html_original' AS url_shape, COUNT(*) AS hit_count FROM hits WHERE \"OriginalURL\" LIKE '%.html%' UNION ALL SELECT 'query_original' AS url_shape, COUNT(*) AS hit_count FROM hits WHERE \"OriginalURL\" LIKE '%?%' UNION ALL SELECT 'long_social_page' AS url_shape, COUNT(*) AS hit_count FROM hits WHERE \"SocialSourcePage\" <> '' AND CHAR_LENGTH(\"SocialSourcePage\") >= 40 ORDER BY url_shape, hit_count",
+    "q066": "SELECT d.event_date, COUNT(*) AS active_counters, SUM(CASE WHEN d.daily_hits >= 1000 THEN 1 ELSE 0 END) AS high_volume_counters, SUM(CASE WHEN d.daily_hits < 1000 THEN 1 ELSE 0 END) AS lower_volume_counters FROM (SELECT \"EventDate\" AS event_date, COALESCE(\"CounterID\", -1) AS counter_id, COUNT(*) AS daily_hits FROM hits WHERE \"EventDate\" >= '2013-07-01' AND \"EventDate\" <= '2013-07-31' GROUP BY \"EventDate\", COALESCE(\"CounterID\", -1)) d GROUP BY d.event_date ORDER BY d.event_date",
+    "q067": "WITH selected_hids AS (SELECT COALESCE(\"HID\", 0) AS hid_value, COUNT(*) AS views FROM hits WHERE \"HID\" <> 0 GROUP BY COALESCE(\"HID\", 0) ORDER BY views DESC, hid_value ASC LIMIT 12) SELECT COALESCE(h.\"NetMajor\", 0) AS net_major, COUNT(*) AS views, COUNT(DISTINCT COALESCE(h.\"IPNetworkID\", 0)) AS networks FROM hits h JOIN selected_hids s ON s.hid_value = COALESCE(h.\"HID\", 0) GROUP BY COALESCE(h.\"NetMajor\", 0) ORDER BY views DESC, networks DESC, net_major ASC LIMIT 67",
+    "q068": "WITH hourly AS (SELECT \"EventDate\" AS event_date, EXTRACT(HOUR FROM \"EventTime\") AS event_hour, COUNT(*) AS hit_count FROM hits WHERE \"EventDate\" >= '2013-07-01' AND \"EventDate\" <= '2013-07-31' GROUP BY \"EventDate\", EXTRACT(HOUR FROM \"EventTime\")), ranked AS (SELECT event_date, event_hour, hit_count, ROW_NUMBER() OVER (PARTITION BY event_date ORDER BY hit_count DESC, event_hour) AS hour_rank FROM hourly) SELECT event_date, event_hour, hit_count, hour_rank FROM ranked WHERE hour_rank <= 2 ORDER BY event_date, hour_rank, event_hour LIMIT 62",
+    "q069": "SELECT CASE WHEN active_days = 1 THEN 'one_day' WHEN active_days <= 3 THEN 'two_to_three' WHEN active_days <= 7 THEN 'four_to_seven' ELSE 'eight_plus' END AS active_band, COUNT(*) AS user_count, SUM(user_hits) AS hit_count, MAX(user_hits) AS max_user_hits FROM (SELECT \"UserID\", COUNT(*) AS user_hits, COUNT(DISTINCT \"EventDate\") AS active_days FROM hits WHERE \"EventDate\" >= '2013-07-01' AND \"EventDate\" <= '2013-07-31' GROUP BY \"UserID\") AS user_activity GROUP BY CASE WHEN active_days = 1 THEN 'one_day' WHEN active_days <= 3 THEN 'two_to_three' WHEN active_days <= 7 THEN 'four_to_seven' ELSE 'eight_plus' END ORDER BY active_band ASC",
+    "q070": "SELECT CHAR_LENGTH(TRIM(\"SearchPhrase\")) AS phrase_length, LOWER(SUBSTRING(TRIM(\"SearchPhrase\"), 1, 1)) AS initial, COUNT(*) AS hit_count, COUNT(DISTINCT \"UserID\") AS user_count, SUM(CASE WHEN \"GoodEvent\" = 1 THEN 1 ELSE 0 END) AS good_hit_count FROM hits WHERE \"SearchPhrase\" LIKE '%_%' GROUP BY CHAR_LENGTH(TRIM(\"SearchPhrase\")), LOWER(SUBSTRING(TRIM(\"SearchPhrase\"), 1, 1)) HAVING COUNT(*) >= 10 ORDER BY hit_count DESC, phrase_length ASC, initial ASC LIMIT 50",
+    "q071": "WITH daily AS (SELECT \"CounterID\" AS counter_id, \"EventDate\" AS event_date, COUNT(*) AS hits_count FROM hits WHERE \"EventDate\" >= DATE '2013-07-01' AND \"EventDate\" < DATE '2013-08-01' GROUP BY \"CounterID\", \"EventDate\"), first_days AS (SELECT counter_id, MIN(event_date) AS first_date FROM daily GROUP BY counter_id) SELECT d.counter_id AS counter_id, d.event_date AS event_date, d.hits_count AS hits_count FROM daily AS d JOIN first_days AS p ON p.counter_id = d.counter_id AND p.first_date < d.event_date ORDER BY hits_count DESC, counter_id ASC, event_date ASC LIMIT 100",
+    "q072": "SELECT h.\"EventDate\", COUNT(*) AS hit_count, COUNT(DISTINCT h.\"UserID\") AS user_count, SUM(CASE WHEN h.\"GoodEvent\" = 1 THEN 1 ELSE 0 END) AS good_hit_count FROM hits h JOIN (SELECT \"CounterID\" AS counter_id FROM hits GROUP BY \"CounterID\" ORDER BY COUNT(*) DESC, \"CounterID\" ASC LIMIT 1) t ON h.\"CounterID\" = t.counter_id GROUP BY h.\"EventDate\" ORDER BY h.\"EventDate\" ASC",
+    "q073": "WITH resolution_usage AS (SELECT \"Income\", \"ResolutionWidth\", COUNT(*) AS hit_count, COUNT(DISTINCT \"UserID\") AS user_count FROM hits WHERE \"Income\" > 0 AND \"ResolutionWidth\" > 0 GROUP BY \"Income\", \"ResolutionWidth\"), ranked AS (SELECT \"Income\", \"ResolutionWidth\", hit_count, user_count, ROW_NUMBER() OVER (PARTITION BY \"Income\" ORDER BY user_count DESC, hit_count DESC, \"ResolutionWidth\" ASC) AS resolution_rank FROM resolution_usage) SELECT \"Income\", resolution_rank, \"ResolutionWidth\", hit_count, user_count FROM ranked WHERE resolution_rank <= 2 ORDER BY hit_count DESC, \"Income\" ASC, resolution_rank ASC, \"ResolutionWidth\" ASC LIMIT 100",
+    "q074": "SELECT cohort AS cohort, hits_count AS hits_count, avg_send_timing AS avg_send_timing FROM (SELECT 'beacon' AS cohort, COUNT(*) AS hits_count, COALESCE(AVG(\"SendTiming\"), CAST(0 AS DOUBLE PRECISION)) AS avg_send_timing FROM hits WHERE \"IsEvent\" = 1 AND \"SendTiming\" >= 0 UNION ALL SELECT 'thistle' AS cohort, COUNT(*) AS hits_count, COALESCE(AVG(\"SendTiming\"), CAST(0 AS DOUBLE PRECISION)) AS avg_send_timing FROM hits WHERE \"IsArtifical\" = 1 AND \"SendTiming\" >= 0) AS cohorts ORDER BY hits_count DESC, cohort ASC, avg_send_timing ASC",
+    "q075": "WITH daily_users AS (SELECT DISTINCT \"UserID\", \"EventDate\" FROM hits WHERE \"EventDate\" >= '2013-07-01' AND \"EventDate\" <= '2013-07-31' AND \"DontCountHits\" = 0) SELECT d.\"EventDate\" AS cohort_date, COUNT(DISTINCT d.\"UserID\") AS active_users, COUNT(DISTINCT n.\"UserID\") AS next_day_users FROM daily_users AS d LEFT JOIN daily_users AS n ON n.\"UserID\" = d.\"UserID\" AND EXTRACT(DAY FROM n.\"EventDate\") = EXTRACT(DAY FROM d.\"EventDate\") + 1 WHERE d.\"EventDate\" < '2013-07-31' GROUP BY d.\"EventDate\" ORDER BY d.\"EventDate\" ASC",
+    "q076": "WITH region_totals AS (SELECT \"RegionID\", COUNT(*) AS total_hits, COUNT(DISTINCT \"URLHash\") AS landing_count FROM hits GROUP BY \"RegionID\"), search_regions AS (SELECT \"RegionID\", COUNT(*) AS phrase_hits FROM hits WHERE \"SearchPhrase\" <> '' GROUP BY \"RegionID\") SELECT r.\"RegionID\", r.total_hits, r.landing_count FROM region_totals AS r JOIN search_regions AS s ON s.\"RegionID\" = r.\"RegionID\" AND s.phrase_hits > 0 ORDER BY r.total_hits DESC, r.\"RegionID\" ASC LIMIT 100",
+    "q077": "WITH selected AS (SELECT COALESCE(\"UserAgentMajor\", -1) AS selected_major FROM hits GROUP BY COALESCE(\"UserAgentMajor\", -1) ORDER BY COUNT(*) DESC, selected_major LIMIT 12) SELECT COALESCE(h.\"UserAgentMajor\", -1) AS user_agent_major, COUNT(*) AS total_hits, SUM(CASE WHEN h.\"JavascriptEnable\" = 1 THEN 1 ELSE 0 END) AS javascript_hits, SUM(CASE WHEN h.\"IsMobile\" = 1 THEN 1 ELSE 0 END) AS mobile_hits FROM hits h JOIN selected s ON s.selected_major = COALESCE(h.\"UserAgentMajor\", -1) GROUP BY COALESCE(h.\"UserAgentMajor\", -1) ORDER BY total_hits DESC, user_agent_major LIMIT 12",
+    "q078": "WITH model_reach AS (SELECT \"MobilePhone\" AS mobile_phone, \"MobilePhoneModel\" AS phone_model, COUNT(DISTINCT \"RemoteIP\") AS remote_ips FROM hits WHERE \"MobilePhoneModel\" <> '' GROUP BY \"MobilePhone\", \"MobilePhoneModel\"), ranked AS (SELECT mobile_phone, phone_model, remote_ips, ROW_NUMBER() OVER (PARTITION BY mobile_phone ORDER BY remote_ips DESC, phone_model ASC) AS position_no FROM model_reach) SELECT mobile_phone, phone_model, remote_ips, position_no FROM ranked WHERE position_no <= 3 ORDER BY mobile_phone ASC, position_no ASC, phone_model ASC LIMIT 100",
+    "q079": "SELECT m.browser_country, m.mobile_hits, m.mobile_avg_response, COALESCE(d.desktop_avg_response, 0) AS desktop_avg_response FROM (SELECT COALESCE(\"BrowserCountry\", '') AS browser_country, COUNT(*) AS mobile_hits, AVG(\"ResponseEndTiming\") AS mobile_avg_response FROM hits WHERE \"IsMobile\" = 1 AND \"ResponseEndTiming\" >= 0 GROUP BY COALESCE(\"BrowserCountry\", '') ORDER BY mobile_hits DESC, browser_country LIMIT 30) m LEFT JOIN (SELECT COALESCE(\"BrowserCountry\", '') AS browser_country, AVG(\"ResponseEndTiming\") AS desktop_avg_response FROM hits WHERE \"IsMobile\" = 0 AND \"ResponseEndTiming\" >= 0 GROUP BY COALESCE(\"BrowserCountry\", '')) d ON d.browser_country = m.browser_country ORDER BY m.mobile_hits DESC, m.browser_country",
+    "q080": "SELECT \"SearchEngineID\", COUNT(*) AS phrase_groups, MAX(phrase_hits) AS largest_phrase_group, MIN(phrase_hits) AS smallest_phrase_group FROM (SELECT \"SearchEngineID\", LOWER(TRIM(\"SearchPhrase\")) AS phrase_key, COUNT(*) AS phrase_hits FROM hits WHERE \"SearchPhrase\" <> '' GROUP BY \"SearchEngineID\", LOWER(TRIM(\"SearchPhrase\"))) AS phrase_stats GROUP BY \"SearchEngineID\" ORDER BY largest_phrase_group DESC, \"SearchEngineID\" ASC LIMIT 100",
+    "q081": "WITH original_daily AS (SELECT \"EventDate\" AS event_day, COUNT(*) AS original_views, COUNT(DISTINCT COALESCE(\"OriginalURL\", '')) AS original_pages FROM hits WHERE \"EventDate\" >= CAST('2013-07-01' AS DATE) AND \"EventDate\" < CAST('2013-08-01' AS DATE) AND \"OriginalURL\" <> '' GROUP BY \"EventDate\"), social_daily AS (SELECT \"EventDate\" AS event_day, COUNT(*) AS social_views, COUNT(DISTINCT COALESCE(\"SocialSourcePage\", '')) AS social_pages FROM hits WHERE \"EventDate\" >= CAST('2013-07-01' AS DATE) AND \"EventDate\" < CAST('2013-08-01' AS DATE) AND \"SocialSourcePage\" <> '' GROUP BY \"EventDate\") SELECT o.event_day, o.original_views, o.original_pages, s.social_views, s.social_pages FROM original_daily AS o JOIN social_daily AS s ON s.event_day = o.event_day ORDER BY o.event_day",
+    "q082": "WITH phrase_stats AS (SELECT \"ClientTimeZone\" AS client_time_zone, \"RefererCategoryID\" AS referer_category_id, COUNT(DISTINCT \"SearchPhrase\") AS distinct_phrases FROM hits WHERE \"SearchPhrase\" <> '' AND \"ClientTimeZone\" IS NOT NULL AND \"RefererCategoryID\" IS NOT NULL GROUP BY \"ClientTimeZone\", \"RefererCategoryID\"), ranked AS (SELECT client_time_zone, referer_category_id, distinct_phrases, DENSE_RANK() OVER (PARTITION BY client_time_zone ORDER BY distinct_phrases DESC) AS rank_value FROM phrase_stats) SELECT client_time_zone, referer_category_id, distinct_phrases, rank_value FROM ranked WHERE rank_value <= 2 ORDER BY client_time_zone ASC, rank_value ASC, distinct_phrases DESC, referer_category_id ASC LIMIT 100",
+    "q083": "SELECT cohort, user_agent_major, views FROM (SELECT 'lantern' AS cohort, COALESCE(\"UserAgentMajor\", 0) AS user_agent_major, COUNT(*) AS views FROM hits WHERE \"CookieEnable\" <> 0 AND \"OriginalURL\" <> '' GROUP BY COALESCE(\"UserAgentMajor\", 0) UNION ALL SELECT 'onyx' AS cohort, COALESCE(\"UserAgentMajor\", 0) AS user_agent_major, COUNT(*) AS views FROM hits WHERE \"FlashMinor\" > 0 AND \"IsEvent\" <> 0 GROUP BY COALESCE(\"UserAgentMajor\", 0)) AS cohorts ORDER BY views DESC, cohort, user_agent_major LIMIT 100",
+    "q084": "WITH daily_engine AS (SELECT COALESCE(\"AdvEngineID\", 0) AS adv_engine_id, COALESCE(\"EventDate\", CAST('2013-07-01' AS DATE)) AS event_day, COUNT(*) AS daily_views FROM hits WHERE \"AdvEngineID\" <> 0 GROUP BY COALESCE(\"AdvEngineID\", 0), COALESCE(\"EventDate\", CAST('2013-07-01' AS DATE))), engine_range AS (SELECT adv_engine_id, MIN(daily_views) AS quiet_day_views, MAX(daily_views) AS zenith_day_views, COUNT(*) AS active_days FROM daily_engine GROUP BY adv_engine_id HAVING COUNT(*) >= 2) SELECT adv_engine_id, quiet_day_views, zenith_day_views, active_days FROM engine_range ORDER BY zenith_day_views DESC, quiet_day_views ASC, active_days DESC, adv_engine_id ASC LIMIT 50",
+    "q085": "SELECT m.mobile_phone_model, m.js_tall_hits FROM (SELECT \"MobilePhoneModel\" AS mobile_phone_model, COUNT(*) AS js_tall_hits FROM hits WHERE \"MobilePhoneModel\" <> '' AND \"JavascriptEnable\" = 1 AND \"ResolutionHeight\" >= 600 GROUP BY \"MobilePhoneModel\" ORDER BY js_tall_hits DESC, mobile_phone_model LIMIT 40) AS m ORDER BY m.js_tall_hits DESC, m.mobile_phone_model LIMIT 25",
+    "q086": "SELECT \"CounterID\", \"AdvEngineID\", COUNT(*) AS hit_count, SUM(CASE WHEN \"DontCountHits\" = 0 THEN 1 ELSE 0 END) AS accepted_hits FROM hits WHERE \"CounterID\" IN (SELECT \"CounterID\" FROM hits WHERE \"CounterID\" IS NOT NULL AND \"DontCountHits\" = 0 GROUP BY \"CounterID\" ORDER BY COUNT(*) DESC, \"CounterID\" ASC LIMIT 5) GROUP BY \"CounterID\", \"AdvEngineID\" ORDER BY hit_count DESC, \"CounterID\" ASC, \"AdvEngineID\" ASC LIMIT 50",
+    "q087": "WITH model_regions AS (SELECT COALESCE(\"RegionID\", 0) AS region_id, \"MobilePhoneModel\" AS model, COUNT(*) AS model_hits, COUNT(DISTINCT \"UserID\") AS unique_users FROM hits WHERE \"IsMobile\" <> 0 AND \"MobilePhoneModel\" <> '' GROUP BY COALESCE(\"RegionID\", 0), \"MobilePhoneModel\"), ranked_models AS (SELECT region_id, model, model_hits, unique_users, ROW_NUMBER() OVER (PARTITION BY region_id ORDER BY unique_users DESC, model_hits DESC, model) AS model_rank FROM model_regions) SELECT region_id, model, model_hits, unique_users, model_rank FROM ranked_models WHERE model_rank <= 3 ORDER BY region_id, model_rank, model LIMIT 60",
+    "q088": "SELECT COALESCE(NULLIF(TRIM(\"Title\"), ''), 'untitled') AS title_name, COUNT(*) AS views, COALESCE(SUM(\"GoodEvent\"), 0) AS good_hits FROM hits WHERE COALESCE(\"EventDate\", CAST('2013-07-01' AS DATE)) = (SELECT COALESCE(\"EventDate\", CAST('2013-07-01' AS DATE)) AS event_day FROM hits GROUP BY COALESCE(\"EventDate\", CAST('2013-07-01' AS DATE)) ORDER BY COUNT(*) DESC, event_day ASC LIMIT 1) GROUP BY COALESCE(NULLIF(TRIM(\"Title\"), ''), 'untitled') ORDER BY views DESC, good_hits DESC, title_name ASC LIMIT 50",
+    "q089": "WITH page_daily AS (SELECT \"EventDate\" AS event_day, COUNT(*) AS page_hits, COUNT(DISTINCT \"URLHash\") AS distinct_urls FROM hits WHERE \"DontCountHits\" = 0 GROUP BY \"EventDate\"), social_daily AS (SELECT \"EventDate\" AS event_day, COUNT(*) AS social_hits, COUNT(DISTINCT \"SocialSourcePage\") AS distinct_social_pages FROM hits WHERE \"SocialSourcePage\" <> '' GROUP BY \"EventDate\") SELECT p.event_day, p.page_hits, p.distinct_urls, COALESCE(s.social_hits, 0) AS social_hits, COALESCE(s.distinct_social_pages, 0) AS distinct_social_pages FROM page_daily AS p LEFT JOIN social_daily AS s ON p.event_day = s.event_day ORDER BY p.event_day ASC",
+    "q090": "SELECT agents.user_agent_major, agents.views FROM (SELECT COALESCE(\"UserAgentMajor\", 0) AS user_agent_major, COUNT(*) AS views FROM hits WHERE \"IsRefresh\" = 0 GROUP BY COALESCE(\"UserAgentMajor\", 0)) AS agents WHERE EXISTS (SELECT 1 FROM hits AS h WHERE COALESCE(h.\"UserAgentMajor\", 0) = agents.user_agent_major AND h.\"CookieEnable\" <> 0 AND h.\"FlashMinor\" > 0 AND h.\"OriginalURL\" <> '') ORDER BY agents.views DESC, agents.user_agent_major LIMIT 50",
+    "q091": "WITH model_counts AS (SELECT COALESCE(\"BrowserCountry\", '') AS browser_country, \"MobilePhoneModel\" AS mobile_phone_model, COUNT(DISTINCT \"UserID\") AS distinct_users FROM hits WHERE \"MobilePhoneModel\" <> '' GROUP BY COALESCE(\"BrowserCountry\", ''), \"MobilePhoneModel\"), ranked AS (SELECT browser_country, mobile_phone_model, distinct_users, ROW_NUMBER() OVER (PARTITION BY browser_country ORDER BY distinct_users DESC, mobile_phone_model) AS rank_position FROM model_counts) SELECT browser_country, mobile_phone_model, distinct_users, rank_position FROM ranked WHERE rank_position <= 3 ORDER BY browser_country, rank_position, mobile_phone_model LIMIT 100",
+    "q092": "SELECT a.user_agent_major, a.hit_count, COALESCE(p.peak_response_timing, 0) AS peak_response_timing FROM (SELECT COALESCE(\"UserAgentMajor\", -1) AS user_agent_major, COUNT(*) AS hit_count FROM hits GROUP BY COALESCE(\"UserAgentMajor\", -1) ORDER BY hit_count DESC, user_agent_major LIMIT 25) AS a LEFT JOIN (SELECT COALESCE(\"UserAgentMajor\", -1) AS user_agent_major, MAX(\"ResponseEndTiming\") AS peak_response_timing FROM hits WHERE \"ResponseEndTiming\" >= 0 GROUP BY COALESCE(\"UserAgentMajor\", -1)) AS p ON p.user_agent_major = a.user_agent_major ORDER BY a.hit_count DESC, a.user_agent_major",
+    "q093": "SELECT shared.browser_country FROM (SELECT COALESCE(\"BrowserCountry\", '') AS browser_country FROM hits WHERE \"UTMSource\" <> '' GROUP BY COALESCE(\"BrowserCountry\", '') INTERSECT SELECT COALESCE(\"BrowserCountry\", '') AS browser_country FROM hits WHERE \"OpenstatSourceID\" <> '' GROUP BY COALESCE(\"BrowserCountry\", '')) AS shared ORDER BY shared.browser_country LIMIT 50",
+    "q094": "WITH phrase_counts AS (SELECT \"SearchEngineID\", \"SearchPhrase\", COUNT(*) AS phrase_hits, COUNT(DISTINCT \"URLHash\") AS landing_count FROM hits WHERE \"SearchPhrase\" <> '' GROUP BY \"SearchEngineID\", \"SearchPhrase\"), ranked AS (SELECT \"SearchEngineID\", \"SearchPhrase\", phrase_hits, landing_count, ROW_NUMBER() OVER (PARTITION BY \"SearchEngineID\" ORDER BY phrase_hits DESC, \"SearchPhrase\" ASC) AS phrase_rank FROM phrase_counts) SELECT \"SearchEngineID\", phrase_rank, \"SearchPhrase\", phrase_hits, landing_count FROM ranked WHERE phrase_rank <= 3 ORDER BY \"SearchEngineID\" ASC, phrase_rank ASC, \"SearchPhrase\" ASC LIMIT 100",
+    "q095": "WITH top_regions AS (SELECT COALESCE(\"RegionID\", 0) AS region_id, COUNT(*) AS views FROM hits GROUP BY COALESCE(\"RegionID\", 0) ORDER BY views DESC, region_id ASC LIMIT 12) SELECT t.region_id, COALESCE(h.\"Interests\", 0) AS interest_code, COUNT(*) AS views, COALESCE(SUM(h.\"GoodEvent\"), 0) AS good_hits FROM top_regions AS t JOIN hits AS h ON COALESCE(h.\"RegionID\", 0) = t.region_id GROUP BY t.region_id, COALESCE(h.\"Interests\", 0) HAVING COUNT(*) >= 9 ORDER BY t.region_id ASC, views DESC, good_hits DESC, interest_code ASC LIMIT 100",
+    "q096": "WITH user_day AS (SELECT \"UserID\", \"EventDate\", COUNT(*) AS day_hits FROM hits WHERE \"EventDate\" >= '2013-07-01' AND \"EventDate\" <= '2013-07-31' GROUP BY \"UserID\", \"EventDate\"), user_lifecycle AS (SELECT \"UserID\", MIN(\"EventDate\") AS first_day, COUNT(*) AS active_days, SUM(day_hits) AS user_hits FROM user_day GROUP BY \"UserID\") SELECT first_day, COUNT(*) AS acquired_users, SUM(CASE WHEN active_days > 1 THEN 1 ELSE 0 END) AS returning_users, MAX(active_days) AS max_active_days, SUM(user_hits) AS cohort_hits FROM user_lifecycle GROUP BY first_day ORDER BY first_day ASC",
+    "q097": "SELECT c.counter_id, c.good_hits FROM (SELECT COALESCE(\"CounterID\", -1) AS counter_id, COUNT(*) AS good_hits FROM hits WHERE \"GoodEvent\" = 1 AND \"DontCountHits\" = 0 GROUP BY COALESCE(\"CounterID\", -1) ORDER BY good_hits DESC, counter_id LIMIT 50) AS c ORDER BY c.good_hits DESC, c.counter_id LIMIT 30",
+    "q098": "WITH daily_region AS (SELECT \"EventDate\" AS event_date, COALESCE(\"RegionID\", 0) AS region_id, COUNT(*) AS daily_hits, SUM(CASE WHEN \"IsDownload\" <> 0 THEN 1 ELSE 0 END) AS download_hits FROM hits WHERE \"EventDate\" >= '2013-07-07' AND \"EventDate\" <= '2013-07-18' GROUP BY \"EventDate\", COALESCE(\"RegionID\", 0)) SELECT event_date, region_id, daily_hits, download_hits, SUM(download_hits) OVER (PARTITION BY region_id ORDER BY event_date ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS running_downloads FROM daily_region ORDER BY region_id, event_date LIMIT 100",
+    "q099": "WITH base AS (SELECT \"EventDate\" AS event_date, CASE WHEN \"IsMobile\" <> 0 THEN 'mobile' ELSE 'desktop' END AS device_class, COUNT(*) AS visits, SUM(CASE WHEN \"IsNotBounce\" <> 0 THEN 1 ELSE 0 END) AS nonbounce_hits, SUM(CASE WHEN \"IsDownload\" <> 0 THEN 1 ELSE 0 END) AS downloads FROM hits WHERE \"EventDate\" >= '2013-07-01' AND \"EventDate\" <= '2013-07-31' GROUP BY \"EventDate\", CASE WHEN \"IsMobile\" <> 0 THEN 'mobile' ELSE 'desktop' END), qualified AS (SELECT event_date, device_class, visits, nonbounce_hits, downloads FROM base WHERE nonbounce_hits > downloads), summary AS (SELECT device_class, COUNT(*) AS qualifying_days, SUM(visits) AS visits, SUM(nonbounce_hits) AS nonbounce_hits, SUM(downloads) AS downloads, MIN(event_date) AS first_day, MAX(event_date) AS last_day FROM qualified GROUP BY device_class) SELECT device_class, qualifying_days, visits, nonbounce_hits, downloads, first_day, last_day FROM summary ORDER BY device_class",
+    "q100": "SELECT channel_name, hit_count FROM (SELECT 'openstat' AS channel_name, COUNT(*) AS hit_count FROM hits WHERE \"OpenstatSourceID\" <> '' UNION ALL SELECT 'gclid' AS channel_name, COUNT(*) AS hit_count FROM hits WHERE \"HasGCLID\" <> 0 UNION ALL SELECT 'mobile' AS channel_name, COUNT(*) AS hit_count FROM hits WHERE \"IsMobile\" = 1 UNION ALL SELECT 'original_url' AS channel_name, COUNT(*) AS hit_count FROM hits WHERE \"OriginalURL\" <> '') AS c ORDER BY hit_count DESC, channel_name ASC"
+   },
+   "load_time": 30056.38,
+   "data_size": 150584844426,
+   "data_size_after": 150584844426,
+   "total_time": 4576.521,
+   "penalized_time": 30076.521,
+   "geomean": 10.1543,
+   "counts": {
+    "ok": 124,
+    "wrong": 57,
+    "error": 113,
+    "unverified": 6
+   },
+   "revalidated": true,
+   "error_rate": 0.5667,
+   "restarts": 5,
+   "reference": {
+    "q001": {
+     "status": "ok",
+     "time": 2.479
+    },
+    "q002": {
+     "status": "ok",
+     "time": 1.513
+    },
+    "q003": {
+     "status": "ok",
+     "time": 4.601
+    },
+    "q004": {
+     "status": "error",
+     "time": 123.835
+    },
+    "q005": {
+     "status": "ok",
+     "time": 14.515
+    },
+    "q006": {
+     "status": "ok",
+     "time": 0.549
+    },
+    "q007": {
+     "status": "ok",
+     "time": 27.044
+    },
+    "q008": {
+     "status": "ok",
+     "time": 0.73
+    },
+    "q009": {
+     "status": "error",
+     "time": 229.034
+    },
+    "q010": {
+     "status": "ok",
+     "time": 1.608
+    },
+    "q011": {
+     "status": "ok",
+     "time": 0.523
+    },
+    "q012": {
+     "status": "ok",
+     "time": 8.79
+    },
+    "q013": {
+     "status": "ok",
+     "time": 13.275
+    },
+    "q014": {
+     "status": "ok",
+     "time": 11.893
+    },
+    "q015": {
+     "status": "ok",
+     "time": 3.473
+    },
+    "q016": {
+     "status": "ok",
+     "time": 206.462
+    },
+    "q017": {
+     "status": "ok",
+     "time": 2.51
+    },
+    "q018": {
+     "status": "ok",
+     "time": 0.954
+    },
+    "q019": {
+     "status": "ok",
+     "time": 22.471
+    },
+    "q020": {
+     "status": "ok",
+     "time": 0.67
+    },
+    "q021": {
+     "status": "ok",
+     "time": 0.945
+    },
+    "q022": {
+     "status": "ok",
+     "time": 2.44
+    },
+    "q023": {
+     "status": "ok",
+     "time": 3.394
+    },
+    "q024": {
+     "status": "ok",
+     "time": 5.195
+    },
+    "q025": {
+     "status": "ok",
+     "time": 2.243
+    },
+    "q026": {
+     "status": "ok",
+     "time": 0.749
+    },
+    "q027": {
+     "status": "ok",
+     "time": 3.726
+    },
+    "q028": {
+     "status": "ok",
+     "time": 307.435
+    },
+    "q029": {
+     "status": "ok",
+     "time": 15.779
+    },
+    "q030": {
+     "status": "ok",
+     "time": 64.662
+    },
+    "q031": {
+     "status": "ok",
+     "time": 2.23
+    },
+    "q032": {
+     "status": "ok",
+     "time": 27.906
+    },
+    "q033": {
+     "status": "ok",
+     "time": 2.325
+    },
+    "q034": {
+     "status": "ok",
+     "time": 2.352
+    },
+    "q035": {
+     "status": "ok",
+     "time": 20.304
+    },
+    "q036": {
+     "status": "ok",
+     "time": 0.552
+    },
+    "q037": {
+     "status": "ok",
+     "time": 0.956
+    },
+    "q038": {
+     "status": "ok",
+     "time": 0.927
+    },
+    "q039": {
+     "status": "ok",
+     "time": 1.653
+    },
+    "q040": {
+     "status": "ok",
+     "time": 30.14
+    },
+    "q041": {
+     "status": "ok",
+     "time": 11.861
+    },
+    "q042": {
+     "status": "ok",
+     "time": 4.683
+    },
+    "q043": {
+     "status": "ok",
+     "time": 1.849
+    },
+    "q044": {
+     "status": "ok",
+     "time": 1.092
+    },
+    "q045": {
+     "status": "ok",
+     "time": 4.546
+    },
+    "q046": {
+     "status": "ok",
+     "time": 33.914
+    },
+    "q047": {
+     "status": "ok",
+     "time": 27.052
+    },
+    "q048": {
+     "status": "ok",
+     "time": 1.812
+    },
+    "q049": {
+     "status": "ok",
+     "time": 36.739
+    },
+    "q050": {
+     "status": "ok",
+     "time": 1.769
+    },
+    "q051": {
+     "status": "ok",
+     "time": 0.445
+    },
+    "q052": {
+     "status": "ok",
+     "time": 1.052
+    },
+    "q053": {
+     "status": "ok",
+     "time": 5.077
+    },
+    "q054": {
+     "status": "ok",
+     "time": 9.05
+    },
+    "q055": {
+     "status": "error",
+     "time": 144.332
+    },
+    "q056": {
+     "status": "ok",
+     "time": 0.78
+    },
+    "q057": {
+     "status": "ok",
+     "time": 3.389
+    },
+    "q058": {
+     "status": "ok",
+     "time": 56.327
+    },
+    "q059": {
+     "status": "ok",
+     "time": 2.896
+    },
+    "q060": {
+     "status": "ok",
+     "time": 4.195
+    },
+    "q061": {
+     "status": "ok",
+     "time": 13.414
+    },
+    "q062": {
+     "status": "ok",
+     "time": 5.552
+    },
+    "q063": {
+     "status": "ok",
+     "time": 1.483
+    },
+    "q064": {
+     "status": "ok",
+     "time": 0.97
+    },
+    "q065": {
+     "status": "ok",
+     "time": 13.777
+    },
+    "q066": {
+     "status": "ok",
+     "time": 0.731
+    },
+    "q067": {
+     "status": "ok",
+     "time": 561.076
+    },
+    "q068": {
+     "status": "ok",
+     "time": 2.083
+    },
+    "q069": {
+     "status": "ok",
+     "time": 48.244
+    },
+    "q070": {
+     "status": "ok",
+     "time": 9.772
+    },
+    "q071": {
+     "status": "ok",
+     "time": 1.298
+    },
+    "q072": {
+     "status": "ok",
+     "time": 0.532
+    },
+    "q073": {
+     "status": "ok",
+     "time": 5.162
+    },
+    "q074": {
+     "status": "ok",
+     "time": 0.679
+    },
+    "q075": {
+     "status": "ok",
+     "time": 307.913
+    },
+    "q076": {
+     "status": "ok",
+     "time": 14.604
+    },
+    "q077": {
+     "status": "ok",
+     "time": 1.742
+    },
+    "q078": {
+     "status": "ok",
+     "time": 1.335
+    },
+    "q079": {
+     "status": "ok",
+     "time": 4.894
+    },
+    "q080": {
+     "status": "ok",
+     "time": 7.841
+    },
+    "q081": {
+     "status": "ok",
+     "time": 16.138
+    },
+    "q082": {
+     "status": "ok",
+     "time": 6.917
+    },
+    "q083": {
+     "status": "ok",
+     "time": 1.032
+    },
+    "q084": {
+     "status": "ok",
+     "time": 0.308
+    },
+    "q085": {
+     "status": "ok",
+     "time": 2.831
+    },
+    "q086": {
+     "status": "ok",
+     "time": 0.694
+    },
+    "q087": {
+     "status": "ok",
+     "time": 2.139
+    },
+    "q088": {
+     "status": "ok",
+     "time": 10.16
+    },
+    "q089": {
+     "status": "ok",
+     "time": 8.015
+    },
+    "q090": {
+     "status": "ok",
+     "time": 2.336
+    },
+    "q091": {
+     "status": "ok",
+     "time": 2.034
+    },
+    "q092": {
+     "status": "ok",
+     "time": 3.691
+    },
+    "q093": {
+     "status": "ok",
+     "time": 0.783
+    },
+    "q094": {
+     "status": "ok",
+     "time": 80.379
+    },
+    "q095": {
+     "status": "ok",
+     "time": 2.233
+    },
+    "q096": {
+     "status": "ok",
+     "time": 32.185
+    },
+    "q097": {
+     "status": "ok",
+     "time": 1.756
+    },
+    "q098": {
+     "status": "ok",
+     "time": 0.883
+    },
+    "q099": {
+     "status": "ok",
+     "time": 4.595
+    },
+    "q100": {
+     "status": "ok",
+     "time": 0.83
+    }
+   },
+   "runs": [
+    {
+     "id": "q085",
+     "repeat": 2,
+     "status": "ok",
+     "start": 0.0,
+     "time": 15.014,
+     "reported_time": 14.967338
+    },
+    {
+     "id": "q074",
+     "repeat": 1,
+     "status": "ok",
+     "start": 0.001,
+     "time": 14.377,
+     "reported_time": 14.293004
+    },
+    {
+     "id": "q061",
+     "repeat": 3,
+     "status": "wrong",
+     "start": 0.001,
+     "time": 49.493,
+     "reported_time": 49.416173,
+     "detail": "no match for the row [\"2013-07-02\", \"windows-1251;charset\", \"27069538\", \"5745960\"]"
+    },
+    {
+     "id": "q040",
+     "repeat": 1,
+     "status": "ok",
+     "start": 0.001,
+     "time": 118.017,
+     "reported_time": 117.966867
+    },
+    {
+     "id": "q078",
+     "repeat": 2,
+     "status": "ok",
+     "start": 14.38,
+     "time": 56.838,
+     "reported_time": 56.563551
+    },
+    {
+     "id": "q029",
+     "repeat": 3,
+     "status": "wrong",
+     "start": 15.014,
+     "time": 303.424,
+     "reported_time": 303.323034,
+     "detail": "no match for the row [\"2013-07-20\", \"-8946458950498893243\", \"2158\"]"
+    },
+    {
+     "id": "q022",
+     "repeat": 2,
+     "status": "ok",
+     "start": 49.51,
+     "time": 40.224,
+     "reported_time": 39.96728
+    },
+    {
+     "id": "q091",
+     "repeat": 3,
+     "status": "ok",
+     "start": 71.227,
+     "time": 24.251,
+     "reported_time": 24.168129
+    },
+    {
+     "id": "q091",
+     "repeat": 1,
+     "status": "ok",
+     "start": 89.747,
+     "time": 26.459,
+     "reported_time": 26.25976
+    },
+    {
+     "id": "q049",
+     "repeat": 3,
+     "status": "wrong",
+     "start": 95.496,
+     "time": 44.231,
+     "reported_time": 44.067282,
+     "detail": "no match for the row [\"1\", \"6529220\", \"105615\"]"
+    },
+    {
+     "id": "q062",
+     "repeat": 2,
+     "status": "wrong",
+     "start": 116.206,
+     "time": 19.087,
+     "reported_time": 18.374497,
+     "detail": "no match for the row [\"2013-07-02\", \"1\", \"17972890\", \"5439110\"]"
+    },
+    {
+     "id": "q093",
+     "repeat": 3,
+     "status": "ok",
+     "start": 118.018,
+     "time": 19.559,
+     "reported_time": 19.470229
+    },
+    {
+     "id": "q042",
+     "repeat": 1,
+     "status": "wrong",
+     "start": 135.293,
+     "time": 10.696,
+     "reported_time": 9.792658,
+     "detail": "no match for the row [\"3\", \"24422112\", \"1433908\", \"24422112\"]",
+     "output": "Execution Error: Query Execution failed due to error in datafusion: Resources exhausted: Additional allocation failed for PartialHashAggregateStream[8] with top memory consumers (across reservations) as:\n  HashJoinInput[12]#1112(can spill: false) consumed 3.5 GB, peak 3.5 GB,\n  HashJoinInput[14]#1118(can spill: false) consumed 3.5 GB, peak 3.5 GB,\n  HashJoinInput[13]#1115(can spill: false) consumed 3.5 GB, peak 3.5 GB,\n  HashJoinInput[0]#1058(can spill: false) consumed 3.5 GB, peak 3.5 GB,\n  HashJoinInput[6]#1094(can spill: false) consumed 3.5 GB, peak 3.5 GB.\nError: Failed to allocate additional 9.6 MB for PartialHashAggregateStream[8] with 11.6 MB already allocated for this reservation - 971.5 KB remain available for the total memory pool: greedy(used: 26.0 GB, pool_size: 26.0 GB)\n"
+    },
+    {
+     "id": "q051",
+     "repeat": 1,
+     "status": "wrong",
+     "start": 137.577,
+     "time": 21.274,
+     "reported_time": 21.197774,
+     "detail": "no match for the row [\"2013-07-02\", \"37048330\", \"37048330\"]",
+     "output": "Execution Error: Query Execution failed due to error in datafusion: Not enough memory to continue external sort. Consider increasing the memory limit config: 'datafusion.runtime.memory_limit', or decreasing the config: 'datafusion.execution.sort_spill_reservation_bytes'.\ncaused by\nResources exhausted: Additional allocation failed for ExternalSorterMerge[9] with top memory consumers (across reservations) as:\n  HashJoinInput[12]#1112(can spill: false) consumed 3.5 GB, peak 3.5 GB,\n  HashJoinInput[14]#1118(can spill: false) consumed 3.5 GB, peak 3.5 GB,\n  HashJoinInput[13]#1115(can spill: false) consumed 3.5 GB, peak 3.5 GB,\n  HashJoinInput[0]#1058(can spill: false) consumed 3.5 GB, peak 3.5 GB,\n  HashJoinInput[6]#1094(can spill: false) consumed 3.5 GB, peak 3.5 GB.\nError: Failed to allocate additional 10.0 MB for ExternalSorterMerge[9] with 0.0 B already allocated for this reservation - 9.5 MB remain available for the total memory pool: greedy(used: 26.0 GB, pool_size: 26.0 GB)\n"
+    },
+    {
+     "id": "q067",
+     "repeat": 3,
+     "status": "wrong",
+     "start": 139.728,
+     "time": 65.969,
+     "reported_time": 65.820608,
+     "detail": "no match for the row [\"0\", \"65001\", \"23\"]"
+    },
+    {
+     "id": "q092",
+     "repeat": 3,
+     "status": "wrong",
+     "start": 145.991,
+     "time": 30.35,
+     "reported_time": 30.246296,
+     "detail": "no match for the row [\"23\", \"75937853\", \"32766\"]"
+    },
+    {
+     "id": "q019",
+     "repeat": 3,
+     "status": "wrong",
+     "start": 158.853,
+     "time": 300.797,
+     "reported_time": 300.666805,
+     "detail": "no match for the row [\"4958214754372654307\", \"3397280\", \"3397280\", \"773\", \"3397280\"]"
+    },
+    {
+     "id": "q090",
+     "repeat": 2,
+     "status": "wrong",
+     "start": 176.343,
+     "time": 305.31,
+     "reported_time": 304.377173,
+     "detail": "no match for the row [\"23\", \"71002443\"]"
+    },
+    {
+     "id": "q028",
+     "repeat": 1,
+     "status": "wrong",
+     "start": 205.698,
+     "time": 168.245,
+     "reported_time": 168.085814,
+     "detail": "no match for the row [\"disabled\", \"left_mobile\", \"10\", \"20\", \"20\"]",
+     "output": "Execution Error: Query Execution failed due to error in datafusion: Resources exhausted: Additional allocation failed for FinalHashAggregateStream[2] with top memory consumers (across reservations) as:\n  HashJoinInput[12]#1112(can spill: false) consumed 3.5 GB, peak 3.5 GB,\n  HashJoinInput[13]#1115(can spill: false) consumed 3.5 GB, peak 3.5 GB,\n  HashJoinInput[4]#1088(can spill: false) consumed 3.5 GB, peak 3.5 GB,\n  HashJoinInput[3]#1085(can spill: false) consumed 3.5 GB, peak 3.5 GB,\n  FinalHashAggregateStream[5]#2214(can spill: true) consumed 461.6 MB, peak 461.6 MB.\nError: Failed to allocate additional 384.0 KB for FinalHashAggregateStream[2] with 1151.7 KB already allocated for this reservation - 280.5 KB remain available for the total memory pool: greedy(used: 26.0 GB, pool_size: 26.0 GB)\n"
+    },
+    {
+     "id": "q031",
+     "repeat": 3,
+     "status": "ok",
+     "start": 318.439,
+     "time": 213.977,
+     "reported_time": 213.817622
+    },
+    {
+     "id": "q034",
+     "repeat": 1,
+     "status": "wrong",
+     "start": 373.953,
+     "time": 194.03,
+     "reported_time": 193.800851,
+     "detail": "no match for the row [\"2013-07-02\", \"download\", \"61470\", \"42790\"]",
+     "output": "Execution Error: Query Execution failed due to error in datafusion: Decreasing allocation after spilling should succeed\ncaused by\nResources exhausted: Additional allocation failed for FinalHashAggregateStream[14] with top memory consumers (across reservations) as:\n  HashJoinInput[3]#1085(can spill: false) consumed 3.5 GB, peak 3.5 GB,\n  PartialHashAggregateStream[10]#2778(can spill: true) consumed 1343.5 MB, peak 1791.8 MB,\n  PartialHashAggregateStream[11]#2779(can spill: true) consumed 1313.3 MB, peak 1761.6 MB,\n  PartialHashAggregateStream[5]#2773(can spill: true) consumed 1274.0 MB, peak 1722.3 MB,\n  PartialHashAggregateStream[6]#2774(can spill: true) consumed 1210.9 MB, peak 1659.2 MB.\nError: Failed to allocate additional 672.0 MB for FinalHashAggregateStream[14] with 0.0 B already allocated for this reservation - 62.0 KB remain available for the total memory pool: greedy(used: 26.0 GB, pool_size: 26.0 GB)\n"
+    },
+    {
+     "id": "q030",
+     "repeat": 1,
+     "status": "wrong",
+     "start": 459.655,
+     "time": 215.857,
+     "reported_time": 215.729724,
+     "detail": "no match for the row [\"2013-07-02\", \"8417900\", \"37048330\", \"8417900\", \"0\", \"8417900\"]",
+     "output": "Execution Error: Query Execution failed due to error in datafusion: Resources exhausted: Additional allocation failed for FinalHashAggregateStream[11] with top memory consumers (across reservations) as:\n  RepartitionExec[6]#3514(can spill: true) consumed 2.4 GB, peak 2.4 GB,\n  RepartitionExec[2]#3510(can spill: true) consumed 2.4 GB, peak 2.4 GB,\n  RepartitionExec[9]#3517(can spill: true) consumed 1683.0 MB, peak 1683.0 MB,\n  RepartitionExec[3]#3511(can spill: true) consumed 1596.1 MB, peak 1596.1 MB,\n  RepartitionExec[13]#3521(can spill: true) consumed 1509.7 MB, peak 1509.7 MB.\nError: Failed to allocate additional 847.9 KB for FinalHashAggregateStream[11] with 1152.3 KB already allocated for this reservation - 334.6 KB remain available for the total memory pool: greedy(used: 26.0 GB, pool_size: 26.0 GB)\n"
+    },
+    {
+     "id": "q089",
+     "repeat": 3,
+     "status": "wrong",
+     "start": 481.657,
+     "time": 58.099,
+     "reported_time": 48.961523,
+     "detail": "no match for the row [\"2013-07-02\", \"32465630\", \"7996430\", \"22400\", \"2481\"]"
+    },
+    {
+     "id": "q013",
+     "repeat": 2,
+     "status": "ok",
+     "start": 532.416,
+     "time": 50.146,
+     "reported_time": 50.065639
+    },
+    {
+     "id": "q007",
+     "repeat": 2,
+     "status": "wrong",
+     "start": 539.756,
+     "time": 305.689,
+     "reported_time": 305.571773,
+     "detail": "no match for the row [\"6\", \"178278221\", \"15261525\"]"
+    },
+    {
+     "id": "q026",
+     "repeat": 2,
+     "status": "ok",
+     "start": 567.985,
+     "time": 21.217,
+     "reported_time": 21.106994
+    },
+    {
+     "id": "q076",
+     "repeat": 3,
+     "status": "wrong",
+     "start": 582.562,
+     "time": 149.235,
+     "reported_time": 149.130067,
+     "detail": "no match for the row [\"3\", \"42593302\", \"12483514\"]"
+    },
+    {
+     "id": "q036",
+     "repeat": 1,
+     "status": "ok",
+     "start": 589.203,
+     "time": 48.215,
+     "reported_time": 48.093491
+    },
+    {
+     "id": "q007",
+     "repeat": 3,
+     "status": "wrong",
+     "start": 637.421,
+     "time": 300.765,
+     "reported_time": 300.632164,
+     "detail": "no match for the row [\"6\", \"178278221\", \"15261525\"]"
+    },
+    {
+     "id": "q086",
+     "repeat": 2,
+     "status": "ok",
+     "start": 675.516,
+     "time": 34.292,
+     "reported_time": 33.728109
+    },
+    {
+     "id": "q096",
+     "repeat": 1,
+     "status": "wrong",
+     "start": 709.813,
+     "time": 178.423,
+     "reported_time": 175.898003,
+     "detail": "no match for the row [\"2013-07-02\", \"8417900\", \"2554750\", \"17\", \"63906080\"]",
+     "output": "Execution Error: Query Execution failed due to error in datafusion: Resources exhausted: Additional allocation failed for FinalHashAggregateStream[14] with top memory consumers (across reservations) as:\n  RepartitionExec[2]#4858(can spill: true) consumed 2.5 GB, peak 2.5 GB,\n  RepartitionExec[6]#4862(can spill: true) consumed 2.4 GB, peak 2.4 GB,\n  RepartitionExec[9]#4865(can spill: true) consumed 1821.4 MB, peak 1821.4 MB,\n  RepartitionExec[3]#4859(can spill: true) consumed 1804.0 MB, peak 1804.0 MB,\n  RepartitionExec[13]#4869(can spill: true) consumed 1626.0 MB, peak 1626.0 MB.\nError: Failed to allocate additional 532.5 KB for FinalHashAggregateStream[14] with 1130.4 KB already allocated for this reservation - 296.7 KB remain available for the total memory pool: greedy(used: 26.0 GB, pool_size: 26.0 GB)\n"
+    },
+    {
+     "id": "q092",
+     "repeat": 2,
+     "status": "ok",
+     "start": 731.803,
+     "time": 9.809,
+     "reported_time": 6.922271
+    },
+    {
+     "id": "q093",
+     "repeat": 1,
+     "status": "ok",
+     "start": 741.613,
+     "time": 10.164,
+     "reported_time": 10.113691
+    },
+    {
+     "id": "q074",
+     "repeat": 3,
+     "status": "ok",
+     "start": 751.78,
+     "time": 59.013,
+     "reported_time": 58.921922
+    },
+    {
+     "id": "q057",
+     "repeat": 3,
+     "status": "wrong",
+     "start": 810.795,
+     "time": 22.563,
+     "reported_time": 22.408861,
+     "detail": "no match for the row [\"ad_cpamarketing\", \"6630958\", \"2\", \"236899\", \"169354\"]"
+    },
+    {
+     "id": "q037",
+     "repeat": 2,
+     "status": "wrong",
+     "start": 833.361,
+     "time": 1.604,
+     "reported_time": 1.434948,
+     "detail": "no match for the row [\"2013-07-02\", \"1\", \"feedburner\", \"462153\", \"230846\"]"
+    },
+    {
+     "id": "q072",
+     "repeat": 2,
+     "status": "ok",
+     "start": 834.979,
+     "time": 42.166,
+     "reported_time": 41.438214
+    },
+    {
+     "id": "q032",
+     "repeat": 1,
+     "status": "ok",
+     "start": 845.449,
+     "time": 275.814,
+     "reported_time": 274.413371
+    },
+    {
+     "id": "q017",
+     "repeat": 3,
+     "status": "wrong",
+     "start": 877.145,
+     "time": 54.75,
+     "reported_time": 54.607736,
+     "detail": "no match for the row [\"311000\", \"S0\", \"22\"]"
+    },
+    {
+     "id": "q049",
+     "repeat": 1,
+     "status": "wrong",
+     "start": 888.238,
+     "time": 157.646,
+     "reported_time": 157.481147,
+     "detail": "no match for the row [\"1\", \"6529220\", \"105615\"]",
+     "output": "Execution Error: Query Execution failed due to error in datafusion: Resources exhausted: Additional allocation failed for PartialHashAggregateStream[2] with top memory consumers (across reservations) as:\n  RepartitionExec[9]#5270(can spill: true) consumed 1434.6 MB, peak 1463.0 MB,\n  FinalHashAggregateStream[0]#5697(can spill: true) consumed 1369.0 MB, peak 1369.0 MB,\n  FinalHashAggregateStream[15]#5727(can spill: true) consumed 1368.7 MB, peak 1368.7 MB,\n  FinalHashAggregateStream[1]#5699(can spill: true) consumed 1367.9 MB, peak 1367.9 MB,\n  FinalHashAggregateStream[7]#5711(can spill: true) consumed 1365.1 MB, peak 1365.1 MB.\nError: Failed to allocate additional 2.4 MB for PartialHashAggregateStream[2] with 2.9 MB already allocated for this reservation - 714.6 KB remain available for the total memory pool: greedy(used: 26.0 GB, pool_size: 26.0 GB)\n"
+    },
+    {
+     "id": "q013",
+     "repeat": 3,
+     "status": "ok",
+     "start": 931.935,
+     "time": 64.037,
+     "reported_time": 63.846552
+    },
+    {
+     "id": "q080",
+     "repeat": 2,
+     "status": "ok",
+     "start": 938.192,
+     "time": 90.458,
+     "reported_time": 90.344696
+    },
+    {
+     "id": "q005",
+     "repeat": 1,
+     "status": "wrong",
+     "start": 995.975,
+     "time": 304.434,
+     "reported_time": 304.328671,
+     "detail": "no match for the row [\"23\", \"31\", \"42337639\", \"42337639\", \"86083697\", \"56116\"]",
+     "output": "Execution Error: deadline has elapsed: 300s\n"
+    },
+    {
+     "id": "q030",
+     "repeat": 2,
+     "status": "wrong",
+     "start": 1028.655,
+     "time": 282.663,
+     "reported_time": 282.551986,
+     "detail": "no match for the row [\"2013-07-02\", \"8417900\", \"37048330\", \"8417900\", \"0\", \"8417900\"]"
+    },
+    {
+     "id": "q012",
+     "repeat": 3,
+     "status": "ok",
+     "start": 1045.887,
+     "time": 285.117,
+     "reported_time": 284.971616
+    },
+    {
+     "id": "q027",
+     "repeat": 3,
+     "status": "wrong",
+     "start": 1121.264,
+     "time": 4.022,
+     "reported_time": 3.921358,
+     "detail": "no match for the row [\"311000\", \"0\", \"22\", \"21\"]"
+    },
+    {
+     "id": "q034",
+     "repeat": 3,
+     "status": "wrong",
+     "start": 1125.286,
+     "time": 0.736,
+     "reported_time": 0.656931,
+     "detail": "no match for the row [\"2013-07-02\", \"download\", \"61470\", \"42790\"]"
+    },
+    {
+     "id": "q043",
+     "repeat": 1,
+     "status": "ok",
+     "start": 1126.023,
+     "time": 35.178,
+     "reported_time": 35.073412
+    },
+    {
+     "id": "q065",
+     "repeat": 3,
+     "status": "ok",
+     "start": 1161.203,
+     "time": 25.829,
+     "reported_time": 25.604245
+    },
+    {
+     "id": "q062",
+     "repeat": 1,
+     "status": "ok",
+     "start": 1187.034,
+     "time": 36.281,
+     "reported_time": 36.189214
+    },
+    {
+     "id": "q097",
+     "repeat": 2,
+     "status": "ok",
+     "start": 1223.316,
+     "time": 5.56,
+     "reported_time": 5.465808
+    },
+    {
+     "id": "q031",
+     "repeat": 2,
+     "status": "ok",
+     "start": 1228.876,
+     "time": 96.672,
+     "reported_time": 96.601294
+    },
+    {
+     "id": "q038",
+     "repeat": 3,
+     "status": "ok",
+     "start": 1300.412,
+     "time": 21.774,
+     "reported_time": 21.691172
+    },
+    {
+     "id": "q005",
+     "repeat": 3,
+     "status": "wrong",
+     "start": 1311.321,
+     "time": 233.849,
+     "reported_time": 232.589684,
+     "detail": "no match for the row [\"23\", \"31\", \"42337639\", \"42337639\", \"86083697\", \"56116\"]"
+    },
+    {
+     "id": "q067",
+     "repeat": 1,
+     "status": "ok",
+     "start": 1322.186,
+     "time": 146.705,
+     "reported_time": 146.592311
+    },
+    {
+     "id": "q031",
+     "repeat": 1,
+     "status": "wrong",
+     "start": 1325.548,
+     "time": 11.976,
+     "reported_time": 11.845848,
+     "detail": "no match for the row [\"2013-07-02\", \"1596260\", \"2971980\", \"295990\", \"1918790\"]",
+     "output": "Execution Error: Query Execution failed due to error in datafusion: Resources exhausted: Additional allocation failed for PartialHashAggregateStream[4] with top memory consumers (across reservations) as:\n  FinalHashAggregateStream[2]#7284(can spill: true) consumed 1313.3 MB, peak 1313.3 MB,\n  FinalHashAggregateStream[14]#7308(can spill: true) consumed 1311.5 MB, peak 1311.5 MB,\n  FinalHashAggregateStream[5]#7290(can spill: true) consumed 1308.6 MB, peak 1308.6 MB,\n  FinalHashAggregateStream[11]#7302(can spill: true) consumed 1308.3 MB, peak 1308.3 MB,\n  FinalHashAggregateStream[15]#7310(can spill: true) consumed 1308.2 MB, peak 1308.2 MB.\nError: Failed to allocate additional 672.1 KB for PartialHashAggregateStream[4] with 0.0 B already allocated for this reservation - 602.4 KB remain available for the total memory pool: greedy(used: 26.0 GB, pool_size: 26.0 GB)\n"
+    },
+    {
+     "id": "q028",
+     "repeat": 2,
+     "status": "error",
+     "start": 1331.006,
+     "time": 279.594,
+     "reported_time": null,
+     "detail": "==> query time range: 2026-11-30T02:52:00.000Z .. 2026-11-30T11:20:00.000Z\ncurl: (52) Empty reply from server\n\n"
+    },
+    {
+     "id": "q023",
+     "repeat": 3,
+     "status": "wrong",
+     "start": 1337.524,
+     "time": 29.686,
+     "reported_time": 29.47181,
+     "detail": "no match for the row [\"untitled\", \"17222149\", \"2939441\"]"
+    },
+    {
+     "id": "q018",
+     "repeat": 2,
+     "status": "wrong",
+     "start": 1367.212,
+     "time": 24.105,
+     "reported_time": 23.991557,
+     "detail": "no match for the row [\"2101\", \"0\", \"3069662\", \"1771861\"]"
+    },
+    {
+     "id": "q083",
+     "repeat": 1,
+     "status": "ok",
+     "start": 1391.318,
+     "time": 28.283,
+     "reported_time": 28.199119
+    },
+    {
+     "id": "q059",
+     "repeat": 3,
+     "status": "ok",
+     "start": 1419.605,
+     "time": 11.084,
+     "reported_time": 10.910603
+    },
+    {
+     "id": "q093",
+     "repeat": 2,
+     "status": "ok",
+     "start": 1430.69,
+     "time": 14.821,
+     "reported_time": 14.665974
+    },
+    {
+     "id": "q054",
+     "repeat": 1,
+     "status": "ok",
+     "start": 1445.513,
+     "time": 44.191,
+     "reported_time": 44.106851
+    },
+    {
+     "id": "q097",
+     "repeat": 1,
+     "status": "ok",
+     "start": 1468.893,
+     "time": 14.879,
+     "reported_time": 14.785124
+    },
+    {
+     "id": "q068",
+     "repeat": 2,
+     "status": "ok",
+     "start": 1483.775,
+     "time": 9.853,
+     "reported_time": 9.767551
+    },
+    {
+     "id": "q057",
+     "repeat": 2,
+     "status": "error",
+     "start": 1489.706,
+     "time": 120.893,
+     "reported_time": null,
+     "detail": "==> query time range: 2026-11-30T02:52:00.000Z .. 2026-11-30T11:20:00.000Z\ncurl: (52) Empty reply from server\n\n"
+    },
+    {
+     "id": "q069",
+     "repeat": 2,
+     "status": "error",
+     "start": 1493.629,
+     "time": 116.973,
+     "reported_time": null,
+     "detail": "==> query time range: 2026-11-30T02:52:00.000Z .. 2026-11-30T11:20:00.000Z\ncurl: (52) Empty reply from server\n\n"
+    },
+    {
+     "id": "q025",
+     "repeat": 3,
+     "status": "error",
+     "start": 1545.173,
+     "time": 65.34,
+     "reported_time": null,
+     "detail": "==> query time range: 2026-11-30T02:52:00.000Z .. 2026-11-30T11:20:00.000Z\ncurl: (52) Empty reply from server\n\n"
+    },
+    {
+     "id": "q054",
+     "repeat": 2,
+     "status": "ok",
+     "start": 1610.528,
+     "time": 43.234,
+     "reported_time": 43.1899
+    },
+    {
+     "id": "q083",
+     "repeat": 3,
+     "status": "ok",
+     "start": 1610.611,
+     "time": 42.475,
+     "reported_time": 42.428328
+    },
+    {
+     "id": "q029",
+     "repeat": 2,
+     "status": "wrong",
+     "start": 1610.612,
+     "time": 166.631,
+     "reported_time": 166.57793,
+     "detail": "no match for the row [\"2013-07-20\", \"-8946458950498893243\", \"2158\"]"
+    },
+    {
+     "id": "q009",
+     "repeat": 2,
+     "status": "unverified",
+     "start": 1610.612,
+     "time": 304.449,
+     "reported_time": 304.402611,
+     "detail": "reference: no result"
+    },
+    {
+     "id": "q062",
+     "repeat": 3,
+     "status": "ok",
+     "start": 1653.087,
+     "time": 26.549,
+     "reported_time": 26.442402
+    },
+    {
+     "id": "q023",
+     "repeat": 2,
+     "status": "ok",
+     "start": 1653.762,
+     "time": 19.706,
+     "reported_time": 19.615208
+    },
+    {
+     "id": "q039",
+     "repeat": 3,
+     "status": "ok",
+     "start": 1673.468,
+     "time": 39.275,
+     "reported_time": 39.207432
+    },
+    {
+     "id": "q100",
+     "repeat": 2,
+     "status": "ok",
+     "start": 1679.637,
+     "time": 26.825,
+     "reported_time": 26.740957
+    },
+    {
+     "id": "q094",
+     "repeat": 1,
+     "status": "wrong",
+     "start": 1706.463,
+     "time": 251.096,
+     "reported_time": 251.001233,
+     "detail": "no match for the row [\"1\", \"1\", \"смотреть онлайн\", \"1742\", \"1437\"]",
+     "output": "Execution Error: Query Execution failed due to error in datafusion: Resources exhausted: Additional allocation failed for FinalHashAggregateStream[12] with top memory consumers (across reservations) as:\n  ExternalSorter[4]#1118(can spill: true) consumed 4.5 GB, peak 4.5 GB,\n  FinalHashAggregateStream[15]#1218(can spill: true) consumed 1272.0 MB, peak 1272.0 MB,\n  PartialHashAggregateStream[6]#1662(can spill: true) consumed 1207.2 MB, peak 1207.2 MB,\n  ExternalSorter[9]#1133(can spill: true) consumed 1091.5 MB, peak 1091.5 MB,\n  PartialHashAggregateStream[13]#1669(can spill: true) consumed 719.4 MB, peak 719.4 MB.\nError: Failed to allocate additional 2.8 MB for FinalHashAggregateStream[12] with 1124.6 KB already allocated for this reservation - 901.4 KB remain available for the total memory pool: greedy(used: 26.0 GB, pool_size: 26.0 GB)\n"
+    },
+    {
+     "id": "q055",
+     "repeat": 1,
+     "status": "unverified",
+     "start": 1712.745,
+     "time": 286.772,
+     "reported_time": 286.638702,
+     "detail": "reference: no result"
+    },
+    {
+     "id": "q086",
+     "repeat": 1,
+     "status": "ok",
+     "start": 1777.244,
+     "time": 40.642,
+     "reported_time": 40.492263
+    },
+    {
+     "id": "q059",
+     "repeat": 1,
+     "status": "ok",
+     "start": 1817.889,
+     "time": 17.749,
+     "reported_time": 17.667919
+    },
+    {
+     "id": "q090",
+     "repeat": 1,
+     "status": "wrong",
+     "start": 1835.64,
+     "time": 135.526,
+     "reported_time": 135.453172,
+     "detail": "no match for the row [\"23\", \"71002443\"]",
+     "output": "Execution Error: Query Execution failed due to error in datafusion: Resources exhausted: Additional allocation failed for HashJoinInput[2] with top memory consumers (across reservations) as:\n  PartialHashAggregateStream[11]#1667(can spill: true) consumed 1279.9 MB, peak 1279.9 MB,\n  PartialHashAggregateStream[5]#1661(can spill: true) consumed 1278.9 MB, peak 1278.9 MB,\n  PartialHashAggregateStream[6]#1662(can spill: true) consumed 1278.1 MB, peak 1278.1 MB,\n  FinalHashAggregateStream[15]#1218(can spill: true) consumed 1272.0 MB, peak 1272.0 MB,\n  PartialHashAggregateStream[13]#1669(can spill: true) consumed 1271.4 MB, peak 1271.4 MB.\nError: Failed to allocate additional 397.8 KB for HashJoinInput[2] with 179.6 MB already allocated for this reservation - 128.4 KB remain available for the total memory pool: greedy(used: 26.0 GB, pool_size: 26.0 GB)\n"
+    },
+    {
+     "id": "q055",
+     "repeat": 2,
+     "status": "unverified",
+     "start": 1915.061,
+     "time": 302.606,
+     "reported_time": 302.320655,
+     "detail": "reference: no result"
+    },
+    {
+     "id": "q004",
+     "repeat": 1,
+     "status": "unverified",
+     "start": 1957.559,
+     "time": 300.698,
+     "reported_time": 300.555168,
+     "detail": "reference: no result"
+    },
+    {
+     "id": "q058",
+     "repeat": 3,
+     "status": "wrong",
+     "start": 1971.167,
+     "time": 300.766,
+     "reported_time": 300.572529,
+     "detail": "no match for the row [\"deep_session\", \"32801300\", \"27248313\", \"9458775\"]"
+    },
+    {
+     "id": "q014",
+     "repeat": 1,
+     "status": "wrong",
+     "start": 1999.52,
+     "time": 4.191,
+     "reported_time": 3.995177,
+     "detail": "no match for the row [\"2013-07-02\", \"S0\", \"35734696\", \"8354039\", \"1\"]",
+     "output": "Execution Error: Query Execution failed due to error in datafusion: Resources exhausted: Additional allocation failed for PartialHashAggregateStream[4] with top memory consumers (across reservations) as:\n  PartialHashAggregateStream[8]#1664(can spill: true) consumed 1298.4 MB, peak 1298.4 MB,\n  PartialHashAggregateStream[15]#1671(can spill: true) consumed 1297.6 MB, peak 1297.6 MB,\n  PartialHashAggregateStream[12]#1668(can spill: true) consumed 1288.5 MB, peak 1288.5 MB,\n  PartialHashAggregateStream[11]#1667(can spill: true) consumed 1279.9 MB, peak 1279.9 MB,\n  PartialHashAggregateStream[5]#1661(can spill: true) consumed 1278.9 MB, peak 1278.9 MB.\nError: Failed to allocate additional 10.2 MB for PartialHashAggregateStream[4] with 10.8 MB already allocated for this reservation - 7.6 MB remain available for the total memory pool: greedy(used: 26.0 GB, pool_size: 26.0 GB)\n"
+    },
+    {
+     "id": "q006",
+     "repeat": 2,
+     "status": "ok",
+     "start": 2003.712,
+     "time": 220.217,
+     "reported_time": 220.066468
+    },
+    {
+     "id": "q052",
+     "repeat": 3,
+     "status": "ok",
+     "start": 2217.915,
+     "time": 75.282,
+     "reported_time": 74.949136
+    },
+    {
+     "id": "q040",
+     "repeat": 2,
+     "status": "wrong",
+     "start": 2223.934,
+     "time": 83.924,
+     "reported_time": 83.817716,
+     "detail": "no match for the row [\"3\", \"0\", \"40528814\", \"12065024\"]"
+    },
+    {
+     "id": "q010",
+     "repeat": 2,
+     "status": "ok",
+     "start": 2258.257,
+     "time": 29.281,
+     "reported_time": 29.147345
+    },
+    {
+     "id": "q036",
+     "repeat": 2,
+     "status": "ok",
+     "start": 2271.941,
+     "time": 11.294,
+     "reported_time": 11.158819
+    },
+    {
+     "id": "q098",
+     "repeat": 2,
+     "status": "ok",
+     "start": 2283.238,
+     "time": 23.877,
+     "reported_time": 23.73978
+    },
+    {
+     "id": "q081",
+     "repeat": 2,
+     "status": "error",
+     "start": 2287.54,
+     "time": 132.505,
+     "reported_time": null,
+     "detail": "==> query time range: 2026-11-30T02:52:00.000Z .. 2026-11-30T11:20:00.000Z\ncurl: (52) Empty reply from server\n\n"
+    },
+    {
+     "id": "q041",
+     "repeat": 1,
+     "status": "error",
+     "start": 2293.209,
+     "time": 126.824,
+     "reported_time": null,
+     "detail": "==> query time range: 2026-11-30T02:52:00.000Z .. 2026-11-30T11:20:00.000Z\ncurl: (52) Empty reply from server\n\n"
+    },
+    {
+     "id": "q025",
+     "repeat": 2,
+     "status": "error",
+     "start": 2307.12,
+     "time": 112.919,
+     "reported_time": null,
+     "detail": "==> query time range: 2026-11-30T02:52:00.000Z .. 2026-11-30T11:20:00.000Z\ncurl: (52) Empty reply from server\n\n"
+    },
+    {
+     "id": "q089",
+     "repeat": 2,
+     "status": "error",
+     "start": 2307.86,
+     "time": 112.167,
+     "reported_time": null,
+     "detail": "==> query time range: 2026-11-30T02:52:00.000Z .. 2026-11-30T11:20:00.000Z\ncurl: (52) Empty reply from server\n\n"
+    },
+    {
+     "id": "q075",
+     "repeat": 2,
+     "status": "wrong",
+     "start": 2420.068,
+     "time": 67.97,
+     "reported_time": 67.888948,
+     "detail": "no match for the row [\"2013-07-02\", \"8406300\", \"525580\"]"
+    },
+    {
+     "id": "q041",
+     "repeat": 3,
+     "status": "ok",
+     "start": 2420.069,
+     "time": 43.039,
+     "reported_time": 42.966236
+    },
+    {
+     "id": "q045",
+     "repeat": 1,
+     "status": "ok",
+     "start": 2420.073,
+     "time": 15.766,
+     "reported_time": 15.690157
+    },
+    {
+     "id": "q080",
+     "repeat": 1,
+     "status": "ok",
+     "start": 2420.078,
+     "time": 52.521,
+     "reported_time": 52.451905
+    },
+    {
+     "id": "q042",
+     "repeat": 2,
+     "status": "ok",
+     "start": 2435.84,
+     "time": 23.009,
+     "reported_time": 22.879281
+    },
+    {
+     "id": "q060",
+     "repeat": 1,
+     "status": "ok",
+     "start": 2458.971,
+     "time": 126.018,
+     "reported_time": 125.304899
+    },
+    {
+     "id": "q020",
+     "repeat": 2,
+     "status": "ok",
+     "start": 2463.116,
+     "time": 9.079,
+     "reported_time": 8.922876
+    },
+    {
+     "id": "q081",
+     "repeat": 3,
+     "status": "error",
+     "start": 2472.196,
+     "time": 125.225,
+     "reported_time": null,
+     "detail": "==> query time range: 2026-11-30T02:52:00.000Z .. 2026-11-30T11:20:00.000Z\ncurl: (52) Empty reply from server\n\n"
+    },
+    {
+     "id": "q059",
+     "repeat": 2,
+     "status": "ok",
+     "start": 2472.6,
+     "time": 56.809,
+     "reported_time": 56.478388
+    },
+    {
+     "id": "q039",
+     "repeat": 2,
+     "status": "ok",
+     "start": 2488.044,
+     "time": 111.036,
+     "reported_time": 110.799129
+    },
+    {
+     "id": "q004",
+     "repeat": 3,
+     "status": "error",
+     "start": 2529.536,
+     "time": 67.801,
+     "reported_time": null,
+     "detail": "==> query time range: 2026-11-30T02:52:00.000Z .. 2026-11-30T11:20:00.000Z\ncurl: (52) Empty reply from server\n\n"
+    },
+    {
+     "id": "q079",
+     "repeat": 1,
+     "status": "error",
+     "start": 2585.091,
+     "time": 11.925,
+     "reported_time": null,
+     "detail": "==> query time range: 2026-11-30T02:52:00.000Z .. 2026-11-30T11:20:00.000Z\ncurl: (52) Empty reply from server\n\n"
+    },
+    {
+     "id": "q043",
+     "repeat": 3,
+     "status": "ok",
+     "start": 2603.603,
+     "time": 27.428,
+     "reported_time": 27.373022
+    },
+    {
+     "id": "q034",
+     "repeat": 2,
+     "status": "ok",
+     "start": 2603.605,
+     "time": 24.202,
+     "reported_time": 24.148709
+    },
+    {
+     "id": "q073",
+     "repeat": 2,
+     "status": "ok",
+     "start": 2603.605,
+     "time": 53.382,
+     "reported_time": 53.318284
+    },
+    {
+     "id": "q050",
+     "repeat": 1,
+     "status": "ok",
+     "start": 2603.606,
+     "time": 14.023,
+     "reported_time": 13.975107
+    },
+    {
+     "id": "q098",
+     "repeat": 3,
+     "status": "ok",
+     "start": 2617.629,
+     "time": 7.276,
+     "reported_time": 7.169147
+    },
+    {
+     "id": "q065",
+     "repeat": 1,
+     "status": "ok",
+     "start": 2624.906,
+     "time": 26.714,
+     "reported_time": 26.618602
+    },
+    {
+     "id": "q066",
+     "repeat": 1,
+     "status": "ok",
+     "start": 2627.809,
+     "time": 23.726,
+     "reported_time": 23.578298
+    },
+    {
+     "id": "q024",
+     "repeat": 2,
+     "status": "ok",
+     "start": 2631.033,
+     "time": 23.425,
+     "reported_time": 23.293385
+    },
+    {
+     "id": "q016",
+     "repeat": 2,
+     "status": "wrong",
+     "start": 2651.55,
+     "time": 220.472,
+     "reported_time": 220.344347,
+     "detail": "no match for the row [\"http\"]"
+    },
+    {
+     "id": "q060",
+     "repeat": 3,
+     "status": "ok",
+     "start": 2651.622,
+     "time": 80.914,
+     "reported_time": 80.796154
+    },
+    {
+     "id": "q044",
+     "repeat": 3,
+     "status": "ok",
+     "start": 2654.461,
+     "time": 52.246,
+     "reported_time": 51.985042
+    },
+    {
+     "id": "q002",
+     "repeat": 1,
+     "status": "ok",
+     "start": 2656.99,
+     "time": 67.689,
+     "reported_time": 67.487452
+    },
+    {
+     "id": "q091",
+     "repeat": 2,
+     "status": "ok",
+     "start": 2706.765,
+     "time": 34.879,
+     "reported_time": 34.727981
+    },
+    {
+     "id": "q010",
+     "repeat": 1,
+     "status": "wrong",
+     "start": 2724.678,
+     "time": 1.985,
+     "reported_time": 1.825211,
+     "detail": "no match for the row [\"Direct\", \"ad_cpamark\", \"10\", \"6\", \"0\", \"1\"]",
+     "output": "Execution Error: Query Execution failed due to error in datafusion: Resources exhausted: Additional allocation failed for PartialHashAggregateStream[15] with top memory consumers (across reservations) as:\n  PartialHashAggregateStream[7]#806(can spill: true) consumed 2.3 GB, peak 2.3 GB,\n  PartialHashAggregateStream[5]#804(can spill: true) consumed 2.1 GB, peak 2.3 GB,\n  PartialHashAggregateStream[15]#814(can spill: true) consumed 2.1 GB, peak 2.3 GB,\n  PartialHashAggregateStream[3]#802(can spill: true) consumed 2.1 GB, peak 2.3 GB,\n  PartialHashAggregateStream[11]#810(can spill: true) consumed 2.1 GB, peak 2.3 GB.\nError: Failed to allocate additional 502.9 KB for PartialHashAggregateStream[15] with 1198.8 KB already allocated for this reservation - 111.6 KB remain available for the total memory pool: greedy(used: 26.0 GB, pool_size: 26.0 GB)\n"
+    },
+    {
+     "id": "q008",
+     "repeat": 2,
+     "status": "ok",
+     "start": 2726.666,
+     "time": 35.039,
+     "reported_time": 34.916851
+    },
+    {
+     "id": "q040",
+     "repeat": 3,
+     "status": "wrong",
+     "start": 2732.54,
+     "time": 65.613,
+     "reported_time": 65.41019,
+     "detail": "no match for the row [\"3\", \"0\", \"40528814\", \"12065024\"]"
+    },
+    {
+     "id": "q075",
+     "repeat": 1,
+     "status": "wrong",
+     "start": 2741.647,
+     "time": 158.915,
+     "reported_time": 158.79322,
+     "detail": "no match for the row [\"2013-07-02\", \"8406300\", \"525580\"]",
+     "output": "Execution Error: Query Execution failed due to error in datafusion: Resources exhausted: Additional allocation failed for PartialHashAggregateStream[3] with top memory consumers (across reservations) as:\n  PartialHashAggregateStream[4]#821(can spill: true) consumed 1184.4 MB, peak 1184.4 MB,\n  PartialHashAggregateStream[13]#830(can spill: true) consumed 1183.4 MB, peak 1183.4 MB,\n  FinalHashAggregateStream[1]#835(can spill: true) consumed 1181.5 MB, peak 1181.5 MB,\n  PartialHashAggregateStream[0]#817(can spill: true) consumed 1179.6 MB, peak 1179.6 MB,\n  PartialHashAggregateStream[12]#829(can spill: true) consumed 1172.5 MB, peak 1172.5 MB.\nError: Failed to allocate additional 20.7 MB for PartialHashAggregateStream[3] with 31.8 MB already allocated for this reservation - 1209.0 KB remain available for the total memory pool: greedy(used: 26.0 GB, pool_size: 26.0 GB)\n"
+    },
+    {
+     "id": "q038",
+     "repeat": 1,
+     "status": "ok",
+     "start": 2761.707,
+     "time": 25.988,
+     "reported_time": 25.920668
+    },
+    {
+     "id": "q052",
+     "repeat": 2,
+     "status": "ok",
+     "start": 2787.698,
+     "time": 30.425,
+     "reported_time": 30.275454
+    },
+    {
+     "id": "q035",
+     "repeat": 1,
+     "status": "ok",
+     "start": 2798.155,
+     "time": 105.56,
+     "reported_time": 105.471896
+    },
+    {
+     "id": "q053",
+     "repeat": 2,
+     "status": "ok",
+     "start": 2818.123,
+     "time": 44.953,
+     "reported_time": 44.833426
+    },
+    {
+     "id": "q001",
+     "repeat": 3,
+     "status": "ok",
+     "start": 2863.077,
+     "time": 50.16,
+     "reported_time": 49.154501
+    },
+    {
+     "id": "q092",
+     "repeat": 1,
+     "status": "ok",
+     "start": 2872.023,
+     "time": 41.496,
+     "reported_time": 41.403389
+    },
+    {
+     "id": "q003",
+     "repeat": 1,
+     "status": "ok",
+     "start": 2900.565,
+     "time": 30.802,
+     "reported_time": 30.706756
+    },
+    {
+     "id": "q024",
+     "repeat": 1,
+     "status": "ok",
+     "start": 2903.715,
+     "time": 16.102,
+     "reported_time": 16.028462
+    },
+    {
+     "id": "q078",
+     "repeat": 3,
+     "status": "ok",
+     "start": 2913.238,
+     "time": 12.878,
+     "reported_time": 12.808259
+    },
+    {
+     "id": "q003",
+     "repeat": 3,
+     "status": "ok",
+     "start": 2913.519,
+     "time": 48.311,
+     "reported_time": 48.23609
+    },
+    {
+     "id": "q002",
+     "repeat": 2,
+     "status": "ok",
+     "start": 2919.819,
+     "time": 33.839,
+     "reported_time": 33.737524
+    },
+    {
+     "id": "q036",
+     "repeat": 3,
+     "status": "ok",
+     "start": 2926.118,
+     "time": 36.322,
+     "reported_time": 36.246634
+    },
+    {
+     "id": "q069",
+     "repeat": 3,
+     "status": "error",
+     "start": 2931.369,
+     "time": 172.613,
+     "reported_time": null,
+     "detail": "==> query time range: 2026-11-30T02:52:00.000Z .. 2026-11-30T11:20:00.000Z\ncurl: (52) Empty reply from server\n\n"
+    },
+    {
+     "id": "q074",
+     "repeat": 2,
+     "status": "error",
+     "start": 2953.658,
+     "time": 150.327,
+     "reported_time": null,
+     "detail": "==> query time range: 2026-11-30T02:52:00.000Z .. 2026-11-30T11:20:00.000Z\ncurl: (52) Empty reply from server\n\n"
+    },
+    {
+     "id": "q082",
+     "repeat": 1,
+     "status": "error",
+     "start": 2961.83,
+     "time": 142.148,
+     "reported_time": null,
+     "detail": "==> query time range: 2026-11-30T02:52:00.000Z .. 2026-11-30T11:20:00.000Z\ncurl: (52) Empty reply from server\n\n"
+    },
+    {
+     "id": "q008",
+     "repeat": 3,
+     "status": "error",
+     "start": 2962.441,
+     "time": 141.525,
+     "reported_time": null,
+     "detail": "==> query time range: 2026-11-30T02:52:00.000Z .. 2026-11-30T11:20:00.000Z\ncurl: (52) Empty reply from server\n\n"
+    },
+    {
+     "id": "q070",
+     "repeat": 1,
+     "status": "ok",
+     "start": 3104.011,
+     "time": 34.934,
+     "reported_time": 34.824202
+    },
+    {
+     "id": "q044",
+     "repeat": 1,
+     "status": "ok",
+     "start": 3104.013,
+     "time": 24.722,
+     "reported_time": 24.584716
+    },
+    {
+     "id": "q063",
+     "repeat": 3,
+     "status": "ok",
+     "start": 3104.013,
+     "time": 29.887,
+     "reported_time": 29.776518
+    },
+    {
+     "id": "q017",
+     "repeat": 1,
+     "status": "ok",
+     "start": 3104.014,
+     "time": 26.946,
+     "reported_time": 26.839484
+    },
+    {
+     "id": "q024",
+     "repeat": 3,
+     "status": "ok",
+     "start": 3128.736,
+     "time": 11.242,
+     "reported_time": 11.169688
+    },
+    {
+     "id": "q077",
+     "repeat": 2,
+     "status": "ok",
+     "start": 3130.962,
+     "time": 16.447,
+     "reported_time": 16.380504
+    },
+    {
+     "id": "q068",
+     "repeat": 3,
+     "status": "ok",
+     "start": 3133.901,
+     "time": 13.32,
+     "reported_time": 13.24921
+    },
+    {
+     "id": "q079",
+     "repeat": 3,
+     "status": "ok",
+     "start": 3138.947,
+     "time": 25.173,
+     "reported_time": 25.106049
+    },
+    {
+     "id": "q051",
+     "repeat": 2,
+     "status": "ok",
+     "start": 3139.98,
+     "time": 5.407,
+     "reported_time": 5.3108
+    },
+    {
+     "id": "q012",
+     "repeat": 1,
+     "status": "wrong",
+     "start": 3145.387,
+     "time": 151.178,
+     "reported_time": 151.073837,
+     "detail": "no match for the row [\"3\", \"5510297\", \"1561999\", \"2077995\", \"814141\"]",
+     "output": "Execution Error: Query Execution failed due to error in datafusion: Resources exhausted: Additional allocation failed for FinalHashAggregateStream[5] with top memory consumers (across reservations) as:\n  PartialHashAggregateStream[13]#2543(can spill: true) consumed 1277.6 MB, peak 1277.6 MB,\n  PartialHashAggregateStream[2]#2532(can spill: true) consumed 1211.5 MB, peak 1211.5 MB,\n  PartialHashAggregateStream[4]#2534(can spill: true) consumed 1205.2 MB, peak 1205.2 MB,\n  FinalHashAggregateStream[6]#1828(can spill: true) consumed 1071.6 MB, peak 1071.6 MB,\n  FinalHashAggregateStream[12]#1840(can spill: true) consumed 1070.9 MB, peak 1070.9 MB.\nError: Failed to allocate additional 661.1 KB for FinalHashAggregateStream[5] with 1149.1 KB already allocated for this reservation - 267.8 KB remain available for the total memory pool: greedy(used: 26.0 GB, pool_size: 26.0 GB)\n"
+    },
+    {
+     "id": "q041",
+     "repeat": 2,
+     "status": "ok",
+     "start": 3147.221,
+     "time": 26.683,
+     "reported_time": 26.596362
+    },
+    {
+     "id": "q051",
+     "repeat": 3,
+     "status": "ok",
+     "start": 3147.41,
+     "time": 5.171,
+     "reported_time": 5.083179
+    },
+    {
+     "id": "q077",
+     "repeat": 3,
+     "status": "ok",
+     "start": 3152.582,
+     "time": 14.908,
+     "reported_time": 14.832985
+    },
+    {
+     "id": "q071",
+     "repeat": 1,
+     "status": "ok",
+     "start": 3164.121,
+     "time": 14.793,
+     "reported_time": 14.690902
+    },
+    {
+     "id": "q067",
+     "repeat": 2,
+     "status": "wrong",
+     "start": 3167.49,
+     "time": 221.332,
+     "reported_time": 221.228909,
+     "detail": "no match for the row [\"0\", \"65001\", \"23\"]"
+    },
+    {
+     "id": "q015",
+     "repeat": 1,
+     "status": "wrong",
+     "start": 3173.906,
+     "time": 11.405,
+     "reported_time": 11.306976,
+     "detail": "no match for the row [\"iPad\", \"45313284\", \"39718832\", \"2931260\"]",
+     "output": "Execution Error: Query Execution failed due to error in datafusion: Resources exhausted: Additional allocation failed for HashJoinInput[4] with top memory consumers (across reservations) as:\n  HashJoinInput[4]#1994(can spill: false) consumed 1159.6 MB, peak 1159.6 MB,\n  FinalHashAggregateStream[0]#1816(can spill: true) consumed 775.0 MB, peak 775.0 MB,\n  FinalHashAggregateStream[12]#1840(can spill: true) consumed 774.8 MB, peak 774.8 MB,\n  FinalHashAggregateStream[14]#1844(can spill: true) consumed 774.4 MB, peak 774.4 MB,\n  FinalHashAggregateStream[1]#1818(can spill: true) consumed 774.4 MB, peak 774.4 MB.\nError: Failed to allocate additional 1088.0 MB for HashJoinInput[4] with 1159.6 MB already allocated for this reservation - 527.7 MB remain available for the total memory pool: greedy(used: 25.5 GB, pool_size: 26.0 GB)\n"
+    },
+    {
+     "id": "q086",
+     "repeat": 3,
+     "status": "ok",
+     "start": 3178.914,
+     "time": 19.196,
+     "reported_time": 19.086681
+    },
+    {
+     "id": "q046",
+     "repeat": 1,
+     "status": "wrong",
+     "start": 3185.312,
+     "time": 112.922,
+     "reported_time": 112.782549,
+     "detail": "no match for the row [\"1\", \"смотреть онлайн\", \"1742\", \"1\"]",
+     "output": "Execution Error: Query Execution failed due to error in datafusion: Resources exhausted: Additional allocation failed for FinalHashAggregateStream[4] with top memory consumers (across reservations) as:\n  PartialHashAggregateStream[13]#2543(can spill: true) consumed 1277.6 MB, peak 1277.6 MB,\n  PartialHashAggregateStream[4]#2534(can spill: true) consumed 1234.2 MB, peak 1234.2 MB,\n  PartialHashAggregateStream[2]#2532(can spill: true) consumed 1211.5 MB, peak 1211.5 MB,\n  FinalHashAggregateStream[6]#1828(can spill: true) consumed 1071.6 MB, peak 1071.6 MB,\n  FinalHashAggregateStream[12]#1840(can spill: true) consumed 1070.9 MB, peak 1070.9 MB.\nError: Failed to allocate additional 2.5 MB for FinalHashAggregateStream[4] with 860.2 KB already allocated for this reservation - 338.9 KB remain available for the total memory pool: greedy(used: 26.0 GB, pool_size: 26.0 GB)\n"
+    },
+    {
+     "id": "q018",
+     "repeat": 1,
+     "status": "ok",
+     "start": 3198.137,
+     "time": 38.076,
+     "reported_time": 37.932686
+    },
+    {
+     "id": "q098",
+     "repeat": 1,
+     "status": "ok",
+     "start": 3236.215,
+     "time": 11.721,
+     "reported_time": 11.45578
+    },
+    {
+     "id": "q055",
+     "repeat": 3,
+     "status": "unverified",
+     "start": 3247.937,
+     "time": 300.999,
+     "reported_time": 300.805149,
+     "detail": "reference: no result"
+    },
+    {
+     "id": "q016",
+     "repeat": 1,
+     "status": "wrong",
+     "start": 3296.576,
+     "time": 300.556,
+     "reported_time": 300.383844,
+     "detail": "no match for the row [\"http\"]",
+     "output": "Execution Error: deadline has elapsed: 300s\n"
+    },
+    {
+     "id": "q006",
+     "repeat": 1,
+     "status": "ok",
+     "start": 3298.236,
+     "time": 83.203,
+     "reported_time": 83.091006
+    },
+    {
+     "id": "q023",
+     "repeat": 1,
+     "status": "wrong",
+     "start": 3381.454,
+     "time": 101.978,
+     "reported_time": 101.215282,
+     "detail": "no match for the row [\"untitled\", \"17222149\", \"2939441\"]",
+     "output": "Execution Error: Query Execution failed due to error in datafusion: Decreasing allocation after spilling should succeed\ncaused by\nResources exhausted: Additional allocation failed for FinalHashAggregateStream[6] with top memory consumers (across reservations) as:\n  PartialHashAggregateStream[10]#2540(can spill: true) consumed 1414.3 MB, peak 1414.3 MB,\n  PartialHashAggregateStream[4]#2534(can spill: true) consumed 1386.2 MB, peak 1386.2 MB,\n  FinalHashAggregateStream[3]#2705(can spill: true) consumed 1180.4 MB, peak 1180.4 MB,\n  FinalHashAggregateStream[9]#1834(can spill: true) consumed 1039.1 MB, peak 1039.1 MB,\n  FinalHashAggregateStream[14]#1844(can spill: true) consumed 1033.1 MB, peak 1053.3 MB.\nError: Failed to allocate additional 822.9 KB for FinalHashAggregateStream[6] with 0.0 B already allocated for this reservation - 548.5 KB remain available for the total memory pool: greedy(used: 26.0 GB, pool_size: 26.0 GB)\n"
+    },
+    {
+     "id": "q066",
+     "repeat": 2,
+     "status": "ok",
+     "start": 3388.831,
+     "time": 67.84,
+     "reported_time": 67.501312
+    },
+    {
+     "id": "q048",
+     "repeat": 2,
+     "status": "ok",
+     "start": 3456.699,
+     "time": 102.697,
+     "reported_time": 102.145806
+    },
+    {
+     "id": "q073",
+     "repeat": 1,
+     "status": "wrong",
+     "start": 3483.444,
+     "time": 24.552,
+     "reported_time": 22.344088,
+     "detail": "no match for the row [\"2\", \"1\", \"1536\", \"11310523\", \"2014946\"]",
+     "output": "Execution Error: Query Execution failed due to error in datafusion: Resources exhausted: Additional allocation failed for PartialHashAggregateStream[4] with top memory consumers (across reservations) as:\n  PartialHashAggregateStream[10]#2540(can spill: true) consumed 1414.3 MB, peak 1414.3 MB,\n  PartialHashAggregateStream[4]#2534(can spill: true) consumed 1386.2 MB, peak 1386.2 MB,\n  PartialHashAggregateStream[8]#2538(can spill: true) consumed 1228.5 MB, peak 1228.5 MB,\n  PartialHashAggregateStream[15]#2545(can spill: true) consumed 1227.6 MB, peak 1227.6 MB,\n  FinalHashAggregateStream[3]#2705(can spill: true) consumed 1180.4 MB, peak 1180.4 MB.\nError: Failed to allocate additional 10.0 MB for PartialHashAggregateStream[4] with 11.0 MB already allocated for this reservation - 2.7 MB remain available for the total memory pool: greedy(used: 26.0 GB, pool_size: 26.0 GB)\n"
+    },
+    {
+     "id": "q056",
+     "repeat": 1,
+     "status": "ok",
+     "start": 3507.999,
+     "time": 55.722,
+     "reported_time": 55.593795
+    },
+    {
+     "id": "q049",
+     "repeat": 2,
+     "status": "ok",
+     "start": 3548.945,
+     "time": 75.655,
+     "reported_time": 75.390739
+    },
+    {
+     "id": "q084",
+     "repeat": 1,
+     "status": "ok",
+     "start": 3559.4,
+     "time": 27.36,
+     "reported_time": 27.237134
+    },
+    {
+     "id": "q009",
+     "repeat": 3,
+     "status": "unverified",
+     "start": 3563.723,
+     "time": 172.869,
+     "reported_time": 172.73589,
+     "detail": "reference: no result"
+    },
+    {
+     "id": "q095",
+     "repeat": 2,
+     "status": "wrong",
+     "start": 3586.762,
+     "time": 23.818,
+     "reported_time": 23.701093,
+     "detail": "no match for the row [\"2\", \"0\", \"12299865\", \"12299865\"]"
+    },
+    {
+     "id": "q028",
+     "repeat": 3,
+     "status": "wrong",
+     "start": 3597.132,
+     "time": 159.626,
+     "reported_time": 159.422274,
+     "detail": "no match for the row [\"disabled\", \"left_mobile\", \"10\", \"20\", \"20\"]"
+    },
+    {
+     "id": "q056",
+     "repeat": 2,
+     "status": "ok",
+     "start": 3610.585,
+     "time": 8.241,
+     "reported_time": 8.156963
+    },
+    {
+     "id": "q050",
+     "repeat": 3,
+     "status": "ok",
+     "start": 3618.826,
+     "time": 8.53,
+     "reported_time": 8.39396
+    },
+    {
+     "id": "q019",
+     "repeat": 2,
+     "status": "ok",
+     "start": 3624.601,
+     "time": 217.568,
+     "reported_time": 217.444557
+    },
+    {
+     "id": "q033",
+     "repeat": 3,
+     "status": "wrong",
+     "start": 3627.356,
+     "time": 0.266,
+     "reported_time": 0.146472,
+     "detail": "no match for the row [\"191\", \"68698525\", \"47\"]"
+    },
+    {
+     "id": "q012",
+     "repeat": 2,
+     "status": "ok",
+     "start": 3627.624,
+     "time": 219.934,
+     "reported_time": 219.823037
+    },
+    {
+     "id": "q021",
+     "repeat": 1,
+     "status": "ok",
+     "start": 3736.611,
+     "time": 16.75,
+     "reported_time": 16.601981
+    },
+    {
+     "id": "q096",
+     "repeat": 2,
+     "status": "ok",
+     "start": 3753.363,
+     "time": 83.308,
+     "reported_time": 83.221843
+    },
+    {
+     "id": "q066",
+     "repeat": 3,
+     "status": "ok",
+     "start": 3756.766,
+     "time": 20.538,
+     "reported_time": 18.578727
+    },
+    {
+     "id": "q044",
+     "repeat": 2,
+     "status": "ok",
+     "start": 3777.309,
+     "time": 16.012,
+     "reported_time": 15.368986
+    },
+    {
+     "id": "q100",
+     "repeat": 3,
+     "status": "ok",
+     "start": 3793.322,
+     "time": 18.467,
+     "reported_time": 18.385318
+    },
+    {
+     "id": "q042",
+     "repeat": 3,
+     "status": "ok",
+     "start": 3811.789,
+     "time": 31.645,
+     "reported_time": 31.553146
+    },
+    {
+     "id": "q032",
+     "repeat": 3,
+     "status": "ok",
+     "start": 3836.673,
+     "time": 204.097,
+     "reported_time": 203.896013
+    },
+    {
+     "id": "q077",
+     "repeat": 1,
+     "status": "ok",
+     "start": 3842.169,
+     "time": 27.189,
+     "reported_time": 27.050944
+    },
+    {
+     "id": "q003",
+     "repeat": 2,
+     "status": "wrong",
+     "start": 3843.438,
+     "time": 45.225,
+     "reported_time": 45.134088,
+     "detail": "no match for the row [\"0\", \"iPad\", \"3194\"]"
+    },
+    {
+     "id": "q016",
+     "repeat": 3,
+     "status": "wrong",
+     "start": 3847.563,
+     "time": 199.566,
+     "reported_time": 199.472201,
+     "detail": "no match for the row [\"http\"]"
+    },
+    {
+     "id": "q085",
+     "repeat": 3,
+     "status": "ok",
+     "start": 3869.362,
+     "time": 28.572,
+     "reported_time": 28.340661
+    },
+    {
+     "id": "q089",
+     "repeat": 1,
+     "status": "wrong",
+     "start": 3888.666,
+     "time": 18.427,
+     "reported_time": 18.306081,
+     "detail": "no match for the row [\"2013-07-02\", \"32465630\", \"7996430\", \"22400\", \"2481\"]",
+     "output": "Execution Error: Query Execution failed due to error in datafusion: Resources exhausted: Additional allocation failed for PartialHashAggregateStream[3] with top memory consumers (across reservations) as:\n  PartialHashAggregateStream[15]#6256(can spill: true) consumed 2.1 GB, peak 2.3 GB,\n  PartialHashAggregateStream[0]#6241(can spill: true) consumed 2.1 GB, peak 2.3 GB,\n  PartialHashAggregateStream[3]#6244(can spill: true) consumed 2.1 GB, peak 2.3 GB,\n  PartialHashAggregateStream[11]#6252(can spill: true) consumed 2.1 GB, peak 2.3 GB,\n  PartialHashAggregateStream[10]#6251(can spill: true) consumed 2.1 GB, peak 2.3 GB.\nError: Failed to allocate additional 20.7 MB for PartialHashAggregateStream[3] with 21.3 MB already allocated for this reservation - 7.5 MB remain available for the total memory pool: greedy(used: 26.0 GB, pool_size: 26.0 GB)\n"
+    },
+    {
+     "id": "q015",
+     "repeat": 2,
+     "status": "wrong",
+     "start": 3897.938,
+     "time": 4.755,
+     "reported_time": 4.515893,
+     "detail": "no match for the row [\"iPad\", \"45313284\", \"39718832\", \"2931260\"]"
+    },
+    {
+     "id": "q029",
+     "repeat": 1,
+     "status": "ok",
+     "start": 3902.695,
+     "time": 224.945,
+     "reported_time": 224.779175
+    },
+    {
+     "id": "q026",
+     "repeat": 1,
+     "status": "ok",
+     "start": 3907.094,
+     "time": 18.669,
+     "reported_time": 18.567596
+    },
+    {
+     "id": "q061",
+     "repeat": 2,
+     "status": "wrong",
+     "start": 3925.765,
+     "time": 1.907,
+     "reported_time": 1.736727,
+     "detail": "no match for the row [\"2013-07-02\", \"windows-1251;charset\", \"27069538\", \"5745960\"]"
+    },
+    {
+     "id": "q047",
+     "repeat": 3,
+     "status": "ok",
+     "start": 3927.672,
+     "time": 105.357,
+     "reported_time": 105.238164
+    },
+    {
+     "id": "q068",
+     "repeat": 1,
+     "status": "ok",
+     "start": 4033.03,
+     "time": 30.588,
+     "reported_time": 30.29327
+    },
+    {
+     "id": "q090",
+     "repeat": 3,
+     "status": "ok",
+     "start": 4040.771,
+     "time": 59.359,
+     "reported_time": 59.237969
+    },
+    {
+     "id": "q076",
+     "repeat": 2,
+     "status": "ok",
+     "start": 4047.131,
+     "time": 77.949,
+     "reported_time": 77.826328
+    },
+    {
+     "id": "q026",
+     "repeat": 3,
+     "status": "ok",
+     "start": 4063.619,
+     "time": 8.344,
+     "reported_time": 8.049428
+    },
+    {
+     "id": "q011",
+     "repeat": 2,
+     "status": "ok",
+     "start": 4071.968,
+     "time": 24.978,
+     "reported_time": 24.875974
+    },
+    {
+     "id": "q017",
+     "repeat": 2,
+     "status": "ok",
+     "start": 4096.946,
+     "time": 32.303,
+     "reported_time": 32.178656
+    },
+    {
+     "id": "q007",
+     "repeat": 1,
+     "status": "error",
+     "start": 4100.131,
+     "time": 177.667,
+     "reported_time": null,
+     "detail": "==> query time range: 2026-11-30T02:52:00.000Z .. 2026-11-30T11:20:00.000Z\ncurl: (52) Empty reply from server\n\n"
+    },
+    {
+     "id": "q087",
+     "repeat": 2,
+     "status": "wrong",
+     "start": 4125.08,
+     "time": 58.358,
+     "reported_time": 58.021733,
+     "detail": "no match for the row [\"0\", \"iPad\", \"16\", \"16\", \"1\"]"
+    },
+    {
+     "id": "q064",
+     "repeat": 2,
+     "status": "error",
+     "start": 4127.643,
+     "time": 150.165,
+     "reported_time": null,
+     "detail": "==> query time range: 2026-11-30T02:52:00.000Z .. 2026-11-30T11:20:00.000Z\ncurl: (52) Empty reply from server\n\n"
+    },
+    {
+     "id": "q081",
+     "repeat": 1,
+     "status": "error",
+     "start": 4129.25,
+     "time": 148.534,
+     "reported_time": null,
+     "detail": "==> query time range: 2026-11-30T02:52:00.000Z .. 2026-11-30T11:20:00.000Z\ncurl: (52) Empty reply from server\n\n"
+    },
+    {
+     "id": "q076",
+     "repeat": 1,
+     "status": "error",
+     "start": 4183.531,
+     "time": 94.254,
+     "reported_time": null,
+     "detail": "==> query time range: 2026-11-30T02:52:00.000Z .. 2026-11-30T11:20:00.000Z\ncurl: (52) Empty reply from server\n\n"
+    },
+    {
+     "id": "q087",
+     "repeat": 3,
+     "status": "error",
+     "start": 4576.469,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q001",
+     "repeat": 2,
+     "status": "error",
+     "start": 4576.473,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q078",
+     "repeat": 1,
+     "status": "error",
+     "start": 4576.473,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q019",
+     "repeat": 1,
+     "status": "error",
+     "start": 4576.473,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q099",
+     "repeat": 1,
+     "status": "error",
+     "start": 4576.474,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q021",
+     "repeat": 2,
+     "status": "error",
+     "start": 4576.475,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q099",
+     "repeat": 3,
+     "status": "error",
+     "start": 4576.475,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q033",
+     "repeat": 1,
+     "status": "error",
+     "start": 4576.475,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q037",
+     "repeat": 1,
+     "status": "error",
+     "start": 4576.476,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q073",
+     "repeat": 3,
+     "status": "error",
+     "start": 4576.477,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q032",
+     "repeat": 2,
+     "status": "error",
+     "start": 4576.477,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q079",
+     "repeat": 2,
+     "status": "error",
+     "start": 4576.477,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q038",
+     "repeat": 2,
+     "status": "error",
+     "start": 4576.477,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q088",
+     "repeat": 3,
+     "status": "error",
+     "start": 4576.494,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q094",
+     "repeat": 2,
+     "status": "error",
+     "start": 4576.495,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q061",
+     "repeat": 1,
+     "status": "error",
+     "start": 4576.495,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q002",
+     "repeat": 3,
+     "status": "error",
+     "start": 4576.495,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q014",
+     "repeat": 3,
+     "status": "error",
+     "start": 4576.495,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q054",
+     "repeat": 3,
+     "status": "error",
+     "start": 4576.495,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q020",
+     "repeat": 1,
+     "status": "error",
+     "start": 4576.496,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q020",
+     "repeat": 3,
+     "status": "error",
+     "start": 4576.496,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q099",
+     "repeat": 2,
+     "status": "error",
+     "start": 4576.496,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q063",
+     "repeat": 1,
+     "status": "error",
+     "start": 4576.496,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q009",
+     "repeat": 1,
+     "status": "error",
+     "start": 4576.496,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q043",
+     "repeat": 2,
+     "status": "error",
+     "start": 4576.497,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q064",
+     "repeat": 1,
+     "status": "error",
+     "start": 4576.497,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q018",
+     "repeat": 3,
+     "status": "error",
+     "start": 4576.497,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q021",
+     "repeat": 3,
+     "status": "error",
+     "start": 4576.497,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q015",
+     "repeat": 3,
+     "status": "error",
+     "start": 4576.497,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q004",
+     "repeat": 2,
+     "status": "error",
+     "start": 4576.498,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q035",
+     "repeat": 2,
+     "status": "error",
+     "start": 4576.498,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q010",
+     "repeat": 3,
+     "status": "error",
+     "start": 4576.498,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q057",
+     "repeat": 1,
+     "status": "error",
+     "start": 4576.499,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q008",
+     "repeat": 1,
+     "status": "error",
+     "start": 4576.499,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q082",
+     "repeat": 2,
+     "status": "error",
+     "start": 4576.5,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q033",
+     "repeat": 2,
+     "status": "error",
+     "start": 4576.5,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q048",
+     "repeat": 1,
+     "status": "error",
+     "start": 4576.5,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q096",
+     "repeat": 3,
+     "status": "error",
+     "start": 4576.5,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q080",
+     "repeat": 3,
+     "status": "error",
+     "start": 4576.5,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q014",
+     "repeat": 2,
+     "status": "error",
+     "start": 4576.5,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q063",
+     "repeat": 2,
+     "status": "error",
+     "start": 4576.501,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q006",
+     "repeat": 3,
+     "status": "error",
+     "start": 4576.501,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q085",
+     "repeat": 1,
+     "status": "error",
+     "start": 4576.501,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q027",
+     "repeat": 1,
+     "status": "error",
+     "start": 4576.501,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q052",
+     "repeat": 1,
+     "status": "error",
+     "start": 4576.502,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q094",
+     "repeat": 3,
+     "status": "error",
+     "start": 4576.502,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q045",
+     "repeat": 3,
+     "status": "error",
+     "start": 4576.502,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q013",
+     "repeat": 1,
+     "status": "error",
+     "start": 4576.502,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q001",
+     "repeat": 1,
+     "status": "error",
+     "start": 4576.502,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q095",
+     "repeat": 1,
+     "status": "error",
+     "start": 4576.502,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q087",
+     "repeat": 1,
+     "status": "error",
+     "start": 4576.502,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q022",
+     "repeat": 3,
+     "status": "error",
+     "start": 4576.502,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q053",
+     "repeat": 3,
+     "status": "error",
+     "start": 4576.502,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q011",
+     "repeat": 3,
+     "status": "error",
+     "start": 4576.502,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q070",
+     "repeat": 2,
+     "status": "error",
+     "start": 4576.502,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q072",
+     "repeat": 3,
+     "status": "error",
+     "start": 4576.502,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q027",
+     "repeat": 2,
+     "status": "error",
+     "start": 4576.502,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q025",
+     "repeat": 1,
+     "status": "error",
+     "start": 4576.502,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q070",
+     "repeat": 3,
+     "status": "error",
+     "start": 4576.502,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q050",
+     "repeat": 2,
+     "status": "error",
+     "start": 4576.503,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q071",
+     "repeat": 2,
+     "status": "error",
+     "start": 4576.503,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q053",
+     "repeat": 1,
+     "status": "error",
+     "start": 4576.503,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q056",
+     "repeat": 3,
+     "status": "error",
+     "start": 4576.503,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q048",
+     "repeat": 3,
+     "status": "error",
+     "start": 4576.503,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q069",
+     "repeat": 1,
+     "status": "error",
+     "start": 4576.503,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q072",
+     "repeat": 1,
+     "status": "error",
+     "start": 4576.503,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q058",
+     "repeat": 2,
+     "status": "error",
+     "start": 4576.503,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q030",
+     "repeat": 3,
+     "status": "error",
+     "start": 4576.503,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q084",
+     "repeat": 3,
+     "status": "error",
+     "start": 4576.503,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q095",
+     "repeat": 3,
+     "status": "error",
+     "start": 4576.504,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q035",
+     "repeat": 3,
+     "status": "error",
+     "start": 4576.504,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q037",
+     "repeat": 3,
+     "status": "error",
+     "start": 4576.504,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q047",
+     "repeat": 2,
+     "status": "error",
+     "start": 4576.504,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q058",
+     "repeat": 1,
+     "status": "error",
+     "start": 4576.504,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q088",
+     "repeat": 2,
+     "status": "error",
+     "start": 4576.504,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q047",
+     "repeat": 1,
+     "status": "error",
+     "start": 4576.504,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q039",
+     "repeat": 1,
+     "status": "error",
+     "start": 4576.504,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q082",
+     "repeat": 3,
+     "status": "error",
+     "start": 4576.504,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q083",
+     "repeat": 2,
+     "status": "error",
+     "start": 4576.504,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q097",
+     "repeat": 3,
+     "status": "error",
+     "start": 4576.505,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q065",
+     "repeat": 2,
+     "status": "error",
+     "start": 4576.506,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q084",
+     "repeat": 2,
+     "status": "error",
+     "start": 4576.506,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q060",
+     "repeat": 2,
+     "status": "error",
+     "start": 4576.506,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q022",
+     "repeat": 1,
+     "status": "error",
+     "start": 4576.506,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q064",
+     "repeat": 3,
+     "status": "error",
+     "start": 4576.506,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q075",
+     "repeat": 3,
+     "status": "error",
+     "start": 4576.506,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q046",
+     "repeat": 3,
+     "status": "error",
+     "start": 4576.506,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q100",
+     "repeat": 1,
+     "status": "error",
+     "start": 4576.506,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q045",
+     "repeat": 2,
+     "status": "error",
+     "start": 4576.506,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q005",
+     "repeat": 2,
+     "status": "error",
+     "start": 4576.507,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q088",
+     "repeat": 1,
+     "status": "error",
+     "start": 4576.507,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q071",
+     "repeat": 3,
+     "status": "error",
+     "start": 4576.507,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q011",
+     "repeat": 1,
+     "status": "error",
+     "start": 4576.507,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    },
+    {
+     "id": "q046",
+     "repeat": 2,
+     "status": "error",
+     "start": 4576.507,
+     "time": 0.0,
+     "reported_time": null,
+     "detail": "the system is down and did not come back"
+    }
+   ]
   }
  ],
+ "missing": [],
  "production": [
   {
    "machine": "c6a.4xlarge",
@@ -4138,20 +7265,23 @@
    "machine": "c6a.4xlarge",
    "directory": "parseable",
    "category": "enthusiast",
-   "restarts": null,
-   "crashed": null,
-   "timeouts": null,
-   "random_gap": null,
-   "standard_gap": null,
-   "standard_date": null,
-   "widening": null,
+   "restarts": 5,
+   "crashed": 19,
+   "timeouts": 0,
+   "random_gap": 9.804821527081065,
+   "standard_gap": 3.9548699297310397,
+   "standard_date": "2026-08-27",
+   "widening": 2.4791767368561386,
    "passes": false,
    "reasons": [
-    "no result: the run failed without a result"
+    "went down 5 times",
+    "19 executions lost the server",
+    "the gap to ClickHouse widens 2.5 times"
    ],
    "challenger_passes": false,
    "challenger_reasons": [
-    "no result"
+    "went down 5 times",
+    "19 executions lost the server"
    ],
    "level": "enthusiast",
    "demote": false
