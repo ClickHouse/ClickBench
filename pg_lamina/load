@@ -1,0 +1,25 @@
+#!/bin/bash
+set -eu
+
+sudo -u postgres psql -t -c "DROP DATABASE IF EXISTS test"
+sudo -u postgres psql -t -c "CREATE DATABASE test"
+
+sudo -u postgres psql -v ON_ERROR_STOP=1 test -t < create.sql
+
+if head -n 1 hits.tsv | grep -qiE '^WatchID\t'; then
+    echo "Unexpected header line in hits.tsv" >&2
+    exit 1
+fi
+
+sudo -u postgres psql -v ON_ERROR_STOP=1 test <<'EOF'
+BEGIN;
+TRUNCATE TABLE hits;
+\copy hits FROM 'hits.tsv' with freeze;
+COMMIT;
+EOF
+
+rm -f hits.tsv
+
+sudo -u postgres psql -v ON_ERROR_STOP=1 test -t -c "SELECT lamina.convert_table('hits', 'hits');"
+sudo -u postgres psql -v ON_ERROR_STOP=1 test -t -c "CHECKPOINT;"
+sync

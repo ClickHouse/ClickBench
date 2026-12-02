@@ -1,0 +1,59 @@
+#!/bin/bash
+set -eu
+
+PGVERSION=${PGVERSION:-17}
+PG_LAMINA_VERSION=${PG_LAMINA_VERSION:-v0.2.0}
+PG_LAMINA_RELEASE_BASE_URL=${PG_LAMINA_RELEASE_BASE_URL:-https://github.com/justusepostgres/pg_lamina/releases/download/${PG_LAMINA_VERSION}}
+
+export DEBIAN_FRONTEND=noninteractive
+
+sudo apt-get update -y
+sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+    ca-certificates curl gnupg postgresql-common
+sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+
+sudo apt-get update -y
+sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+    "postgresql-${PGVERSION}"
+
+ARCH=$(dpkg --print-architecture)
+TARBALL="pg_lamina-${PG_LAMINA_VERSION}-pg${PGVERSION}-ubuntu24.04-${ARCH}.tar.gz"
+TMP_DIR=$(mktemp -d)
+trap 'rm -rf "$TMP_DIR"' EXIT
+
+curl -fsSL -o "${TMP_DIR}/${TARBALL}" "${PG_LAMINA_RELEASE_BASE_URL}/${TARBALL}"
+curl -fsSL -o "${TMP_DIR}/SHA256SUMS" "${PG_LAMINA_RELEASE_BASE_URL}/SHA256SUMS"
+(
+    cd "$TMP_DIR"
+    sha256sum --ignore-missing --check SHA256SUMS
+    tar -xzf "${TARBALL}"
+    sudo bash "pg_lamina-${PG_LAMINA_VERSION}-pg${PGVERSION}-ubuntu24.04-${ARCH}/install.sh"
+)
+
+memory=$(awk '/MemTotal/ {print $2}' /proc/meminfo)
+threads=$(nproc)
+cpus=$((threads / 2))
+if [ "$cpus" -lt 1 ]; then
+    cpus=1
+fi
+shared_buffers=$((memory / 4))
+if [ "$shared_buffers" -gt 2097152 ]; then
+    shared_buffers=2097152
+fi
+effective_cache_size=$((memory - shared_buffers))
+max_worker_processes=$((threads + 15))
+
+sudo tee "/etc/postgresql/${PGVERSION}/main/conf.d/clickbench.conf" >/dev/null <<EOF
+shared_preload_libraries = 'pg_lamina'
+shared_buffers = ${shared_buffers}kB
+max_worker_processes = ${max_worker_processes}
+max_parallel_workers = ${threads}
+max_parallel_maintenance_workers = ${cpus}
+max_parallel_workers_per_gather = ${cpus}
+max_wal_size = 32GB
+work_mem = 64MB
+effective_cache_size = ${effective_cache_size}kB
+lamina.memory_limit_mb = 2048
+EOF
+
+sudo systemctl restart "postgresql@${PGVERSION}-main"
