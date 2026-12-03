@@ -8,7 +8,11 @@
 
 ## Configuration & Compliance
 
-- Vanilla `pg_lamina` (`v0.2.0` Ubuntu 24.04 PG17 release) with all result-like caches kept disabled (`src/lib.rs` defaults) and `lamina.memory_limit_mb = 2048` (required for high-cardinality 100M-row aggregations; `shared_buffers` capped at 2 GB to preserve headroom under 10 concurrent sessions on 32 GiB RAM).
+- Vanilla `pg_lamina` (`v0.2.0` Ubuntu 24.04 PG17 release) with all cross-query result/filter caches kept disabled at their defaults (`condition_cache`, `condition_count_cache`, `cache_limited_scans`, `row_selection_cache`, `decoded_selection_cache`, `physical_plan_cache`, `integer_prepass_cache`).
+- Hardware-scaled PostgreSQL and `pg_lamina` execution settings in `clickbench.conf`:
+  - `lamina.query_workers = $(nproc)` (parallelism scaled to host vCPUs; default is `4`), `lamina.memory_limit_mb` scaled to `RAM / 8` clamped to `1024..4096` MiB (`~3840` MiB on 32 GiB RAM), and `shared_buffers` capped at 2 GB to preserve headroom during 10-connection concurrent QPS.
+  - General query-local execution engines enabled (`fair_spill_pool`, `packed_spill_sort`, `dictionary_filter`, `encoded_counts`, `direct_statistics`, `exact_top_count`, `parent_bucket_topk`, `integer_prepass`, `late_materialization`, `timestamp_window`).
+  - Standard PostgreSQL standalone bulk-load WAL settings (`wal_level = minimal`, `max_wal_senders = 0`, `max_wal_size = 2GB`) so `COPY ... WITH FREEZE` avoids redundant WAL bloat while preserving full commit durability.
 - Loads the single official `hits.tsv` dataset into an ordinary logged PostgreSQL heap table (`create.sql`) via `COPY ... WITH FREEZE`, then converts it using vanilla `lamina.convert_table('hits', 'hits')` without derived columns or pre-summaries.
 - Executes all 43 queries via `SELECT * FROM lamina.query($$...$$);` returning full client results over `psql`, with true cold starts (`stop`, OS page cache drop, `start`) before Run 1 of each query.
 
