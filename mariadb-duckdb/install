@@ -1,16 +1,15 @@
 #!/bin/bash
 set -eu
 
-# MariaDB 11.4.13 comes from archive.mariadb.org, the DuckDB engine from the
-# mariadb-plugin-duckdb package of the release v2.0.1 of
-# https://github.com/drrtuy/duckdb-engine, checked against a pinned sha256.
+# MariaDB 11.4.14 and the DuckDB engine package come from mirror.mariadb.org.
 # The plugin package is built for this exact server version, so the server is
-# pinned too. There are amd64 packages only.
-MARIADB_VERSION="11.4.13"
-MARIADB_REPO_URL="https://archive.mariadb.org/mariadb-${MARIADB_VERSION}/repo/ubuntu"
-PLUGIN_RELEASE_URL="https://github.com/drrtuy/duckdb-engine/releases/download/v2.0.1"
-PLUGIN_DEB="mariadb-plugin-duckdb-${MARIADB_VERSION}-2.0.1+maria.ubu2404_amd64.deb"
-PLUGIN_SHA256="f3821b54e5efa3673666fae2ec13979487e833a1237a909fb851469d8e05064d"
+# pinned too. The downloaded plugin is checked against a pinned sha256.
+# There are amd64 packages only.
+MARIADB_VERSION="11.4.14"
+MARIADB_REPO_URL="https://mirror.mariadb.org/repo/${MARIADB_VERSION}/ubuntu"
+PLUGIN_POOL_URL="${MARIADB_REPO_URL}/pool/main/m/mariadb-plugin-duckdb"
+PLUGIN_DEB="mariadb-plugin-duckdb-${MARIADB_VERSION}-2.0+maria~ubu2404_amd64.deb"
+PLUGIN_SHA256="a3a520091c28a4fc95eb9153f69863ccccc118acc18084d5540b4fc1f548159a"
 [ "$(dpkg --print-architecture)" = amd64 ] || { echo "The DuckDB engine packages are for amd64 only" >&2; exit 1; }
 
 # Idempotent: if DuckDB plugin is already active, nothing to do.
@@ -35,7 +34,7 @@ sudo apt-get -o Acquire::Retries=5 update -y
 sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 install -y "mariadb-server=1:${MARIADB_VERSION}+maria~ubu2404" "mariadb-client=1:${MARIADB_VERSION}+maria~ubu2404"
 
 plugin_dir=$(mktemp -d)
-wget -q --tries=5 --retry-connrefused -P "$plugin_dir" "${PLUGIN_RELEASE_URL}/${PLUGIN_DEB}"
+wget -q --tries=5 --retry-connrefused -P "$plugin_dir" "${PLUGIN_POOL_URL}/${PLUGIN_DEB}"
 echo "${PLUGIN_SHA256}  ${plugin_dir}/${PLUGIN_DEB}" | sha256sum -c -
 sudo DEBIAN_FRONTEND=noninteractive apt-get install -y "${plugin_dir}/${PLUGIN_DEB}"
 rm -rf "$plugin_dir"
