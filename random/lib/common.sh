@@ -8,6 +8,7 @@
 RANDOM_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CLICKBENCH_DIR="$(cd "${RANDOM_DIR}/.." && pwd)"
 : "${RANDOM_CLICKHOUSE:=/opt/random/clickhouse}"
+export RANDOM_CLICKHOUSE
 export TZ=UTC
 
 # The command line flags for the reference settings.
