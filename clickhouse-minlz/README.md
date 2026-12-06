@@ -19,5 +19,6 @@ The codecs are set with the `compression` section of the server configuration
 build, the table, the queries, the load - is the same as in the `clickhouse`
 entry.
 
-`data-size` of both entries also prints the build and the codecs of the
-parts with their sizes to the log.
+`data-size` of both entries also runs `diagnostics`, which prints to the log
+the build, the codecs of the parts with their sizes, and the statistics of the
+load and of the merges. It runs outside of everything that is timed.

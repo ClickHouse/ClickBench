@@ -1,0 +1,80 @@
+#!/bin/bash
+# Diagnostics for the comparison of `clickhouse` and `clickhouse-minlz`, called
+# from `data-size` of both entries. Everything goes to stderr: the driver takes
+# the size from the stdout of `data-size`. It is not a part of the benchmark and
+# runs outside of everything that is timed.
+#
+# `data-size` is called twice: right after the load (the driver discards its
+# stderr there) and after the queries. Every call saves the memory and swap
+# counters of the machine; the second one prints both snapshots and the
+# statistics of the load and of the merges from the system log tables.
+
+snapshots=${CLICKBENCH_DIAGNOSTICS_FILE:-/tmp/clickbench-compression-diagnostics.txt}
+first_call=1
+[ -e "$snapshots" ] && first_call=0
+
+{
+    echo "Diag snapshot: $(date -u +%FT%TZ) $(free -m | awk 'NR == 2 { printf "mem_total_mb=%s mem_used_mb=%s mem_available_mb=%s ", $2, $3, $7 } NR == 3 { printf "swap_used_mb=%s", $3 }') $(grep -E '^(pswpin|pswpout|pgmajfault) ' /proc/vmstat | tr ' \n' '= ')"
+} >> "$snapshots" 2>/dev/null
+
+[ "$first_call" = 1 ] && exit 0
+
+{
+    cat "$snapshots"
+
+    clickhouse-client --query "
+        SELECT 'ClickHouse build:', version(), value
+        FROM system.build_options WHERE name = 'GIT_HASH'"
+
+    clickhouse-client --query "
+        SELECT 'Codec of parts:', default_compression_codec, count() AS parts, sum(rows) AS rows, sum(bytes_on_disk) AS bytes,
+            sum(data_compressed_bytes) AS compressed, sum(data_uncompressed_bytes) AS uncompressed
+        FROM system.parts
+        WHERE active AND database = 'default' AND table = 'hits'
+        GROUP BY ALL ORDER BY ALL"
+
+    # The INSERT of the load: its duration, memory and CPU time.
+    clickhouse-client --query "
+        SELECT 'Diag insert:', toString(query_start_time) AS started, query_duration_ms, memory_usage,
+            ProfileEvents['OSCPUVirtualTimeMicroseconds'] AS cpu_us,
+            ProfileEvents['UserTimeMicroseconds'] AS user_us,
+            ProfileEvents['SystemTimeMicroseconds'] AS system_us,
+            ProfileEvents['OSCPUWaitMicroseconds'] AS cpu_wait_us,
+            ProfileEvents['HardPageFaults'] AS hard_page_faults,
+            written_rows, written_bytes
+        FROM system.query_log
+        WHERE type = 'QueryFinish' AND query_kind = 'Insert' AND has(tables, 'default.hits')
+        ORDER BY event_time"
+
+    # New parts and merges of the table: how many, how long, how much CPU and memory.
+    clickhouse-client --query "
+        SELECT 'Diag part log:', event_type, merge_algorithm, count() AS events, sum(duration_ms) AS duration_ms, sum(rows) AS rows,
+            sum(size_in_bytes) AS bytes, max(peak_memory_usage) AS peak_memory,
+            sum(ProfileEvents['OSCPUVirtualTimeMicroseconds']) AS cpu_us,
+            toString(min(event_time)) AS first, toString(max(event_time)) AS last
+        FROM system.part_log
+        WHERE database = 'default' AND table = 'hits' AND event_type IN ('NewPart', 'MergeParts')
+        GROUP BY ALL ORDER BY ALL"
+
+    # Every merge, to see which of them ran during the queries.
+    clickhouse-client --query "
+        SELECT 'Diag merge:', toString(event_time - intDiv(duration_ms, 1000)) AS started, toString(event_time) AS finished, duration_ms,
+            length(merged_from) AS sources, rows, size_in_bytes, peak_memory_usage,
+            ProfileEvents['OSCPUVirtualTimeMicroseconds'] AS cpu_us, part_name
+        FROM system.part_log
+        WHERE database = 'default' AND table = 'hits' AND event_type = 'MergeParts'
+        ORDER BY event_time"
+
+    # Memory of the server and of the machine during the load, by minute.
+    clickhouse-client --query "
+        SELECT 'Diag memory:', toString(toStartOfMinute(event_time)) AS minute,
+            maxIf(value, metric = 'MemoryResident') AS server_resident,
+            minIf(value, metric = 'OSMemoryAvailable') AS os_available,
+            maxIf(value, metric = 'LoadAverage1') AS load_average
+        FROM system.asynchronous_metric_log
+        WHERE metric IN ('MemoryResident', 'OSMemoryAvailable', 'LoadAverage1')
+            AND event_time <= (SELECT max(event_time) + 120 FROM system.query_log WHERE type = 'QueryFinish' AND query_kind = 'Insert' AND has(tables, 'default.hits'))
+        GROUP BY minute ORDER BY minute"
+} >&2
+
+exit 0
