@@ -130,6 +130,30 @@ first_call=1
         FROM system.trace_log
         WHERE event_time BETWEEN load.1 AND load.2
         GROUP BY ALL ORDER BY ALL"
+
+    # The allocator during the load: forced purges of the dirty pages by the memory worker, and the page faults
+    # and the CPU time of the whole server.
+    clickhouse-client --query "
+        WITH (SELECT (min(query_start_time), max(event_time)) FROM system.query_log
+              WHERE type = 'QueryFinish' AND query_kind = 'Insert' AND has(tables, 'default.hits')) AS load
+        SELECT 'Diag allocator:', sum(ProfileEvent_MemoryAllocatorPurge) AS purges, sum(ProfileEvent_MemoryAllocatorPurgeTimeMicroseconds) AS purge_us,
+            sum(ProfileEvent_SoftPageFaults) AS soft_page_faults, sum(ProfileEvent_UserTimeMicroseconds) AS user_us,
+            sum(ProfileEvent_SystemTimeMicroseconds) AS system_us
+        FROM system.metric_log
+        WHERE event_time BETWEEN load.1 AND load.2"
+
+    clickhouse-client --query "
+        WITH (SELECT max(event_time) + 120 FROM system.query_log
+              WHERE type = 'QueryFinish' AND query_kind = 'Insert' AND has(tables, 'default.hits')) AS load_end
+        SELECT 'Diag jemalloc:', toString(toStartOfMinute(event_time)) AS minute,
+            maxIf(value, metric = 'jemalloc.arenas.all.pdirty') AS dirty_pages,
+            maxIf(value, metric = 'jemalloc.arenas.all.dirty_purged') AS dirty_purged_pages,
+            maxIf(value, metric = 'jemalloc.allocated') AS allocated,
+            maxIf(value, metric = 'jemalloc.resident') AS resident
+        FROM system.asynchronous_metric_log
+        WHERE metric IN ('jemalloc.arenas.all.pdirty', 'jemalloc.arenas.all.dirty_purged', 'jemalloc.allocated', 'jemalloc.resident')
+            AND event_time <= load_end
+        GROUP BY minute ORDER BY minute"
 } >&2
 
 exit 0
