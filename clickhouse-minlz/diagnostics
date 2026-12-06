@@ -75,6 +75,61 @@ first_call=1
         WHERE metric IN ('MemoryResident', 'OSMemoryAvailable', 'LoadAverage1')
             AND event_time <= (SELECT max(event_time) + 120 FROM system.query_log WHERE type = 'QueryFinish' AND query_kind = 'Insert' AND has(tables, 'default.hits'))
         GROUP BY minute ORDER BY minute"
+
+    # All the counters of the INSERT.
+    clickhouse-client --query "
+        SELECT 'Diag insert events:', ProfileEvents
+        FROM system.query_log
+        WHERE type = 'QueryFinish' AND query_kind = 'Insert' AND has(tables, 'default.hits')
+        ORDER BY event_time"
+
+    # Where the CPU time of the load goes: the samples of the CPU profiler from the start to the end of the INSERT,
+    # for the query and for the background threads (merges), by the innermost function and by the five innermost frames.
+    clickhouse-client --allow_introspection_functions 1 --query "
+        WITH (SELECT (min(query_start_time), max(event_time)) FROM system.query_log
+              WHERE type = 'QueryFinish' AND query_kind = 'Insert' AND has(tables, 'default.hits')) AS load
+        SELECT 'Diag cpu function:', if(query_id = '', 'background', 'query') AS kind, count() AS samples,
+            substring(demangle(addressToSymbol(trace[1])), 1, 120) AS function
+        FROM system.trace_log
+        WHERE trace_type = 'CPU' AND event_time BETWEEN load.1 AND load.2
+        GROUP BY kind, function
+        ORDER BY kind, samples DESC, function
+        LIMIT 30 BY kind"
+
+    clickhouse-client --allow_introspection_functions 1 --query "
+        WITH (SELECT (min(query_start_time), max(event_time)) FROM system.query_log
+              WHERE type = 'QueryFinish' AND query_kind = 'Insert' AND has(tables, 'default.hits')) AS load
+        SELECT 'Diag cpu stack:', if(query_id = '', 'background', 'query') AS kind, count() AS samples,
+            arrayStringConcat(arrayMap(x -> substring(demangle(addressToSymbol(x)), 1, 70), arraySlice(trace, 1, 5)), ' <- ') AS stack
+        FROM system.trace_log
+        WHERE trace_type = 'CPU' AND event_time BETWEEN load.1 AND load.2
+        GROUP BY kind, stack
+        ORDER BY kind, samples DESC, stack
+        LIMIT 30 BY kind"
+
+    # The merges run in background threads, which the CPU profiler samples rarely: take the samples of the real-time
+    # profiler whose stack is inside a merge, from the start of the INSERT to the end of the last merge.
+    clickhouse-client --allow_introspection_functions 1 --query "
+        WITH
+            (SELECT min(query_start_time) FROM system.query_log
+             WHERE type = 'QueryFinish' AND query_kind = 'Insert' AND has(tables, 'default.hits')) AS load_start,
+            (SELECT max(event_time) FROM system.part_log
+             WHERE database = 'default' AND table = 'hits' AND event_type = 'MergeParts') AS merges_end
+        SELECT 'Diag merge function:', count() AS samples, substring(demangle(addressToSymbol(trace[1])), 1, 120) AS function
+        FROM system.trace_log
+        WHERE trace_type = 'Real' AND event_time BETWEEN load_start AND merges_end
+            AND arrayExists(x -> demangle(addressToSymbol(x)) LIKE '%MergeTask%', trace)
+        GROUP BY function
+        ORDER BY samples DESC, function
+        LIMIT 30"
+
+    clickhouse-client --query "
+        WITH (SELECT (min(query_start_time), max(event_time)) FROM system.query_log
+              WHERE type = 'QueryFinish' AND query_kind = 'Insert' AND has(tables, 'default.hits')) AS load
+        SELECT 'Diag cpu samples:', if(query_id = '', 'background', 'query') AS kind, trace_type, count() AS samples
+        FROM system.trace_log
+        WHERE event_time BETWEEN load.1 AND load.2
+        GROUP BY ALL ORDER BY ALL"
 } >&2
 
 exit 0
