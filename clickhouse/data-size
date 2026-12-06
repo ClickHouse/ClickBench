@@ -2,3 +2,9 @@
 set -e
 
 clickhouse-client --query "SELECT total_bytes FROM system.tables WHERE name = 'hits' AND database = 'default'"
+
+# For the comparison of the compression codecs (`clickhouse` and
+# `clickhouse-minlz`): the build, and the codecs of the parts with their
+# sizes. To stderr: the driver takes the size from stdout.
+clickhouse-client --query "SELECT 'ClickHouse build:', version(), value FROM system.build_options WHERE name = 'GIT_HASH'" >&2 || true
+clickhouse-client --query "SELECT 'Codec of parts:', default_compression_codec, count() AS parts, sum(rows) AS rows, sum(bytes_on_disk) AS bytes, sum(data_compressed_bytes) AS compressed, sum(data_uncompressed_bytes) AS uncompressed FROM system.parts WHERE active AND database = 'default' AND table = 'hits' GROUP BY ALL ORDER BY ALL" >&2 || true
