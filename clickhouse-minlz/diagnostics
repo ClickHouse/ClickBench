@@ -19,12 +19,85 @@ first_call=1
 
 [ "$first_call" = 1 ] && exit 0
 
+dir=$(dirname "$0")
+
 {
     cat "$snapshots"
 
     clickhouse-client --query "
         SELECT 'ClickHouse build:', version(), value
         FROM system.build_options WHERE name = 'GIT_HASH'"
+
+    # On a machine with less than 4 GiB of memory the server makes the allocator return the freed pages to the OS
+    # at once (dirty_decay_ms = 0). The server says it in its log at every start.
+    server_log=/var/log/clickhouse-server/clickhouse-server.log
+    if sudo test -r "$server_log"
+    then
+        echo "Diag low memory rule: $(sudo grep -m 1 -o 'Low memory system detected.*' "$server_log" || echo 'not in the server log')"
+        echo "Diag dirty decay: $(sudo grep -m 1 -o 'Default dirty pages decay period.*' "$server_log" || echo 'not in the server log')"
+    else
+        echo "Diag low memory rule: no server log at $server_log"
+    fi
+
+    clickhouse-client --query "SYSTEM FLUSH LOGS"
+
+    # Every run of every query of the benchmark, in the order of the runs: the time, the CPU time in the user and in
+    # the kernel mode, the page faults, the waits and what was read.
+    clickhouse-client --query "
+        SELECT 'Diag query:', rowNumberInAllBlocks() AS run, query_duration_ms,
+            ProfileEvents['UserTimeMicroseconds'] AS user_us, ProfileEvents['SystemTimeMicroseconds'] AS system_us,
+            ProfileEvents['SoftPageFaults'] AS soft_page_faults, ProfileEvents['HardPageFaults'] AS hard_page_faults,
+            ProfileEvents['OSIOWaitMicroseconds'] AS io_wait_us, ProfileEvents['OSCPUWaitMicroseconds'] AS cpu_wait_us,
+            ProfileEvents['OSReadChars'] AS read_chars, ProfileEvents['OSReadBytes'] AS read_from_disk,
+            ProfileEvents['ReadCompressedBytes'] AS compressed_bytes, ProfileEvents['CompressedReadBufferBytes'] AS uncompressed_bytes,
+            memory_usage, substring(replaceRegexpAll(query, '\\\\s+', ' '), 1, 50) AS query_start
+        FROM
+        (
+            SELECT * FROM system.query_log
+            WHERE type = 'QueryFinish' AND query_kind = 'Select' AND has(tables, 'default.hits') AND query_id NOT LIKE 'diag-%'
+            ORDER BY query_start_time_microseconds
+        )"
+
+    # Four queries that aggregate by UserID or by ClientIP, once more: a run to warm up and a run with the CPU profiler
+    # at 1000 samples per second of CPU time.
+    for line in 5 11 16 31
+    do
+        query=$(sed -n "${line}p" "$dir/queries.sql")
+        clickhouse-client --query_id "diag-warm-$line" --format Null --query "$query"
+        clickhouse-client --query_id "diag-profile-$line" --query_profiler_cpu_time_period_ns 1000000 --query_profiler_real_time_period_ns 0 \
+            --format Null --query "$query"
+    done
+
+    clickhouse-client --query "SYSTEM FLUSH LOGS"
+
+    clickhouse-client --query "
+        SELECT 'Diag profiled query:', query_id, query_duration_ms,
+            ProfileEvents['UserTimeMicroseconds'] AS user_us, ProfileEvents['SystemTimeMicroseconds'] AS system_us,
+            ProfileEvents['SoftPageFaults'] AS soft_page_faults, ProfileEvents['HardPageFaults'] AS hard_page_faults,
+            ProfileEvents['OSIOWaitMicroseconds'] AS io_wait_us, ProfileEvents['OSCPUWaitMicroseconds'] AS cpu_wait_us,
+            ProfileEvents['OSReadChars'] AS read_chars, ProfileEvents['OSReadBytes'] AS read_from_disk,
+            ProfileEvents['ReadCompressedBytes'] AS compressed_bytes, ProfileEvents['CompressedReadBufferBytes'] AS uncompressed_bytes,
+            memory_usage
+        FROM system.query_log
+        WHERE type = 'QueryFinish' AND query_id LIKE 'diag-%'
+        ORDER BY query_start_time_microseconds"
+
+    clickhouse-client --allow_introspection_functions 1 --query "
+        SELECT 'Diag query function:', query_id, count() AS samples, substring(demangle(addressToSymbol(trace[1])), 1, 110) AS function
+        FROM system.trace_log
+        WHERE trace_type = 'CPU' AND query_id LIKE 'diag-profile-%'
+        GROUP BY query_id, function
+        ORDER BY query_id, samples DESC, function
+        LIMIT 20 BY query_id"
+
+    clickhouse-client --allow_introspection_functions 1 --query "
+        SELECT 'Diag query stack:', query_id, count() AS samples,
+            arrayStringConcat(arrayMap(x -> substring(demangle(addressToSymbol(x)), 1, 60), arraySlice(trace, 1, 6)), ' <- ') AS stack
+        FROM system.trace_log
+        WHERE trace_type = 'CPU' AND query_id LIKE 'diag-profile-%'
+        GROUP BY query_id, stack
+        ORDER BY query_id, samples DESC, stack
+        LIMIT 12 BY query_id"
 
     clickhouse-client --query "
         SELECT 'Codec of parts:', default_compression_codec, count() AS parts, sum(rows) AS rows, sum(bytes_on_disk) AS bytes,
