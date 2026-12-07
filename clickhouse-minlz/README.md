@@ -20,5 +20,8 @@ build, the table, the queries, the load - is the same as in the `clickhouse`
 entry.
 
 `data-size` of both entries also runs `diagnostics`, which prints to the log
-the build, the codecs of the parts with their sizes, and the statistics of the
-load and of the merges. It runs outside of everything that is timed.
+the build, the codecs of the parts with their sizes, the statistics and the
+CPU profile of the load and of the merges, the counters of every run of every
+query, and the CPU profile of four queries that it runs once more. It runs
+outside of everything that is timed, after the queries and before the test of
+concurrent queries.
