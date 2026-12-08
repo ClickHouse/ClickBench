@@ -92,6 +92,9 @@ fi
 echo "=== versions benchmark of ${SYSTEM} ${VERSION} (image ${IMAGE:-none}, datasets: ${DATASETS}) ==="
 # The provider installs clickhouse-local (curl|sh) and converts to its Parquet/CSV variant,
 # then loads & benchmarks; it writes <system>/results/<version>.json.
+# A result of this version that is already in the repository must not be sent as the result
+# of this run if the provider stops before it writes one.
+rm -f "${SYSTEM}/results/${VERSION}.json"
 timeout @timeout@ ./"${SYSTEM}"/run-version.sh "${VERSION}" "${IMAGE}" all 2>&1 | tee -a log
 
 MACHINE=$(curl -sS -H "X-aws-ec2-metadata-token: $(curl -X PUT 'http://169.254.169.254/latest/api/token' -sS -H 'X-aws-ec2-metadata-token-ttl-seconds: 21600')" 'http://169.254.169.254/latest/meta-data/instance-type')

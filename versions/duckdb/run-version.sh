@@ -38,7 +38,7 @@ NULLABLE_PARQUET="${ROOT}/prepare-data/parquet-nullable"
 DUCK_PARQUET="${ROOT}/prepare-data/parquet-duck"
 CSVDIR="${ROOT}/prepare-data/csv"
 DATA="${ROOT}/prepare-data/data"
-CHL="${ROOT}/.chlocal/clickhouse"
+CHL="${ROOT}/chlocal.sh"   # clickhouse-local, a data directory per invocation
 # 0.1.0-0.1.8 (source-built, no Parquet reader at all) load via a typed table + COPY from CSV;
 # 0.1.9 needs the Nullable+snappy Parquet; 0.2+ use the DuckDB (parquet-duck) variant.
 case "${VERSION}" in
@@ -143,7 +143,7 @@ parquet_of() { printf '%s/%s.parquet' "${PARQUET}" "$1"; }
 # DuckDB column DDL for a table's basename, from the Native schema (unsigned ints widened to
 # signed; FixedString/String -> VARCHAR) -- used by the CSV load path on pre-0.1.9 (no Parquet).
 duckdb_ddl() {
-    "${CHL}" local --query "DESCRIBE TABLE file('${DATA}/$1.native.zst', Native) FORMAT TSV" 2>/dev/null \
+    "${CHL}" --query "DESCRIBE TABLE file('${DATA}/$1.native.zst', Native) FORMAT TSV" 2>/dev/null \
       | awk -F'\t' '{n=tolower($1); t=$2; gsub(/^Nullable\(/,"",t); sub(/\)$/,"",t);
           if (t ~ /^FixedString/ || t=="String") dt="VARCHAR";
           else if (t=="UInt8"||t=="Int8"||t=="Int16"||t=="UInt16") dt="SMALLINT";
@@ -292,11 +292,11 @@ for ds in ${LOAD_DATASETS}; do
     for pair in ${TABLES[$ds]}; do bases+=" ${pair##*:}"; done
 done
 if [ "${VARIANT}" = nullable ]; then
-    NULLABLE=1 PARQUET="${NULLABLE_PARQUET}" bash "${ROOT}/prepare-parquet.sh" ${bases} >&2 || true
+    NULLABLE=1 PARQUET="${NULLABLE_PARQUET}" bash "${ROOT}/prepare-parquet.sh" ${bases} >&2 || { echo "the conversion of the data failed" >&2; exit 1; }
 elif [ "${VARIANT}" = csv ]; then
-    CSV=1 PARQUET="${CSVDIR}" bash "${ROOT}/prepare-parquet.sh" ${bases} >&2 || true
+    CSV=1 PARQUET="${CSVDIR}" bash "${ROOT}/prepare-parquet.sh" ${bases} >&2 || { echo "the conversion of the data failed" >&2; exit 1; }
 else
-    DUCK=1 PARQUET="${DUCK_PARQUET}" bash "${ROOT}/prepare-parquet.sh" ${bases} >&2 || true
+    DUCK=1 PARQUET="${DUCK_PARQUET}" bash "${ROOT}/prepare-parquet.sh" ${bases} >&2 || { echo "the conversion of the data failed" >&2; exit 1; }
 fi
 for ds in ${LOAD_DATASETS}; do
     [ -f "${HERE}/queries/${ds}.sql" ] || continue     # only datasets we have queries for

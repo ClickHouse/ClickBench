@@ -55,10 +55,13 @@ if [ ! -x "${CHL}" ]; then
     ( cd "${CHL_DIR}" && curl -fsSL https://clickhouse.com/ | sh ) >&2
 fi
 [ -x "${CHL}" ] || { echo "failed to install clickhouse-local at ${CHL}" >&2; exit 1; }
+# Everything below runs it through chlocal.sh, which gives every invocation its own data
+# directory, so that the parallel conversions do not wait for (or fail on) one shared directory.
+CHLOCAL="${HERE}/chlocal.sh"
 # The standalone binary self-decompresses in place on its FIRST run; trigger that once here,
 # serially, so the parallel conversions below don't race on decompressing it (which corrupts
 # the binary -> "Error happened during decompression" / "open: Is a directory").
-"${CHL}" local --query "SELECT 1" >/dev/null 2>&1 || true
+"${CHLOCAL}" --query "SELECT 1" >/dev/null 2>&1 || true
 
 # Which files: the given basenames, else everything present.
 if [ "$#" -gt 0 ]; then
@@ -83,29 +86,29 @@ convert_one() {
         # TabSeparated: unquoted, \N for null, and \t/\n/\\ escaped inside fields (so the tab
         # separator and newline row terminator are never ambiguous). Columns are positional and
         # in DESCRIBE order -- the same order sr_ddl builds the table, so no name mapping needed.
-        "${CHL}" local --query "SELECT * FROM file('${f}', Native) INTO OUTFILE '${out}.tmp' FORMAT TSV" \
+        "${CHLOCAL}" --query "SELECT * FROM file('${f}', Native) INTO OUTFILE '${out}.tmp' FORMAT TSV" \
             && mv "${out}.tmp" "${out}" \
-            || { echo "FAILED converting ${base}" >&2; rm -f "${out}.tmp"; }
+            || { echo "FAILED converting ${base}" >&2; rm -f "${out}.tmp"; return 1; }
     elif [ -n "${CSV}" ]; then
         # NULL -> \N (not empty) so a genuine null is distinguishable from an empty string across
         # all loaders (StarRocks Stream Load default, CedarDB COPY NULL '\N', DuckDB COPY nullstr).
-        "${CHL}" local --query "SELECT * FROM file('${f}', Native) INTO OUTFILE '${out}.tmp' FORMAT CSV SETTINGS format_csv_null_representation='\\N'" \
+        "${CHLOCAL}" --query "SELECT * FROM file('${f}', Native) INTO OUTFILE '${out}.tmp' FORMAT CSV SETTINGS format_csv_null_representation='\\N'" \
             && mv "${out}.tmp" "${out}" \
-            || { echo "FAILED converting ${base}" >&2; rm -f "${out}.tmp"; }
+            || { echo "FAILED converting ${base}" >&2; rm -f "${out}.tmp"; return 1; }
     elif [ -n "${NULLABLE}" ]; then
         # Wrap every column in Nullable (-> OPTIONAL fields) via a schema override on file(),
         # and force snappy -- the two things DuckDB 0.1.x's Parquet reader requires.
-        schema="$("${CHL}" local --query "DESCRIBE TABLE file('${f}', Native) FORMAT TSV" \
+        schema="$("${CHLOCAL}" --query "DESCRIBE TABLE file('${f}', Native) FORMAT TSV" \
             | awk -F'\t' '{t=$2; gsub(/^Nullable\(/,"",t); sub(/\)$/,"",t); printf "%s`%s` Nullable(%s)", (NR>1?", ":""), $1, t}')"
-        "${CHL}" local --query "SELECT * FROM file('${f}', Native, '${schema}') INTO OUTFILE '${out}.tmp' FORMAT Parquet SETTINGS output_format_parquet_compression_method='snappy'" \
+        "${CHLOCAL}" --query "SELECT * FROM file('${f}', Native, '${schema}') INTO OUTFILE '${out}.tmp' FORMAT Parquet SETTINGS output_format_parquet_compression_method='snappy'" \
             && mv "${out}.tmp" "${out}" \
-            || { echo "FAILED converting ${base}" >&2; rm -f "${out}.tmp"; }
+            || { echo "FAILED converting ${base}" >&2; rm -f "${out}.tmp"; return 1; }
     elif [ -n "${CEDAR}" ]; then
         # CedarDB: map FixedString(N)->String and unsigned ints to the next signed width (so
         # char(N) loads and round(avg(uint)) doesn't overflow), preserving Nullable. Column
         # names are lowercased because PostgreSQL folds unquoted identifiers to lower case
         # while the queries use CamelCase (e.g. ontime.Year, hits.WatchID).
-        schema="$("${CHL}" local --query "DESCRIBE TABLE file('${f}', Native) FORMAT TSV" \
+        schema="$("${CHLOCAL}" --query "DESCRIBE TABLE file('${f}', Native) FORMAT TSV" \
             | awk -F'\t' '{n=tolower($1); t=$2; nul=0;
                 if (t ~ /^Nullable\(/) {nul=1; sub(/^Nullable\(/,"",t); sub(/\)$/,"",t)}
                 if (t ~ /^FixedString/) t="String";
@@ -113,29 +116,32 @@ convert_one() {
                 else if (t=="UInt32") t="Int64"; else if (t=="UInt64") t="Int64";
                 if (nul) t="Nullable(" t ")";
                 printf "%s`%s` %s", (NR>1?", ":""), n, t}')"
-        "${CHL}" local --query "SELECT * FROM file('${f}', Native, '${schema}') INTO OUTFILE '${out}.tmp' FORMAT Parquet" \
+        "${CHLOCAL}" --query "SELECT * FROM file('${f}', Native, '${schema}') INTO OUTFILE '${out}.tmp' FORMAT Parquet" \
             && mv "${out}.tmp" "${out}" \
-            || { echo "FAILED converting ${base}" >&2; rm -f "${out}.tmp"; }
+            || { echo "FAILED converting ${base}" >&2; rm -f "${out}.tmp"; return 1; }
     elif [ -n "${DUCK}" ]; then
         # DuckDB: FixedString -> String (its Parquet reader surfaces fixed byte arrays as BLOB,
         # breaking substr/LIKE) and toValidUTF8 on all string columns (read_parquet rejects
         # invalid UTF-8, which the obfuscated hits strings contain). Column case preserved.
-        exprs="$("${CHL}" local --query "DESCRIBE TABLE file('${f}', Native) FORMAT TSV" \
+        exprs="$("${CHLOCAL}" --query "DESCRIBE TABLE file('${f}', Native) FORMAT TSV" \
             | awk -F'\t' '{n=$1; t=$2;
                 if (t ~ /String/) printf "%stoValidUTF8(CAST(`%s` AS String)) AS `%s`", (NR>1?", ":""), n, n;
                 else printf "%s`%s`", (NR>1?", ":""), n}')"
-        "${CHL}" local --query "SELECT ${exprs} FROM file('${f}', Native) INTO OUTFILE '${out}.tmp' FORMAT Parquet" \
+        "${CHLOCAL}" --query "SELECT ${exprs} FROM file('${f}', Native) INTO OUTFILE '${out}.tmp' FORMAT Parquet" \
             && mv "${out}.tmp" "${out}" \
-            || { echo "FAILED converting ${base}" >&2; rm -f "${out}.tmp"; }
+            || { echo "FAILED converting ${base}" >&2; rm -f "${out}.tmp"; return 1; }
     else
-        "${CHL}" local --query "SELECT * FROM file('${f}', Native) INTO OUTFILE '${out}.tmp' FORMAT Parquet" \
+        "${CHLOCAL}" --query "SELECT * FROM file('${f}', Native) INTO OUTFILE '${out}.tmp' FORMAT Parquet" \
             && mv "${out}.tmp" "${out}" \
-            || { echo "FAILED converting ${base}" >&2; rm -f "${out}.tmp"; }
+            || { echo "FAILED converting ${base}" >&2; rm -f "${out}.tmp"; return 1; }
     fi
 }
 export -f convert_one
-export CHL PARQUET EXT NULLABLE CEDAR DUCK CSV TSV
+export CHLOCAL PARQUET EXT NULLABLE CEDAR DUCK CSV TSV
 
-# Convert all selected files in parallel (JOBS at a time), then report.
+# Convert all selected files in parallel (JOBS at a time), then report. The exit status tells
+# if a conversion failed: the caller must not go on to benchmark a system on partial data.
 printf '%s\n' "${files[@]}" | xargs -r -P "${JOBS}" -I{} bash -c 'convert_one "$1"' _ {}
+status=$?
 echo "${EXT} files in ${PARQUET}: $(ls "${PARQUET}"/*."${EXT}" 2>/dev/null | wc -l)"
+exit "${status}"

@@ -19,7 +19,7 @@ PARQUET="${PARQUET:-${ROOT}/prepare-data/parquet-cedar}"
 # yet"); for those we fall back to typed CREATE TABLE + COPY FROM a plain CSV.
 CSVDIR="${ROOT}/prepare-data/csv"
 DATA="${ROOT}/prepare-data/data"
-CHL="${ROOT}/.chlocal/clickhouse"
+CHL="${ROOT}/chlocal.sh"   # clickhouse-local, a data directory per invocation
 USE_CSV=0                       # set by detect_parquet(): 1 => load via CSV instead of Parquet
 TRIES="${TRIES:-6}"                                    # 1 cold + 5 hot
 QUERY_TIMEOUT="${QUERY_TIMEOUT:-120}"
@@ -102,7 +102,7 @@ stop_server() { docker rm -f "${CONTAINER}" >/dev/null 2>&1; }
 # Postgres column DDL for a table's Parquet basename, derived from the Native schema (names
 # lowercased to match; unsigned ints widened to signed; FixedString/String -> text).
 pg_ddl() {
-    "${CHL}" local --query "DESCRIBE TABLE file('${DATA}/$1.native.zst', Native) FORMAT TSV" 2>/dev/null \
+    "${CHL}" --query "DESCRIBE TABLE file('${DATA}/$1.native.zst', Native) FORMAT TSV" 2>/dev/null \
       | awk -F'\t' '{n=tolower($1); t=$2; gsub(/^Nullable\(/,"",t); sub(/\)$/,"",t);
           if (t ~ /^FixedString/ || t=="String") pt="text";
           else if (t=="UInt8"||t=="Int8"||t=="Int16"||t=="UInt16") pt="integer";
@@ -288,7 +288,7 @@ for ds in ${LOAD_DATASETS}; do
     [ -f "${HERE}/queries/${ds}.sql" ] || continue
     for pair in ${TABLES[$ds]}; do bases+=" ${pair##*:}"; done
 done
-CEDAR=1 PARQUET="${PARQUET}" bash "${ROOT}/prepare-parquet.sh" ${bases} >&2 || true
+CEDAR=1 PARQUET="${PARQUET}" bash "${ROOT}/prepare-parquet.sh" ${bases} >&2 || { echo "the conversion of the data failed" >&2; exit 1; }
 start_server || { echo "cannot start CedarDB ${VERSION}" >&2; exit 1; }
 detect_parquet
 : > "${LOAD_STATS}"

@@ -34,7 +34,7 @@ CPARQUET="/parquet"                                    # where PARQUET is mounte
 # files via the large CSV body limit -- the portable bulk-load alternative.
 TSVDIR="${ROOT}/prepare-data/tsv"
 DATA="${ROOT}/prepare-data/data"
-CHL="${ROOT}/.chlocal/clickhouse"
+CHL="${ROOT}/chlocal.sh"   # clickhouse-local, a data directory per invocation
 USE_STREAM=0
 USE_PROFILE=1               # 1: read server-side time from the query profile (3.1+); 0: wall clock
 BASE_OVERHEAD=0             # measured docker-exec+connect overhead to subtract in wall-clock mode
@@ -88,7 +88,7 @@ stop_server() { docker rm -f "${CONTAINER}" >/dev/null 2>&1; }
 # Emits "cols|key": unsigned ints widened to signed; FixedString/String -> STRING (VARCHAR max).
 # Key = the first non-STRING column (STRING can't be a sort key); fallback to the first column.
 sr_ddl() {
-    "${CHL}" local --query "DESCRIBE TABLE file('${DATA}/$1.native.zst', Native) FORMAT TSV" 2>/dev/null \
+    "${CHL}" --query "DESCRIBE TABLE file('${DATA}/$1.native.zst', Native) FORMAT TSV" 2>/dev/null \
       | awk -F'\t' '{n=tolower($1); t=$2; gsub(/^Nullable\(/,"",t); sub(/\)$/,"",t);
           if (t ~ /^FixedString/ || t=="String") st="STRING";
           else if (t=="UInt8"||t=="Int8"||t=="Int16"||t=="UInt16") st="SMALLINT";
@@ -325,7 +325,7 @@ for ds in ${LOAD_DATASETS}; do
     [ -f "${HERE}/queries/${ds}.sql" ] || continue
     for pair in ${TABLES[$ds]}; do bases+=" ${pair##*:}"; done
 done
-PARQUET="${PARQUET}" bash "${ROOT}/prepare-parquet.sh" ${bases} >&2 || true
+PARQUET="${PARQUET}" bash "${ROOT}/prepare-parquet.sh" ${bases} >&2 || { echo "the conversion of the data failed" >&2; exit 1; }
 # Create the JSON dir BEFORE start_server mounts it: Docker auto-creates a missing bind-mount
 # source as root, which would then block the (non-root) JSON generation in detect_files.
 mkdir -p "${TSVDIR}"
