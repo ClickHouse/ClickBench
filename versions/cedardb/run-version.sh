@@ -36,7 +36,10 @@ PHASE="${3:-all}"
 
 CONTAINER="cedar-${VERSION}"
 CPARQUET="/parquet"                                    # where PARQUET is mounted in the container
-PASSWORD="cedar"
+# The newer versions refuse a weak password at startup ("password does not satisfy security
+# requirements": at least 8 characters with an uppercase and a lowercase letter, a digit and a
+# special character) and the container exits. It only guards a throwaway benchmark machine.
+PASSWORD="Versions-Benchmark-1"
 OUT="${HERE}/results/${VERSION}.json"
 LOAD_STATS="${HERE}/logs/${VERSION}.loadtimes.tsv"
 mkdir -p "${HERE}/logs" "${HERE}/results"
@@ -77,8 +80,18 @@ start_server() {
         -v "${PARQUET}:${CPARQUET}:ro" -v "${CSVDIR}:/csv:ro" "${IMAGE}" >/dev/null || return 1
     local waited=0
     until PG 'SELECT 1' 2>/dev/null | grep -q '^1$'; do
+        # A container that exited is not going to answer: show what it said and stop waiting.
+        if [ "$(docker inspect -f '{{.State.Running}}' "${CONTAINER}" 2>/dev/null)" != true ]; then
+            echo "CedarDB exited at startup:" >&2
+            docker logs --tail 20 "${CONTAINER}" 1>&2
+            return 1
+        fi
         sleep 3; waited=$((waited + 3))
-        [ "${waited}" -gt 300 ] && { echo "CedarDB did not come up in 300s" >&2; return 1; }
+        if [ "${waited}" -gt 300 ]; then
+            echo "CedarDB did not come up in 300s:" >&2
+            docker logs --tail 20 "${CONTAINER}" 1>&2
+            return 1
+        fi
     done
     echo "CedarDB up ($(PG 'SELECT version()' 2>/dev/null | head -1))" >&2
 }
