@@ -1,0 +1,27 @@
+#!/bin/bash
+SUDO=""; [ "$(id -u)" -ne 0 ] && SUDO="sudo"
+set -euo pipefail
+
+${SUDO} mkdir -p /var/lib/byteverity-mdm/wal /var/tmp/mdm_spill
+${SUDO} chmod 1777 /var/tmp/mdm_spill
+
+# Before ./load compiles hits.mdm50, bench_main invokes bench_start as a
+# pre-flight check; defer daemon launch until hits.mdm50 exists.
+if [ ! -f /var/lib/byteverity-mdm/hits.mdm50 ]; then
+    exit 0
+fi
+
+if [ -f /tmp/mdm_server.pid ] && ${SUDO} kill -0 "$(cat /tmp/mdm_server.pid)" 2>/dev/null; then
+    exit 0
+fi
+
+${SUDO} rm -f /tmp/mdm_server.sock /tmp/mdm_server.pid
+nohup ${SUDO} /opt/byteverity-mdm/bin/mdm60-server \
+    --mdm /var/lib/byteverity-mdm/hits.mdm50 \
+    --table hits \
+    --wal-dir /var/lib/byteverity-mdm/wal \
+    --spill-dir /var/tmp/mdm_spill \
+    --socket /tmp/mdm_server.sock \
+    --pidfile /tmp/mdm_server.pid \
+    --threads "$(nproc)" \
+    >/tmp/mdm_server.log 2>&1 </dev/null &

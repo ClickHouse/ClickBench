@@ -1,0 +1,42 @@
+#!/bin/bash
+SUDO=""; [ "$(id -u)" -ne 0 ] && SUDO="sudo"
+set -euo pipefail
+
+export DEBIAN_FRONTEND=noninteractive
+if ! command -v curl >/dev/null 2>&1 || ! command -v sha256sum >/dev/null 2>&1; then
+    for _try in 1 2 3 4; do
+        if ${SUDO} apt-get -o Acquire::Retries=5 -o Acquire::By-Hash=yes update -qq; then
+            break
+        fi
+        sleep 5
+    done
+    ${SUDO} apt-get -o Acquire::Retries=5 install -y -qq curl ca-certificates >/dev/null
+fi
+
+MDM_DIR="/opt/byteverity-mdm"
+${SUDO} mkdir -p "$MDM_DIR" /var/lib/byteverity-mdm/wal /var/tmp/mdm_spill
+${SUDO} chmod 1777 /var/tmp/mdm_spill
+
+ARCH="$(uname -m)"
+case "$ARCH" in
+    x86_64|amd64)   TARBALL="byteverity-mdm-v6.0-linux-x86_64.tar.gz" ;;
+    aarch64|arm64)  TARBALL="byteverity-mdm-v6.0-linux-arm64.tar.gz" ;;
+    *)
+        echo "Unsupported architecture: $ARCH" >&2
+        exit 1
+        ;;
+esac
+
+if [ -n "${MDM_LOCAL_TARBALL:-}" ] && [ -f "${MDM_LOCAL_TARBALL}" ]; then
+    ${SUDO} tar -xzf "${MDM_LOCAL_TARBALL}" -C "$MDM_DIR" --strip-components=1
+else
+    BASE_URL="${MDM_RELEASE_BASE_URL:-https://github.com/byteverity/byteverity-mdm/releases/download/v6.0-m4.2}"
+    TMP_DIR="$(mktemp -d)"
+    trap 'rm -rf "$TMP_DIR"' EXIT
+    curl -fsSL "${BASE_URL}/${TARBALL}" -o "${TMP_DIR}/${TARBALL}"
+    curl -fsSL "${BASE_URL}/${TARBALL}.sha256" -o "${TMP_DIR}/${TARBALL}.sha256"
+    (cd "$TMP_DIR" && sha256sum -c "${TARBALL}.sha256")
+    ${SUDO} tar -xzf "${TMP_DIR}/${TARBALL}" -C "$MDM_DIR" --strip-components=1
+fi
+
+${SUDO} chmod 755 "$MDM_DIR/bin/mdm60-server" "$MDM_DIR/bin/mdm60-client" "$MDM_DIR/bin/mdm60-compile"
