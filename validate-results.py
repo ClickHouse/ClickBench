@@ -7,6 +7,8 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
+import result_checks
+
 
 EXPECTED_QUERIES = 43
 EXPECTED_RUNS = 3
@@ -151,17 +153,52 @@ def validate_result_matrix(path, data, active, problems):
                 )
 
 
+def validate_text(path, data, problems):
+    """The strings of a file are shown on the website, and the results that the
+    automation collects are merged without a review: they must be plain text,
+    with no markup, escape sequences or control characters (result_checks.py)."""
+    for where, text in result_checks.unsafe_strings(data):
+        add(problems, "error", path,
+            f"{where} has a character that is not allowed in a result: {result_checks.describe(text)}")
+
+
+def find_other_text_files(root, result_files):
+    """The files with text for the website that validate_file does not read:
+    the results of the other benchmarks (hardware, versions, gravitons, json;
+    the results of the randomized one hold SQL and are not shown by a page)
+    and the templates of the systems."""
+    patterns = ["*/results/**/*.json", "json/*/results/**/*.json", "*/template.json", "json/*/template.json"]
+    known = set(result_files)
+    files = set()
+    for pattern in patterns:
+        for path in root.glob(pattern):
+            relative_path = path.relative_to(root)
+            if relative_path.parts[0] != "random" and relative_path not in known:
+                files.add(relative_path)
+    return sorted(files)
+
+
+def validate_other_text_file(root, path, problems):
+    try:
+        data = result_checks.loads_strict((root / path).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        add(problems, "error", path, f"invalid JSON: {exc}")
+        return
+    validate_text(path, data, problems)
+
+
 def validate_file(root, path, active, problems):
     try:
-        with (root / path).open(encoding="utf-8") as handle:
-            data = json.load(handle)
-    except json.JSONDecodeError as exc:
+        data = result_checks.loads_strict((root / path).read_text(encoding="utf-8"))
+    except ValueError as exc:
         add(problems, "error", path, f"invalid JSON: {exc}")
         return
 
     if not isinstance(data, dict):
         add(problems, "error", path, "top-level JSON value must be an object")
         return
+
+    validate_text(path, data, problems)
 
     if "error" in data:
         if not isinstance(data["error"], str) or not data["error"].strip():
@@ -199,6 +236,9 @@ def main():
 
     for path in files:
         validate_file(root, path, path in active_files, problems)
+
+    for path in find_other_text_files(root, files):
+        validate_other_text_file(root, path, problems)
 
     validate_categories(root, files, problems)
 
