@@ -5,7 +5,7 @@
 #
 #   ./run-version.sh <version> [cli_url] [phase]
 #
-# version + cli_url come from versions.tsv (the CLI zip URL). Everything is local, so there
+# version + cli_url come from versions.tsv (the URL of the CLI archive). Everything is local, so there
 # is no load/bench split -- phase is accepted but only "all" is meaningful.
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -115,11 +115,18 @@ ensure_binary() {
     if [ "${CLI_URL}" = source ]; then
         bash "${HERE}/build-from-source.sh" "${VERSION}" "${BIN}"; return $?
     fi
-    local zip="${WORK}/duckdb-${VERSION}.zip"
+    # The releases up to 1.5 publish the CLI as duckdb_cli-linux-amd64.zip, the ones from 2.0
+    # as duckdb-cli-linux-amd64.tar.gz; both hold the single binary `duckdb`.
+    local archive="${WORK}/duckdb-${VERSION}.archive" dir="${WORK}/unpack-${VERSION}"
     echo "downloading DuckDB ${VERSION} CLI: ${CLI_URL}" >&2
-    curl -fsSL "${CLI_URL}" -o "${zip}" || { echo "download failed" >&2; return 1; }
-    ( cd "${WORK}" && unzip -oq "${zip}" && mv duckdb "${BIN}" ) || { echo "unzip failed" >&2; return 1; }
-    chmod +x "${BIN}"; rm -f "${zip}"
+    curl -fsSL "${CLI_URL}" -o "${archive}" || { echo "download failed" >&2; return 1; }
+    rm -rf "${dir}"; mkdir -p "${dir}"
+    case "${CLI_URL}" in
+        *.tar.gz) tar -xzf "${archive}" -C "${dir}" ;;
+        *.zip)    unzip -oq "${archive}" -d "${dir}" ;;
+        *)        echo "unknown archive type: ${CLI_URL}" >&2; false ;;
+    esac && mv "${dir}/duckdb" "${BIN}" || { echo "unpacking failed" >&2; return 1; }
+    chmod +x "${BIN}"; rm -rf "${archive}" "${dir}"
     [ -x "${BIN}" ]
 }
 
