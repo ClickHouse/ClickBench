@@ -80,5 +80,11 @@ do
 done >> data.generated.js.new || exit 1
 echo '];' >> data.generated.js.new
 
+# data.generated.js is a script of the page, and results_preview.py puts the
+# same data inside a <script> element, so no string of a result file may be
+# able to end it: see lib/json-for-html.sed.
+LC_ALL=C sed -f lib/json-for-html.sed data.generated.js.new > data.generated.js.escaped
+mv data.generated.js.escaped data.generated.js.new
+
 mv data.generated.js data.generated.js.bak
 mv data.generated.js.new data.generated.js

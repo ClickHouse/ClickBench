@@ -11,6 +11,25 @@ carry the PR number in the log (the `ClickBench PR:` line), which the sink
 parses into the `clickbench_pr` column of `sink.results`, so they can be told
 apart from the runs of main and are excluded by `collect-results.sh`.
 
+A benchmark machine has no credentials, so `sink.data` accepts inserts from
+anyone on the Internet: a row of the sink is only a claim that a benchmark
+ran. The collectors commit the result files and merge most of them without a
+review, and the website shows their content, so every row is checked before
+it is used - by `hardware/check-results.py`, `json/check-results.py`,
+`versions/check-result.py`, and by `invalid_result` and `not_of_main` in
+`collect-new-results.py`. A row must be the document that a machine sends and
+nothing else: the known fields, each of its own type, plain text in the
+strings (`result_checks.py`), and names that are safe to make a path from. A
+result that is published to main must also describe the system the way its
+`template.json` in main does. `validate-results.py` checks the text of the
+result files of every pull request in the same way. On the side of the
+website, the `generate-results.sh` scripts write the data through
+`lib/json-for-html.sed`, so that no string of a result file can end the
+`<script>` element it is embedded in. These checks keep markup, paths and
+foreign names out of the repository and the website; they do not prove that a
+run took place: whoever inserts a row can still claim any run times for a
+system and a machine that exist.
+
 While it runs, the machine also streams its log live: `lib/live-log.py`
 follows the cloud-init output (`/var/log/cloud-init-output.log`, with the
 commands traced by `bash -x`) and inserts the new lines into `sink.logs` on

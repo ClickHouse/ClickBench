@@ -20,6 +20,13 @@ Good runs are parsed into sink.results by a materialized view
 - never posts the same run twice: every posted run leaves an HTML comment
   marker on the pull request, and result files are also compared by content.
 
+sink.data accepts inserts from anyone on the Internet, and the result files
+are put together from the lines of a log by a materialized view, so a result
+is only a claim until it is checked here: it must be a result file and nothing
+else (invalid_result), and a result of main must describe the system the way
+its template.json in main does (not_of_main) before it is committed, let alone
+merged.
+
 Reads the database as the read-only `clickbench` user (password in the
 CLICKBENCH_DB_PASSWORD environment variable / GitHub secret) and talks to
 GitHub through `gh` (GH_TOKEN). Requires a checkout of the repository as the
@@ -44,6 +51,7 @@ import urllib.parse
 import urllib.request
 
 import pastila
+import result_checks
 import results_preview
 
 DB_URL = os.environ.get("CLICKBENCH_DB_URL") or "https://play.clickhouse.com/"
@@ -57,6 +65,16 @@ BOT_EMAIL = "41898282+github-actions[bot]@users.noreply.github.com"
 
 SYSTEM_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
 MACHINE_RE = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}$")
+
+# The fields of a result file, in the order sink.parser writes them
+# (prepare-database.sql), and the number of queries of the benchmark.
+RESULT_FIELDS = ("system", "date", "machine", "cluster_size", "proprietary",
+                 "hardware", "tuned", "tags", "load_time", "data_size",
+                 "concurrent_qps", "concurrent_error_ratio", "startup_time",
+                 "result")
+QUERIES = 43
+# The fields of a result that are copied from <system>/template.json.
+TEMPLATE_FIELDS = ("system", "proprietary", "tuned", "tags")
 
 summary_lines = []
 errors = []
@@ -163,6 +181,73 @@ def marker(run_row):
     return "<!-- clickbench-collect: {system}/{machine}/{time} -->".format(**run_row)
 
 
+# === checks ===
+
+def invalid_result(run_row):
+    """Why the result file of a run cannot go into the repository, or None.
+
+    sink.parser builds the file by concatenating strings taken from the log
+    (prepare-database.sql), and anyone can insert a log, so the file can hold
+    whatever the sender wants: other fields, markup that the website would
+    show, values that different JSON parsers read differently. It must be a
+    JSON object with the fields of a result, in their order, each of its own
+    type, with plain text in the strings (result_checks.py)."""
+    try:
+        data = result_checks.loads_strict(run_row["output"])
+    except (ValueError, RecursionError):
+        return "it is not JSON"
+    if not isinstance(data, dict) or tuple(data) != RESULT_FIELDS:
+        return "it does not have the fields of a result"
+    if any(result_checks.unsafe_strings(data)):
+        return "a string has a character that is not allowed in a result"
+
+    tags = data["tags"]
+    number_or_null = lambda v: v is None or result_checks.is_number(v)
+    checks = (
+        ("system", isinstance(data["system"], str) and 0 < len(data["system"]) <= 100),
+        ("date", isinstance(data["date"], str)
+            and re.fullmatch(r"\d{4}-\d{2}-\d{2}", data["date"]) is not None),
+        ("machine", data["machine"] == run_row["machine"]),
+        ("cluster_size", result_checks.is_number(data["cluster_size"]) and data["cluster_size"] == 1),
+        ("proprietary", data["proprietary"] in ("yes", "no")),
+        ("hardware", data["hardware"] == "cpu"),
+        ("tuned", data["tuned"] in ("yes", "no")),
+        ("tags", isinstance(tags, list) and len(tags) <= 20
+            and all(isinstance(tag, str) and 0 < len(tag) <= 50 for tag in tags)),
+        ("load_time", result_checks.is_number(data["load_time"])),
+        ("data_size", result_checks.is_number(data["data_size"]) and isinstance(data["data_size"], int)),
+        ("concurrent_qps", number_or_null(data["concurrent_qps"])),
+        ("concurrent_error_ratio", number_or_null(data["concurrent_error_ratio"])),
+        ("startup_time", number_or_null(data["startup_time"])),
+    )
+    for field, valid in checks:
+        if not valid:
+            return f"`{field}` is not what a result has"
+    return result_checks.invalid_runtimes(data["result"], QUERIES)
+
+
+def not_of_main(run_row):
+    """Why a result is not one of the system in main, or None.
+
+    A machine copies the name of the system, `proprietary`, `tuned` and the
+    tags from <system>/template.json of the branch it runs. For a run of main
+    they are the ones of main: a result that says otherwise is a run of
+    another branch or not a run at all, and would be published under the
+    name of this system."""
+    text = file_in_main("{system}/template.json".format(**run_row))
+    try:
+        template = json.loads(text) if text is not None else None
+    except ValueError:
+        template = None
+    if not isinstance(template, dict):
+        return "the system has no template.json in main"
+    data = json.loads(run_row["output"])
+    for field in TEMPLATE_FIELDS:
+        if field not in template or data[field] != template[field]:
+            return f"`{field}` is not the one of the system's template.json in main"
+    return None
+
+
 # === sink queries ===
 
 def fetch_runs():
@@ -187,17 +272,23 @@ def fetch_runs():
         r["time"] = r.pop("time_str")
     outputs = {(r["time"], r["system"], r["machine"]): r["output"] for r in results}
     valid = {}
+    skipped = 0
     for r in runs:
         if not SYSTEM_RE.match(r["system"]) or not MACHINE_RE.match(r["machine"]):
             continue
         r["output"] = outputs.get((r["time"], r["system"], r["machine"]))
         r["good"] = r["output"] is not None
         if r["good"]:
-            try:
-                json.loads(r["output"])
-            except ValueError:
+            reason = invalid_result(r)
+            if reason:
+                skipped += 1
+                if skipped <= 20:
+                    note(f"Skipping the result of `{r['system']}` on `{r['machine']}` "
+                         f"at {r['time']}: {reason}")
                 continue
         valid[(r["time"], r["system"], r["machine"])] = r
+    if skipped > 20:
+        note(f"Skipped {skipped} results in total.")
     return list(valid.values())
 
 
@@ -449,6 +540,13 @@ def process_main(system, rows):
            check=False) == "":
         note(f"{system}: no such directory in main, skipping {len(rows)} run(s)")
         return
+    # These results are published as the results of the system in main, and
+    # for the ClickHouse variants they are merged without a review.
+    for r in [r for r in rows if r["good"]]:
+        reason = not_of_main(r)
+        if reason:
+            note(f"{system}: skipping the result of `{r['machine']}` at {r['time']}: {reason}")
+            rows.remove(r)
     # Several runs of a day (e.g. the scheduled one and a manual rerun) write
     # the same file: only the latest one counts. Otherwise the older run differs
     # from what main has after the newer one was merged, and every pass would
