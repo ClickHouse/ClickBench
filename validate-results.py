@@ -7,13 +7,17 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
+import result_checks
+
 
 EXPECTED_QUERIES = 43
 EXPECTED_RUNS = 3
 OUTLIER_SECONDS = 24 * 60 * 60
 DATE_DIR_RE = re.compile(r"^\d{8}$")
 ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-SKIP_SYSTEMS = {"hardware", "versions", "gravitons"}
+SKIP_SYSTEMS = {"hardware", "versions", "gravitons", "random"}
+# See "System Categories" in README.md.
+CATEGORIES = {"elite", "production", "challenger", "enthusiast", "retired", "joke"}
 
 
 def find_result_files(root):
@@ -36,6 +40,41 @@ def active_result_files(files):
         if key not in latest or date_dir > latest[key].parts[2]:
             latest[key] = path
     return set(latest.values())
+
+
+def collect_tags(root):
+    tags = set()
+    paths = list(root.glob("*/template.json")) + list(root.glob("*/results/**/*.json"))
+    for path in paths:
+        try:
+            with path.open(encoding="utf-8") as handle:
+                data = json.load(handle)
+        except (OSError, ValueError):
+            continue
+        if isinstance(data, dict) and isinstance(data.get("tags"), list):
+            tags.update(tag for tag in data["tags"] if isinstance(tag, str))
+    return tags
+
+
+def validate_no_new_tags(root, base, problems):
+    known = collect_tags(base)
+    paths = sorted(root.glob("*/template.json")) + sorted(root.glob("*/results/**/*.json"))
+    for path in paths:
+        try:
+            with path.open(encoding="utf-8") as handle:
+                data = json.load(handle)
+        except (OSError, ValueError):
+            continue
+        if not isinstance(data, dict) or not isinstance(data.get("tags"), list):
+            continue
+        for tag in data["tags"]:
+            if isinstance(tag, str) and tag not in known:
+                add(
+                    problems,
+                    "error",
+                    path.relative_to(root),
+                    f"new tag {tag!r} is not allowed; use one of the existing tags",
+                )
 
 
 def is_iso_date(value):
@@ -114,17 +153,54 @@ def validate_result_matrix(path, data, active, problems):
                 )
 
 
+def validate_text(path, data, problems):
+    """The strings of a file are shown on the website, and the results that the
+    automation collects are merged without a review: they must be plain text,
+    with no markup, escape sequences or control characters (result_checks.py)."""
+    for where, text in result_checks.unsafe_strings(data):
+        add(problems, "error", path,
+            f"{where} has a character that is not allowed in a result: {result_checks.describe(text)}")
+
+
+def find_other_text_files(root, result_files):
+    """The files with text for the website that validate_file does not read:
+    the results of the other benchmarks (hardware, versions, gravitons, json;
+    the results of the randomized one hold SQL and are not shown by a page)
+    and the templates of the systems. The versions benchmark also has the
+    results of the other systems, in versions/<system>/results."""
+    patterns = ["*/results/**/*.json", "json/*/results/**/*.json", "versions/*/results/**/*.json",
+                "*/template.json", "json/*/template.json"]
+    known = set(result_files)
+    files = set()
+    for pattern in patterns:
+        for path in root.glob(pattern):
+            relative_path = path.relative_to(root)
+            if relative_path.parts[0] != "random" and relative_path not in known:
+                files.add(relative_path)
+    return sorted(files)
+
+
+def validate_other_text_file(root, path, problems):
+    try:
+        data = result_checks.loads_strict((root / path).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        add(problems, "error", path, f"invalid JSON: {exc}")
+        return
+    validate_text(path, data, problems)
+
+
 def validate_file(root, path, active, problems):
     try:
-        with (root / path).open(encoding="utf-8") as handle:
-            data = json.load(handle)
-    except json.JSONDecodeError as exc:
+        data = result_checks.loads_strict((root / path).read_text(encoding="utf-8"))
+    except ValueError as exc:
         add(problems, "error", path, f"invalid JSON: {exc}")
         return
 
     if not isinstance(data, dict):
         add(problems, "error", path, "top-level JSON value must be an object")
         return
+
+    validate_text(path, data, problems)
 
     if "error" in data:
         if not isinstance(data["error"], str) or not data["error"].strip():
@@ -135,9 +211,24 @@ def validate_file(root, path, active, problems):
     validate_result_matrix(path, data, active, problems)
 
 
+def validate_categories(root, files, problems):
+    for system in sorted({path.parts[0] for path in files}):
+        path = Path(system) / "template.json"
+        try:
+            with (root / path).open(encoding="utf-8") as handle:
+                data = json.load(handle)
+        except (OSError, ValueError) as e:
+            add(problems, "error", path, f"cannot read the template: {e}")
+            continue
+        if data.get("category") not in CATEGORIES:
+            add(problems, "error", path,
+                f"category must be one of {', '.join(sorted(CATEGORIES))}, got {data.get('category')!r}")
+
+
 def main():
     parser = argparse.ArgumentParser(description="Validate main ClickBench result JSON files.")
     parser.add_argument("root", nargs="?", default=".", help="repository root")
+    parser.add_argument("--base", help="checkout of the base revision; tags not present there are rejected")
     args = parser.parse_args()
 
     root = Path(args.root).resolve()
@@ -147,6 +238,14 @@ def main():
 
     for path in files:
         validate_file(root, path, path in active_files, problems)
+
+    for path in find_other_text_files(root, files):
+        validate_other_text_file(root, path, problems)
+
+    validate_categories(root, files, problems)
+
+    if args.base:
+        validate_no_new_tags(root, Path(args.base).resolve(), problems)
 
     warnings = [problem for problem in problems if problem[0] == "warning"]
     errors = [problem for problem in problems if problem[0] == "error"]

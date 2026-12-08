@@ -9,7 +9,8 @@ Good runs are parsed into sink.results by a materialized view
 - for runs launched for a pull request (clickbench_pr != 0): commits the
   result files to the PR branch like collect-results.sh would, removes result
   files that were added to the PR manually, and posts a comment with the list
-  of machines whose results are ready and pastila.nl links to both logs;
+  of machines whose results are ready, pastila.nl links to both logs and
+  to a preview of the benchmark page with the results (results_preview.py);
   runs that produced no results get a comment with the logs too;
 - for runs of main: keeps at most one open automated pull request per system
   (head branch auto-results/<system>), adding result files and log links to
@@ -18,6 +19,13 @@ Good runs are parsed into sink.results by a materialized view
   and merged automatically right after opening;
 - never posts the same run twice: every posted run leaves an HTML comment
   marker on the pull request, and result files are also compared by content.
+
+sink.data accepts inserts from anyone on the Internet, and the result files
+are put together from the lines of a log by a materialized view, so a result
+is only a claim until it is checked here: it must be a result file and nothing
+else (invalid_result), and a result of main must describe the system the way
+its template.json in main does (not_of_main) before it is committed, let alone
+merged.
 
 Reads the database as the read-only `clickbench` user (password in the
 CLICKBENCH_DB_PASSWORD environment variable / GitHub secret) and talks to
@@ -42,10 +50,13 @@ import time as time_module
 import urllib.parse
 import urllib.request
 
+import pastila
+import result_checks
+import results_preview
+
 DB_URL = os.environ.get("CLICKBENCH_DB_URL") or "https://play.clickhouse.com/"
 DB_USER = os.environ.get("CLICKBENCH_DB_USER") or "clickbench"
 DB_PASSWORD = os.environ.get("CLICKBENCH_DB_PASSWORD") or ""
-PASTILA_DB_URL = "https://uzg8q0g12h.eu-central-1.aws.clickhouse.cloud/?user=paste"
 REPO = os.environ.get("GITHUB_REPOSITORY") or "ClickHouse/ClickBench"
 FORK_PUSH_TOKEN = os.environ.get("CLICKBENCH_FORK_PUSH_TOKEN") or ""
 DRY_RUN = bool(os.environ.get("DRY_RUN"))
@@ -54,6 +65,16 @@ BOT_EMAIL = "41898282+github-actions[bot]@users.noreply.github.com"
 
 SYSTEM_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
 MACHINE_RE = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}$")
+
+# The fields of a result file, in the order sink.parser writes them
+# (prepare-database.sql), and the number of queries of the benchmark.
+RESULT_FIELDS = ("system", "date", "machine", "cluster_size", "proprietary",
+                 "hardware", "tuned", "tags", "load_time", "data_size",
+                 "concurrent_qps", "concurrent_error_ratio", "startup_time",
+                 "result")
+QUERIES = 43
+# The fields of a result that are copied from <system>/template.json.
+TEMPLATE_FIELDS = ("system", "proprietary", "tuned", "tags")
 
 summary_lines = []
 errors = []
@@ -109,96 +130,6 @@ def ch_rows(sql, **params):
     return json.loads(ch(sql + " FORMAT JSON", **params))["data"]
 
 
-# === pastila.nl ===
-# A paste is an insert into pastila's ClickHouse instance; the URL is
-# https://pastila.nl/?<fingerprint>/<hash> where hash is ClickHouse-flavored
-# sipHash128 of the content and fingerprint groups revisions of similar texts.
-# Both are reimplementations of the functions in ClickHouse/pastila.
-
-def siphash128_hex(data):
-    mask = (1 << 64) - 1
-
-    def rotl(x, b):
-        return ((x << b) | (x >> (64 - b))) & mask
-
-    v = [0x736F6D6570736575, 0x646F72616E646F6D, 0x6C7967656E657261, 0x7465646279746573]
-
-    def compress():
-        v[0] = (v[0] + v[1]) & mask
-        v[2] = (v[2] + v[3]) & mask
-        v[1] = rotl(v[1], 13)
-        v[3] = rotl(v[3], 16)
-        v[1] ^= v[0]
-        v[3] ^= v[2]
-        v[0] = rotl(v[0], 32)
-        v[2] = (v[2] + v[1]) & mask
-        v[0] = (v[0] + v[3]) & mask
-        v[1] = rotl(v[1], 17)
-        v[3] = rotl(v[3], 21)
-        v[1] ^= v[2]
-        v[3] ^= v[0]
-        v[2] = rotl(v[2], 32)
-
-    n = len(data)
-    offset = 0
-    while offset + 8 <= n:
-        word = int.from_bytes(data[offset:offset + 8], "little")
-        v[3] ^= word
-        compress()
-        compress()
-        v[0] ^= word
-        offset += 8
-    tail = bytearray(8)
-    tail[:n - offset] = data[offset:]
-    tail[7] = n & 0xFF
-    word = int.from_bytes(tail, "little")
-    v[3] ^= word
-    compress()
-    compress()
-    v[0] ^= word
-    v[2] ^= 0xFF
-    for _ in range(4):
-        compress()
-    hex32 = format(((v[2] ^ v[3]) << 64) | (v[0] ^ v[1]), "032x")
-    return "".join(reversed([hex32[i:i + 2] for i in range(0, 32, 2)]))
-
-
-def get_fingerprint(text):
-    words = re.findall(r"[^\W\d_]{4,100}", text)
-    # The fingerprint only groups revisions of a paste for the history view,
-    # so unlike the hash it does not have to cover the whole text: cap the
-    # work to keep megabyte-sized logs fast.
-    triples = [",".join(words[i:i + 3]) for i in range(min(len(words) - 2, 5000))]
-    fingerprint = "ffffffff"
-    for triple in dict.fromkeys(triples):
-        candidate = siphash128_hex(triple.encode())[:8]
-        if candidate < fingerprint:
-            fingerprint = candidate
-    return fingerprint
-
-
-def pastila_post(text):
-    if not text:
-        return None
-    if DRY_RUN:
-        print(f"DRY_RUN: would post {len(text)} bytes to pastila.nl")
-        return "https://pastila.nl/?00000000/dryrun"
-    fingerprint = get_fingerprint(text)
-    content_hash = siphash128_hex(text.encode())
-    row = {
-        "fingerprint_hex": fingerprint,
-        "hash_hex": content_hash,
-        "prev_fingerprint_hex": "",
-        "prev_hash_hex": "",
-        "content": text,
-        "is_encrypted": False,
-    }
-    http_post(PASTILA_DB_URL, "INSERT INTO data (fingerprint_hex, hash_hex, "
-              "prev_fingerprint_hex, prev_hash_hex, content, is_encrypted) "
-              "FORMAT JSONEachRow " + json.dumps(row))
-    return f"https://pastila.nl/?{fingerprint}/{content_hash}"
-
-
 # === GitHub ===
 
 def gh(*args, input=None):
@@ -250,6 +181,73 @@ def marker(run_row):
     return "<!-- clickbench-collect: {system}/{machine}/{time} -->".format(**run_row)
 
 
+# === checks ===
+
+def invalid_result(run_row):
+    """Why the result file of a run cannot go into the repository, or None.
+
+    sink.parser builds the file by concatenating strings taken from the log
+    (prepare-database.sql), and anyone can insert a log, so the file can hold
+    whatever the sender wants: other fields, markup that the website would
+    show, values that different JSON parsers read differently. It must be a
+    JSON object with the fields of a result, in their order, each of its own
+    type, with plain text in the strings (result_checks.py)."""
+    try:
+        data = result_checks.loads_strict(run_row["output"])
+    except (ValueError, RecursionError):
+        return "it is not JSON"
+    if not isinstance(data, dict) or tuple(data) != RESULT_FIELDS:
+        return "it does not have the fields of a result"
+    if any(result_checks.unsafe_strings(data)):
+        return "a string has a character that is not allowed in a result"
+
+    tags = data["tags"]
+    number_or_null = lambda v: v is None or result_checks.is_number(v)
+    checks = (
+        ("system", isinstance(data["system"], str) and 0 < len(data["system"]) <= 100),
+        ("date", isinstance(data["date"], str)
+            and re.fullmatch(r"\d{4}-\d{2}-\d{2}", data["date"]) is not None),
+        ("machine", data["machine"] == run_row["machine"]),
+        ("cluster_size", result_checks.is_number(data["cluster_size"]) and data["cluster_size"] == 1),
+        ("proprietary", data["proprietary"] in ("yes", "no")),
+        ("hardware", data["hardware"] == "cpu"),
+        ("tuned", data["tuned"] in ("yes", "no")),
+        ("tags", isinstance(tags, list) and len(tags) <= 20
+            and all(isinstance(tag, str) and 0 < len(tag) <= 50 for tag in tags)),
+        ("load_time", result_checks.is_number(data["load_time"])),
+        ("data_size", result_checks.is_number(data["data_size"]) and isinstance(data["data_size"], int)),
+        ("concurrent_qps", number_or_null(data["concurrent_qps"])),
+        ("concurrent_error_ratio", number_or_null(data["concurrent_error_ratio"])),
+        ("startup_time", number_or_null(data["startup_time"])),
+    )
+    for field, valid in checks:
+        if not valid:
+            return f"`{field}` is not what a result has"
+    return result_checks.invalid_runtimes(data["result"], QUERIES)
+
+
+def not_of_main(run_row):
+    """Why a result is not one of the system in main, or None.
+
+    A machine copies the name of the system, `proprietary`, `tuned` and the
+    tags from <system>/template.json of the branch it runs. For a run of main
+    they are the ones of main: a result that says otherwise is a run of
+    another branch or not a run at all, and would be published under the
+    name of this system."""
+    text = file_in_main("{system}/template.json".format(**run_row))
+    try:
+        template = json.loads(text) if text is not None else None
+    except ValueError:
+        template = None
+    if not isinstance(template, dict):
+        return "the system has no template.json in main"
+    data = json.loads(run_row["output"])
+    for field in TEMPLATE_FIELDS:
+        if field not in template or data[field] != template[field]:
+            return f"`{field}` is not the one of the system's template.json in main"
+    return None
+
+
 # === sink queries ===
 
 def fetch_runs():
@@ -274,17 +272,23 @@ def fetch_runs():
         r["time"] = r.pop("time_str")
     outputs = {(r["time"], r["system"], r["machine"]): r["output"] for r in results}
     valid = {}
+    skipped = 0
     for r in runs:
         if not SYSTEM_RE.match(r["system"]) or not MACHINE_RE.match(r["machine"]):
             continue
         r["output"] = outputs.get((r["time"], r["system"], r["machine"]))
         r["good"] = r["output"] is not None
         if r["good"]:
-            try:
-                json.loads(r["output"])
-            except ValueError:
+            reason = invalid_result(r)
+            if reason:
+                skipped += 1
+                if skipped <= 20:
+                    note(f"Skipping the result of `{r['system']}` on `{r['machine']}` "
+                         f"at {r['time']}: {reason}")
                 continue
         valid[(r["time"], r["system"], r["machine"])] = r
+    if skipped > 20:
+        note(f"Skipped {skipped} results in total.")
     return list(valid.values())
 
 
@@ -323,8 +327,8 @@ def fetch_logs(run_row):
 
 def attach_logs(run_row):
     bench_log, cloud_init_log = fetch_logs(run_row)
-    run_row["bench_url"] = pastila_post(bench_log)
-    run_row["cloud_init_url"] = pastila_post(cloud_init_log)
+    run_row["bench_url"] = pastila.post(bench_log)
+    run_row["cloud_init_url"] = pastila.post(cloud_init_log)
 
 
 def log_links(run_row):
@@ -415,6 +419,21 @@ def manual_result_files(pr_number, systems, bot_paths):
     return removals
 
 
+def preview_line(pr_number, head, rows, removals=()):
+    """A line linking to the preview of the benchmark page with the results
+    of the PR, and to the comparison with the previous results if there are
+    any (see results_preview.py): the result files the PR changes at
+    its head commit, if any, and the new results. None if it failed."""
+    try:
+        changes = results_preview.pr_changes(pr_number, head) if pr_number and head else {}
+        changes.update({result_path(r): r["output"].encode() for r in rows})
+        changes.update({path: None for path in removals})
+        return results_preview.preview_line(results_preview.publish("origin/main", changes, head))
+    except Exception as e:
+        note(f"Preview of #{pr_number or 'new PR'} failed: {e}")
+        return None
+
+
 # === processing ===
 
 def is_clickhouse_variant(system):
@@ -446,6 +465,7 @@ def process_pr(pr_number, rows):
     can_commit = bool(good) and meta["state"] == "open" and (same_repo or fork_push)
 
     commit = None
+    head = None
     removals = []
     if can_commit:
         head_ref = meta["head"]["ref"]
@@ -460,6 +480,7 @@ def process_pr(pr_number, rows):
             commit = commit_results(base_sha, good, removals,
                                     f"Add benchmark results for {', '.join(systems)} ({machines})",
                                     head_ref, remote=remote)
+            head = commit or base_sha
         except RuntimeError as e:
             # A fork push can fail even though maintainer_can_modify said
             # yes: the author may have unticked it meanwhile, the branch may
@@ -485,7 +506,7 @@ def process_pr(pr_number, rows):
             lines.append("The result files are already in the branch.")
         elif good and not same_repo:
             for r in good:
-                url = pastila_post(r["output"])
+                url = pastila.post(r["output"])
                 lines.append(f"This pull request is from a fork, so the automation cannot "
                              f"push to it; save [this result]({url}) as `{result_path(r)}`.")
             if FORK_PUSH_TOKEN and not meta.get("maintainer_can_modify"):
@@ -494,6 +515,11 @@ def process_pr(pr_number, rows):
         if removals:
             lines.append("Removed manually added result files: "
                          + ", ".join(f"`{path}`" for path in removals) + ".")
+        if meta["state"] == "open":
+            # Without a push to the branch, the preview has only the new results.
+            preview = preview_line(pr_number, head, good, removals)
+            if preview:
+                lines.append(preview)
     for system, machine in sorted({(r["system"], r["machine"]) for r in rows
                                    if not r["good"]}):
         lines.append(f"The run of `{system}` on `{machine}` did not produce results.")
@@ -514,6 +540,19 @@ def process_main(system, rows):
            check=False) == "":
         note(f"{system}: no such directory in main, skipping {len(rows)} run(s)")
         return
+    # These results are published as the results of the system in main, and
+    # for the ClickHouse variants they are merged without a review.
+    for r in [r for r in rows if r["good"]]:
+        reason = not_of_main(r)
+        if reason:
+            note(f"{system}: skipping the result of `{r['machine']}` at {r['time']}: {reason}")
+            rows.remove(r)
+    # Several runs of a day (e.g. the scheduled one and a manual rerun) write
+    # the same file: only the latest one counts. Otherwise the older run differs
+    # from what main has after the newer one was merged, and every pass would
+    # commit them in turn. Rows come ordered by time.
+    latest = {result_path(r): r for r in rows if r["good"]}
+    rows = [r for r in rows if not r["good"] or latest[result_path(r)] is r]
     # A result identical to what main already has was posted and merged before.
     rows = [r for r in rows
             if not (r["good"] and file_in_main(result_path(r)) == r["output"])]
@@ -547,16 +586,15 @@ def process_main(system, rows):
     machines = sorted({r["machine"] for r in good})
     if good:
         message = f"Add results for {system} ({', '.join(machines)})"
-        if pr:
-            commit = commit_results(fetch_branch(branch), good, [], message, branch)
-        else:
-            commit = commit_results(run("git", "rev-parse", "origin/main"),
-                                    good, [], message, branch, force=True)
-    if good:
+        base_sha = fetch_branch(branch) if pr else run("git", "rev-parse", "origin/main")
+        commit = commit_results(base_sha, good, [], message, branch, force=not pr)
         lines.append(f"Results for `{system}` are ready for: "
                      + ", ".join(f"`{m}`" for m in machines) + ".")
         if commit:
             lines.append(f"The result files are committed as {commit}.")
+        preview = preview_line(pr["number"] if pr else None, commit or base_sha, good)
+        if preview:
+            lines.append(preview)
     for machine in sorted({r["machine"] for r in failed}):
         lines.append(f"The run on `{machine}` did not produce results.")
     lines.append("")

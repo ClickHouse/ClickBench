@@ -42,6 +42,12 @@ in its own container — from `1.1.54xxx` (2018) to today — with no host insta
    - `job_*.native` — Join Order Benchmark, 21 tables (a snapshot of IMDB) from
      the canonical CSV dump.
    - `taxi.native` — NYC `trips` (narrowed to the 5 columns its queries use).
+   - `bluesky/file_*.json.gz` — [JSONBench](../json/): the Bluesky dataset, 100
+     files of a million JSON documents each, downloaded as is (not converted to
+     Native). They load whole into a `JSON` column (`INSERT ... FORMAT
+     JSONAsObject`, one INSERT per file as in JSONBench, skipping the few documents
+     that are not valid JSON). A single INSERT of all 100 files runs out of memory
+     on 26.8 and 26.9 (memory accumulates over one long INSERT there).
 
    Type downgrades: `LowCardinality`→`String`, `IPv4`→`String`,
    `DateTime64`→`DateTime`, enums→`String`, TPC-H/TPC-DS `Decimal`→`Float64`
@@ -56,18 +62,23 @@ in its own container — from `1.1.54xxx` (2018) to today — with no host insta
    earliest `1.1.x` (before custom partitioning, < `1.1.54310`) use the legacy
    positional `ENGINE = MergeTree(date, (key), 8192)`. Column lists live in
    `create/schema/*.columns` (dataset-qualified, e.g. `tpcds_customer.columns`,
-   where a table name is shared across datasets).
+   where a table name is shared across datasets). The JSONBench table `bluesky`
+   is written out in `create.sh` itself: a `JSON` column with the typed paths of
+   JSONBench, sorted by them from 24.12 (earlier versions reject a JSON subcolumn
+   in `ORDER BY`, so 24.8 .. 24.11 get `ORDER BY tuple()`); before 25.3 the
+   runner creates it with `allow_experimental_json_type`.
 
 4. **`run-version.sh <version> [image]`** — starts the server, creates each
    dataset's tables **in its own database** (so same-named tables like TPC-H and
    TPC-DS `customer` don't collide), loads each Native file with the simplest
    possible `clickhouse-client INSERT … FORMAT Native`, then times every query in
-   `queries/{mgbench,ssb,hits,tpch,tpcds,coffeeshop,taxi}.sql` (`TRIES` runs each,
+   `queries/{mgbench,ssb,hits,tpch,tpcds,coffeeshop,taxi,...,jsonbench}.sql` (`TRIES` runs each,
    dropping the page cache between queries) and writes `results/<version>.json`.
 
 5. **`run-all.sh`** — runs `run-version.sh` for every selected version.
 
-6. **`generate-results.sh`** — folds `results/*.json` into `index.html`.
+6. **`generate-results.sh`** — folds `results/*.json` (and the results of the
+   [other systems](#other-systems)) into `data.generated.js`, which `index.html` loads.
 
 ## Usage
 
@@ -136,7 +147,8 @@ repository and branch are the ones the workflow was dispatched from, so a branch
 can be tested without merging it first.
 
 Notes: all datasets run by default (`datasets="hits ssb mgbench tpch tpcds
-coffeeshop taxi"`); the taxi table is narrowed to the five columns its queries
+coffeeshop ontime uk job taxi jsonbench"`; the versions before 24.8, which have no
+`JSON` type, don't download jsonbench); the taxi table is narrowed to the five columns its queries
 use (~15 GB), so it no longer dominates. Pass a subset via `datasets=` to skip
 some. While this branch is unmerged, pass `branch=versions-benchmark-rework`.
 Missing dataset files in the bucket are skipped (their queries report null).
@@ -167,11 +179,71 @@ load — are listed in the job summary. Dispatch it manually with `full: true` t
 refetch every version (it refuses to publish if that loses more than a tenth of
 the result files, which would mean a broken query rather than lost results).
 
+## Other systems
+
+The page can also show the versions of other systems next to ClickHouse: DuckDB,
+StarRocks and CedarDB. They are off by default and are switched on in the
+**System** selector; the versions of different systems are ordered by release
+date.
+
+Every system has a directory with the same layout:
+
+- `<system>/versions.tsv` — the versions to run, as `version<TAB>image or URL<TAB>release date`
+  (`./list-versions.sh <system>` prints it). DuckDB lists every published patch
+  with the URL of its command-line client (the oldest ones are built from source,
+  `duckdb/build-from-source.sh`); StarRocks lists the latest patch of every
+  major.minor with its `starrocks/allin1-ubuntu` image; CedarDB lists every
+  release with its `cedardb/cedardb` image. To add a release, add its line.
+- `<system>/run-version.sh <version>` — the provider: obtains the version, loads
+  the same data and runs the queries, writing `<system>/results/<version>.json`
+  in the format of the ClickHouse results plus `"system"`.
+- `<system>/queries/<dataset>.sql` — the queries in the dialect of the system,
+  generated from `queries/*.sql` by `translate.py`, which changes only the
+  constructs that the system needs changed. There is no query set of jsonbench
+  for these systems: the page leaves jsonbench out of the summary when one of
+  them is shown.
+
+The data is the same: `prepare-parquet.sh` converts the Native files to Parquet
+with `clickhouse-local` (or to CSV/TSV for the versions that cannot read
+Parquet), in the variant that the system needs.
+
+They run in the cloud the same way, on the same machines:
+
+```bash
+system=duckdb    ./run-benchmark.sh 1.5.4
+system=starrocks ./run-benchmark.sh 4.0.12
+system=cedardb   ./run-benchmark.sh v2026-06-23
+system=duckdb    ./run-all-benchmarks.sh      # every version of the list
+```
+
+or with the **Run the versions benchmark** workflow, which has a `system`
+input. The machine is set up by `cloud-init-db.sh.in` and sends its result to
+the sink with `kind: versions-benchmark` and the `system` field.
+
+Their results are not collected automatically. Fetch them by hand, look at what
+came, and commit:
+
+```bash
+CONNECTION_PARAMS='--user sink --host play.clickhouse.com --secure' \
+    ./fetch-db-results.sh           # every listed version of every system
+SINCE_HOURS=24 ... ./fetch-db-results.sh duckdb   # only what arrived in the last 24 hours
+./generate-results.sh
+```
+
+`fetch-db-results.sh` looks up only the versions of `versions.tsv`, and takes a
+row of the sink only if `check-result.py` finds it to be a result and nothing
+else, as for ClickHouse. A full fetch also removes the result of a version that
+is not in the list any more.
+
 ## Query set
 
-344 queries in a fixed order: mgbench (15) + Star Schema Benchmark (13) +
+349 queries in a fixed order: mgbench (15) + Star Schema Benchmark (13) +
 ClickBench/hits (43) + TPC-H (22) + TPC-DS (103) + Coffee Shop (17) + ontime (11)
-+ UK price-paid (3) + Join Order Benchmark (113) + taxi (4). See `queries/*.sql`.
++ UK price-paid (3) + Join Order Benchmark (113) + taxi (4) + JSONBench (5). See `queries/*.sql`.
+A new dataset is appended at the end of the order, so the results of earlier runs
+stay valid: `apply-minvers.py` pads them with nulls for its queries (the runs made
+before JSONBench was added have 344 results).
+JSONBench's queries are the ones of the ClickHouse entry of [JSONBench](../json/clickhouse/queries.sql).
 The TPC-H, TPC-DS and JOB queries are the official sets taken
 from the ClickHouse repository (`tests/benchmarks/tpc-{h,ds}/queries`), flattened
 to one line each (TPC-H Q15 is rewritten from its `CREATE VIEW` form into a single

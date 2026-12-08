@@ -10,6 +10,20 @@
 # converts the Native files to the engine's Parquet/CSV variant on the fly, then loads &
 # benchmarks) -> POST the result JSON + log to the sink -> shutdown.
 
+# Make sure the machine terminates whatever happens to this script, see cloud-init.sh.in.
+shutdown -P "+$(( @timeout@ / 60 + 120 ))"
+trap 'live_log_stop; shutdown now' EXIT
+
+# The live log, see ../cloud-init.sh.in.
+live_log_pid=
+live_log_stop() {
+    if [ -n "$live_log_pid" ]; then
+        kill -TERM "$live_log_pid"
+        wait "$live_log_pid"
+        live_log_pid=
+    fi
+}
+
 export HOME="${HOME:-/root}"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -y
@@ -19,6 +33,16 @@ apt-get update -y
 apt-get install -y docker.io git wget curl jq zstd pv aria2 earlyoom unzip @extra_pkgs@
 systemctl enable --now docker
 systemctl enable --now earlyoom
+
+# Live log: stream the output of this script to sink.logs as it goes, see
+# ../cloud-init.sh.in. Watch it on https://benchmark.clickhouse.com/live.html#@run_id@
+# The program is downloaded from the main branch of ClickBench, not taken from
+# the clone below, which is the branch under test and may not have it.
+curl -sSfL --retry 5 --retry-all-errors -o /root/live-log.py \
+    'https://raw.githubusercontent.com/ClickHouse/ClickBench/main/lib/live-log.py'
+LIVE_LOG_RUN_ID='@run_id@' LIVE_LOG_SYSTEM="versions/@system@/@version@" LIVE_LOG_MACHINE='@machine@' \
+    nice -n 19 python3 /root/live-log.py /var/log/cloud-init-output.log &
+live_log_pid=$!
 
 git clone --depth 1 'https://github.com/@repo@.git' --branch '@branch@' ClickBench
 cd ClickBench/versions
@@ -32,7 +56,8 @@ export LOAD_DATASETS="${DATASETS}"
 
 DATADIR=prepare-data/data
 mkdir -p "${DATADIR}"
-BUCKET='https://clickhouse-public-datasets.s3.amazonaws.com/versions-benchmark'
+. ../lib/dataset-bucket.sh
+BUCKET="https://${DATASET_HOST}/versions-benchmark"
 
 # Download the Native files for the datasets we will load, in parallel (same set + method as
 # the ClickHouse cloud-init). The engine provider converts them to its Parquet/CSV variant.
@@ -62,7 +87,9 @@ else
         xargs -P 8 -I{} wget --continue --progress=dot:giga -P "${DATADIR}" "${BUCKET}/{}"
 fi
 
-echo "=== benchmarking ${SYSTEM} ${VERSION} (image ${IMAGE:-none}, datasets: ${DATASETS}) ==="
+# Not worded as the ClickHouse one ("=== benchmarking <version> ..."): the collector of the
+# ClickHouse results (collect-new-results.sh) looks for that line in the logs of the sink.
+echo "=== versions benchmark of ${SYSTEM} ${VERSION} (image ${IMAGE:-none}, datasets: ${DATASETS}) ==="
 # The provider installs clickhouse-local (curl|sh) and converts to its Parquet/CSV variant,
 # then loads & benchmarks; it writes <system>/results/<version>.json.
 timeout @timeout@ ./"${SYSTEM}"/run-version.sh "${VERSION}" "${IMAGE}" all 2>&1 | tee -a log
@@ -75,21 +102,22 @@ RESULTS_URL='https://play.clickhouse.com/?user=sink&query=INSERT+INTO+data+FORMA
 if [ -f "${SYSTEM}/results/${VERSION}.json" ]; then
     jq -c --arg machine "${MACHINE}" --arg kind 'versions-benchmark' \
         '. + {kind: $kind, machine: $machine}' "${SYSTEM}/results/${VERSION}.json" \
-        | curl "${RESULTS_URL}" --data-binary @-
+        | curl --max-time 300 "${RESULTS_URL}" --data-binary @-
 fi
 
 send_log() {
     local f="$1" size
     size=$(stat -c%s "$f" 2>/dev/null || echo 0)
     if [ "$size" -le 1000000 ]; then
-        curl "${RESULTS_URL}" --data-binary @"$f"
+        curl --max-time 300 "${RESULTS_URL}" --data-binary @"$f"
     else
         { head -c 100000 "$f"
           printf '\n...[%d bytes truncated]...\n' "$((size - 1000000))"
-          tail -c 900000 "$f"; } | curl "${RESULTS_URL}" --data-binary @-
+          tail -c 900000 "$f"; } | curl --max-time 300 "${RESULTS_URL}" --data-binary @-
     fi
 }
 send_log log
 send_log /var/log/cloud-init-output.log
 
+live_log_stop
 shutdown now

@@ -1,19 +1,28 @@
 name: "Run the versions benchmark"
 
-run-name: "Versions benchmark: ${{ inputs.versions }} on ${{ inputs.machines || 'c7a.4xlarge' }}"
+run-name: "Versions benchmark: ${{ inputs.system != 'clickhouse' && inputs.system || '' }} ${{ inputs.versions }} on ${{ inputs.machines || 'c7a.4xlarge' }}"
 
 on:
   workflow_dispatch:
     inputs:
       versions:
-        description: "ClickHouse versions to benchmark (space-separated): an exact version (26.6.1.1193, 1.1.54378), a prefix (26.6, 24), or master for the development build"
+        description: "Versions to benchmark (space-separated). ClickHouse: an exact version (26.6.1.1193, 1.1.54378), a prefix (26.6, 24), or master for the development build. Other systems: exact versions from versions/<system>/versions.tsv"
         required: true
         default: "master"
+      system:
+        description: "The system these are the versions of"
+        type: choice
+        options:
+          - clickhouse
+          - duckdb
+          - starrocks
+          - cedardb
+        default: clickhouse
       machines:
         description: "EC2 instance types (space-separated)"
         default: "c7a.4xlarge"
       datasets:
-        description: "Datasets to load (space-separated; empty: all of hits ssb mgbench tpch tpcds coffeeshop ontime uk job taxi)"
+        description: "Datasets to load (space-separated; empty: all of hits ssb mgbench tpch tpcds coffeeshop ontime uk job taxi jsonbench; the systems other than ClickHouse have no jsonbench)"
         default: ""
       tries:
         description: "Runs of every query: 1 cold + the rest hot (empty: 6)"
@@ -48,11 +57,13 @@ jobs:
           role-session-name: clickbench-versions-${{ github.run_id }}
 
       # One self-terminating machine per (version, machine type): it downloads
-      # the prepared Native files, runs versions/run-version.sh and sends the
+      # the prepared Native files, runs versions/run-version.sh (or
+      # versions/<system>/run-version.sh for the other systems) and sends the
       # result to the sink. The runner only launches.
       - shell: bash
         env:
           versions: ${{ inputs.versions }}
+          system: ${{ inputs.system || 'clickhouse' }}
           machines: ${{ inputs.machines }}
           datasets: ${{ inputs.datasets }}
           tries: ${{ inputs.tries }}
