@@ -205,7 +205,9 @@ Every system has a directory with the same layout:
 
 The data is the same: `prepare-parquet.sh` converts the Native files to Parquet
 with `clickhouse-local` (or to CSV/TSV for the versions that cannot read
-Parquet), in the variant that the system needs.
+Parquet), in the variant that the system needs. The conversions run in parallel,
+each through `chlocal.sh`, which gives `clickhouse-local` a data directory of
+its own. If a conversion fails, the run stops and sends no result.
 
 They run in the cloud the same way, on the same machines:
 
