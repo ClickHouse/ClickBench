@@ -264,6 +264,16 @@ detect_profile() {
     fi
 }
 
+# The time of a query in the output of SHOW PROFILELIST (with the header line: no -N). The
+# columns are found by their names, not by their positions: 4.2 put CustomQueryId before
+# StartTime, and the third column, which was the time until then, became the start time --
+# every query of 4.2 was reported as 0.000.
+profile_time() {
+    awk -F'\t' -v id="$1" '
+        NR==1 { for (i = 1; i <= NF; i++) { if ($i == "QueryId") q = i; if ($i == "Time") c = i }; next }
+        q && c && $q == id { print $c; exit }'
+}
+
 # Run one query TRIES times. Two timing methods:
 #  - profile (3.1+): server-side execution time, robust to client/connect cost. Identify the row
 #    by query_id (last_query_id()), NOT "SHOW PROFILELIST LIMIT 1": the list orders by StartTime at
@@ -294,8 +304,8 @@ run_query() {
                 reals=(); revive_if_be_gone "${ds}" "${out}"; break
             fi
             qid=$(printf '%s' "${out}" | grep -oE '__QID__:[a-f0-9-]+' | head -1 | cut -d: -f2)
-            t=$(docker exec -i "${CONTAINER}" mysql -h127.0.0.1 -P9030 -uroot -N -e "SHOW PROFILELIST LIMIT 100;" 2>/dev/null \
-                  | awk -F'\t' -v id="${qid}" '$1==id{print $3; exit}')
+            t=$(docker exec -i "${CONTAINER}" mysql -h127.0.0.1 -P9030 -uroot -e "SHOW PROFILELIST LIMIT 100;" 2>/dev/null \
+                  | profile_time "${qid}")
             if [ -n "${t}" ]; then
                 reals+=("$(time_to_sec "${t}")")
             elif [ -n "${qid}" ]; then
