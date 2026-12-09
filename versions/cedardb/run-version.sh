@@ -280,7 +280,9 @@ load_one_dataset() {
     done
     if [ "${ok}" = 1 ] && [ "${record}" = record ]; then
         local bytes
-        bytes=$(PG "SELECT COALESCE(SUM(pg_total_relation_size(c.oid)),0) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='${ds}' AND c.relkind='r';" 2>/dev/null | tr -cd '0-9')
+        # Every table once: pg_class of v2025-08-20 lists each table twice, and the plain
+        # sum over it reported twice the size for every dataset of that version.
+        bytes=$(PG "SELECT COALESCE(SUM(s),0) FROM (SELECT DISTINCT c.oid AS o, pg_total_relation_size(c.oid) AS s FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='${ds}' AND c.relkind='r') AS t;" 2>/dev/null | tr -cd '0-9')
         printf '%s\t%s\t%s\n' "${ds}" "$((SECONDS - t0))" "${bytes:-0}" >> "${LOAD_STATS}"
     fi
 }
