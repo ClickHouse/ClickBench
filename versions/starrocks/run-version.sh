@@ -84,6 +84,34 @@ start_server() {
 }
 stop_server() { docker rm -f "${CONTAINER}" >/dev/null 2>&1; }
 
+# A heavy query can take the BE down (out of memory, or terminated by earlyoom, see
+# ../cloud-init-db.sh.in). The BE process comes back by itself, but the FE keeps it in its
+# blacklist ("Backend node not found. Check if any backend node is down. backend: [127.0.0.1
+# alive: true inBlacklist: true]"), every later query fails the same way, and the rest of the
+# run is lost to one query. When a query fails with that, restart the container (its data
+# stays) and wait until a table of the dataset can be scanned again.
+scan_ok() {
+    local ds="$1" db pair table
+    db="$(db_of "${ds}")"; pair="${TABLES[$ds]%% *}"; table="${pair%%:*}"
+    [ "$(Mq "SELECT count(*) FROM (SELECT 1 AS x FROM ${db}.\`${table}\` LIMIT 1) t;" 2>/dev/null | tr -cd '0-9')" = 1 ]
+}
+revive_if_be_gone() {
+    local ds="$1" out="$2" waited=0
+    printf '%s' "${out}" | grep -qiE 'Backend node not found|backend node is down|inBlacklist' || return 0
+    echo "StarRocks ${VERSION}: the BE is gone -- restarting the container" >&2
+    if command -v journalctl >/dev/null 2>&1; then
+        echo "--- earlyoom in the last 5 minutes:" >&2
+        journalctl -t earlyoom --since '-5 min' --no-pager 2>/dev/null | grep -E 'sending|low memory' | tail -3 | cut -c1-300 >&2
+    fi
+    echo "--- memory: $(free -m 2>/dev/null | awk '/^Mem:/ {print "total " $2 " MB, used " $3 " MB, available " $7 " MB"}')" >&2
+    docker restart "${CONTAINER}" >/dev/null 2>&1
+    until scan_ok "${ds}"; do
+        sleep 5; waited=$((waited + 5))
+        if [ "${waited}" -gt 600 ]; then echo "StarRocks ${VERSION} did not come back in 600s" >&2; return 1; fi
+    done
+    echo "StarRocks ${VERSION} is back after ${waited}s" >&2
+}
+
 # StarRocks column DDL + a valid key column for a table's basename, from the Native schema.
 # Emits "cols|key": unsigned ints widened to signed; FixedString/String -> STRING (VARCHAR max).
 # Key = the first non-STRING column (STRING can't be a sort key); fallback to the first column.
@@ -165,8 +193,9 @@ load_one_dataset() {
 }
 
 # On-disk data size of a database, in bytes. information_schema.tables.DATA_LENGTH is 0 until
-# background compaction runs (so a freshly-loaded table reports 0); SHOW DATA reports the real
-# tablet size immediately. Its "Total" row is a human-readable size ("13.324 GB") -> bytes.
+# background compaction runs (so a freshly-loaded table reports 0); SHOW DATA reports the
+# tablet size as of the last refresh of the tablet statistics (see emit_data_size_json). Its
+# "Total" row is a human-readable size ("13.324 GB") -> bytes.
 sr_data_size() {
     local db="$1"
     Mq "USE ${db}; SHOW DATA;" 2>/dev/null | awk -F'\t' '
@@ -207,23 +236,31 @@ time_to_sec() {
 }
 
 # Older StarRocks (2.5/3.0) has no SHOW PROFILELIST, so server-side profile timing is impossible
-# there -> fall back to wall-clock timing. Probe once and measure the connect/exec baseline.
+# there -> fall back to wall-clock timing. Probe once and measure the connect/exec baseline:
+# the time of the statements that run_query sends around a query, with a trivial query.
 detect_profile() {
     # Capture then grep (NOT `docker exec | grep`): under `set -o pipefail` the mysql error exit
     # would mask grep's match and leave USE_PROFILE=1. "not supported"/"Unknown" cover older msgs.
-    local probe
+    local probe batch
     probe=$(docker exec -i "${CONTAINER}" mysql -h127.0.0.1 -P9030 -uroot -N -e "SHOW PROFILELIST LIMIT 1;" 2>&1)
     if grep -qiE 'ERROR [0-9]+ \(|syntax|not supported|unknown' <<<"${probe}"; then
         USE_PROFILE=0
-        local j t0 t1 best=99
-        for j in 1 2 3 4 5; do
-            t0=$(date +%s.%N)
-            docker exec -i "${CONTAINER}" mysql -h127.0.0.1 -P9030 -uroot -N -e "SELECT 1;" >/dev/null 2>&1
-            t1=$(date +%s.%N)
-            best=$(awk -v a="${t0}" -v b="${t1}" -v m="${best}" 'BEGIN{d=b-a; print (d<m?d:m)}')
-        done
-        BASE_OVERHEAD="${best}"
+        batch="SELECT 1;"
+    else
+        batch="SET enable_profile=true; SET query_timeout=${QUERY_TIMEOUT}; USE information_schema; SELECT 1; SELECT concat('__QID__:', last_query_id());"
+    fi
+    local j t0 t1 best=99
+    for j in 1 2 3 4 5; do
+        t0=$(date +%s.%N)
+        docker exec -i "${CONTAINER}" mysql -h127.0.0.1 -P9030 -uroot -N -e "${batch}" >/dev/null 2>&1
+        t1=$(date +%s.%N)
+        best=$(awk -v a="${t0}" -v b="${t1}" -v m="${best}" 'BEGIN{d=b-a; print (d<m?d:m)}')
+    done
+    BASE_OVERHEAD="${best}"
+    if [ "${USE_PROFILE}" = 0 ]; then
         echo "StarRocks ${VERSION}: no SHOW PROFILELIST -> wall-clock timing (baseline ${BASE_OVERHEAD}s)" >&2
+    else
+        echo "StarRocks ${VERSION}: timing from the query profile; wall clock (baseline ${BASE_OVERHEAD}s) for a query that leaves no profile" >&2
     fi
 }
 
@@ -233,6 +270,10 @@ detect_profile() {
 #    1-second granularity, so the query ties with the batch's SET/USE statements and LIMIT 1 returned
 #    a trivial ~2 ms row (this made 3.1/3.2 all report ~0). A freshly-run query isn't in the list
 #    within its own session yet, so look it up from a SECOND connection (the gap lets it flush).
+#    Some queries leave no profile: StarRocks answers them without executing a plan (a repeated
+#    min/max over a column, a count over the whole table), so the query succeeds and its id is
+#    not in the list, however long one waits. Such a run is timed by the wall clock, as below;
+#    it is not a failed run.
 #  - wall clock (2.5/3.0, no profile): elapsed around the query minus the measured connect baseline.
 run_query() {
     local ds="$1" query="$2" label="${3:-query}" db i out qid t t0 t1 reals=()
@@ -244,16 +285,25 @@ run_query() {
         # saturating the BE). The client-side timeout (with -k to SIGKILL) is a backstop, set a bit
         # longer than the server so the server fires first and we get a clean error -> null.
         if [ "${USE_PROFILE}" = 1 ]; then
+            t0=$(date +%s.%N)
             out=$(timeout -k 10 "$((QUERY_TIMEOUT + 30))" docker exec -i "${CONTAINER}" mysql -h127.0.0.1 -P9030 -uroot -N --connect-timeout=30 \
                   -e "SET enable_profile=true; SET query_timeout=${QUERY_TIMEOUT}; USE ${db}; ${query}; SELECT concat('__QID__:', last_query_id());" 2>&1)
+            t1=$(date +%s.%N)
             if printf '%s' "${out}" | grep -qE 'ERROR [0-9]+ \('; then
                 echo "${label}: FAILED: $(printf '%s' "${out}" | tr '\n' ' ' | grep -oE 'ERROR [0-9].*' | head -1 | cut -c1-160)" >&2
-                reals=(); break
+                reals=(); revive_if_be_gone "${ds}" "${out}"; break
             fi
             qid=$(printf '%s' "${out}" | grep -oE '__QID__:[a-f0-9-]+' | head -1 | cut -d: -f2)
             t=$(docker exec -i "${CONTAINER}" mysql -h127.0.0.1 -P9030 -uroot -N -e "SHOW PROFILELIST LIMIT 100;" 2>/dev/null \
                   | awk -F'\t' -v id="${qid}" '$1==id{print $3; exit}')
-            if [ -n "${t}" ]; then reals+=("$(time_to_sec "${t}")"); else reals+=("null"); fi
+            if [ -n "${t}" ]; then
+                reals+=("$(time_to_sec "${t}")")
+            elif [ -n "${qid}" ]; then
+                # The statement after the query ran, so the query completed; it left no profile.
+                reals+=("$(awk -v a="${t0}" -v b="${t1}" -v o="${BASE_OVERHEAD}" 'BEGIN{d=b-a-o; if(d<0)d=0; printf "%.3f", d}')")
+            else
+                reals+=("null")
+            fi
         else
             t0=$(date +%s.%N)
             out=$(timeout -k 10 "$((QUERY_TIMEOUT + 30))" docker exec -i "${CONTAINER}" mysql -h127.0.0.1 -P9030 -uroot -N --connect-timeout=30 -D "${db}" \
@@ -261,7 +311,7 @@ run_query() {
             t1=$(date +%s.%N)
             if printf '%s' "${out}" | grep -qE 'ERROR [0-9]+ \('; then
                 echo "${label}: FAILED: $(printf '%s' "${out}" | tr '\n' ' ' | grep -oE 'ERROR [0-9].*' | head -1 | cut -c1-160)" >&2
-                reals=(); break
+                reals=(); revive_if_be_gone "${ds}" "${out}"; break
             fi
             reals+=("$(awk -v a="${t0}" -v b="${t1}" -v o="${BASE_OVERHEAD}" 'BEGIN{d=b-a-o; if(d<0)d=0; printf "%.3f", d}')")
         fi
@@ -279,17 +329,46 @@ emit_load_time_json() {
     local loaded=" ${1:-} "
     [ -s "${LOAD_STATS}" ] && awk -F'\t' -v L="${loaded}" 'index(L," "$1" ")>0{s[$1]+=$2} END{printf "{"; for(d in s)printf "%s\"%s\": %s",(n++?", ":""),d,s[d]; printf "}"}' "${LOAD_STATS}" || printf '{}'
 }
+# The sizes of the loaded datasets. StarRocks refreshes what SHOW DATA reports only every few
+# minutes (tablet_stat_update_interval_second, 300 by default), so right after a load it still
+# says 0 -- which is what the results had. They are read when the result is written, after the
+# queries, waiting for a refresh if one is still due (a run of a single small dataset).
 emit_data_size_json() {
-    local loaded=" ${1:-} "
-    [ -s "${LOAD_STATS}" ] && awk -F'\t' -v L="${loaded}" 'index(L," "$1" ")>0{s[$1]+=$3} END{printf "{"; for(d in s)printf "%s\"%s\": %s",(n++?", ":""),d,s[d]; printf "}"}' "${LOAD_STATS}" || printf '{}'
+    local loaded="${1:-}" ds pending waited=0 first=1
+    while :; do
+        pending=0
+        for ds in ${loaded}; do [ "$(sr_data_size "$(db_of "${ds}")")" = 0 ] && pending=1; done
+        if [ "${pending}" = 0 ] || [ "${waited}" -ge 420 ]; then break; fi
+        sleep 20; waited=$((waited + 20))
+    done
+    printf '{'
+    for ds in ${loaded}; do
+        [ "${first}" = 1 ] || printf ', '; first=0
+        printf '"%s": %s' "${ds}" "$(sr_data_size "$(db_of "${ds}")")"
+    done
+    printf '}'
 }
 
 run_benchmark() {
-    local ACTUAL RELEASE ds query FIRST=1 qnum=0 row ds_loaded FULLY_LOADED=""
+    local ACTUAL RELEASE ds query qnum=0 row ds_loaded FULLY_LOADED=""
     ACTUAL="$(actual_version)"; RELEASE="$(release_date)"
     echo "benchmarking StarRocks ${VERSION} (reports ${ACTUAL:-unknown}, released ${RELEASE:-unknown})" >&2
     for ds in ${QUERY_ORDER}; do dataset_fully_loaded "${ds}" && FULLY_LOADED+=" ${ds}" \
         || echo "=== ${ds}: not fully loaded; skipping ===" >&2; done
+    # The rows are collected first and the result is written after the queries, when the sizes
+    # of the datasets are known (see emit_data_size_json).
+    local rows="${HERE}/logs/${VERSION}.rows"; : > "${rows}"
+    for ds in ${QUERY_ORDER}; do
+        [ -f "${HERE}/queries/${ds}.sql" ] || continue
+        case " ${FULLY_LOADED} " in *" ${ds} "*) ds_loaded=1 ;; *) ds_loaded=0 ;; esac
+        while IFS= read -r query <&3; do
+            [ -z "${query}" ] && continue
+            query="${query%;}"; qnum=$((qnum + 1))
+            if [ "${ds_loaded}" = 0 ]; then row="$(null_row)"
+            else row="$(run_query "${ds}" "${query}" "q${qnum} [${ds}]")"; echo "q${qnum} [${ds}]: ${row}" >&2; fi
+            printf '%s\n' "${row}" >> "${rows}"
+        done 3< "${HERE}/queries/${ds}.sql"
+    done
     {
         echo '{'
         echo "    \"system\": \"StarRocks\","
@@ -300,20 +379,10 @@ run_benchmark() {
         echo "    \"data_size\": $(emit_data_size_json "${FULLY_LOADED}"),"
         echo '    "result":'
         echo '    ['
-        for ds in ${QUERY_ORDER}; do
-            [ -f "${HERE}/queries/${ds}.sql" ] || continue
-            case " ${FULLY_LOADED} " in *" ${ds} "*) ds_loaded=1 ;; *) ds_loaded=0 ;; esac
-            while IFS= read -r query <&3; do
-                [ -z "${query}" ] && continue
-                query="${query%;}"; qnum=$((qnum + 1))
-                if [ "${ds_loaded}" = 0 ]; then row="$(null_row)"
-                else row="$(run_query "${ds}" "${query}" "q${qnum} [${ds}]")"; echo "q${qnum} [${ds}]: ${row}" >&2; fi
-                [ "${FIRST}" = 0 ] && echo ','; FIRST=0
-                printf '%s' "${row}"
-            done 3< "${HERE}/queries/${ds}.sql"
-        done
-        echo; echo '    ]'; echo '}'
+        awk 'NR>1{printf ",\n"} {printf "%s", $0} END{if(NR) print ""}' "${rows}"
+        echo '    ]'; echo '}'
     } > "${OUT}"
+    rm -f "${rows}"
     echo "wrote ${OUT}" >&2; cat "${OUT}"
 }
 

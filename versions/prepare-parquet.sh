@@ -113,10 +113,12 @@ convert_one() {
         # must not be used for it: the Native format finds the columns by name, so the renamed
         # ones (every column of hits, ssb and ontime) are not found in the file and are filled
         # with default values -- a table of the right size made of zeros and empty strings.
-        # The strings are made valid UTF-8 (as for DuckDB): CedarDB rejects a file with an
-        # invalid sequence ("invalid UTF-8 sequence"), and the strings of hits have them.
+        # The strings are made valid UTF-8 (as for DuckDB) and lose their zero bytes: CedarDB
+        # rejects a file with either ("invalid UTF-8 sequence '0xe0'", "invalid UTF-8 sequence
+        # '0x00'": a text of PostgreSQL cannot hold a zero byte), and the strings of hits have both.
         exprs="$("${CHLOCAL}" --query "DESCRIBE TABLE file('${f}', Native) FORMAT TSV" \
             | awk -F'\t' '{n=$1; t=$2; nul=0;
+                if (t ~ /^LowCardinality\(/) {sub(/^LowCardinality\(/,"",t); sub(/\)$/,"",t)}
                 if (t ~ /^Nullable\(/) {nul=1; sub(/^Nullable\(/,"",t); sub(/\)$/,"",t)}
                 if (t ~ /^FixedString/) t="String";
                 else if (t=="UInt8") t="Int16"; else if (t=="UInt16") t="Int32";
@@ -124,7 +126,7 @@ convert_one() {
                 str=(t=="String");
                 if (nul) t="Nullable(" t ")";
                 e="CAST(`" n "` AS " t ")";
-                if (str) e="toValidUTF8(" e ")";
+                if (str) e="toValidUTF8(replaceAll(" e ", \047\\0\047, \047\047))";
                 printf "%s%s AS `%s`", (NR>1?", ":""), e, tolower(n)}')"
         "${CHLOCAL}" --query "SELECT ${exprs} FROM file('${f}', Native) INTO OUTFILE '${out}.tmp' FORMAT Parquet" \
             && mv "${out}.tmp" "${out}" \
