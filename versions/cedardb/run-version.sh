@@ -69,10 +69,25 @@ PGscript() { docker run --rm -i --network host -e PGPASSWORD="${PASSWORD}" "${PS
                 psql -h127.0.0.1 -p5432 -U postgres -d postgres 2>&1; }
 # PGload: a load statement bounded server-side (statement_timeout) and by a client backstop, so a
 # stuck load can't hang the whole run. A timed-out load emits "ERROR: canceled" (server) or exits
-# 124 (client) -- both treated as a load failure by the caller (dataset -> not loaded -> null).
-PGload() { timeout -k 10 "$((LOAD_TIMEOUT + 60))" docker run --rm -i --network host -e PGPASSWORD="${PASSWORD}" \
+# 124/137 (client) -- both treated as a load failure by the caller (dataset -> not loaded -> null).
+# The oldest versions do not have the parameter ("cannot change configuration parameter
+# "statement_timeout""), and a SET that fails takes the statement after it along: every load
+# and every query of these versions failed with it. detect_statement_timeout() finds it out
+# once; without the parameter only the timeout of the client applies.
+STATEMENT_TIMEOUT=1
+PGload() { local set=""
+           [ "${STATEMENT_TIMEOUT}" = 1 ] && set="SET statement_timeout=${LOAD_TIMEOUT}000; "
+           timeout -k 10 "$((LOAD_TIMEOUT + 60))" docker run --rm -i --network host -e PGPASSWORD="${PASSWORD}" \
                 "${PSQL_IMAGE}" psql -h127.0.0.1 -p5432 -U postgres -d postgres -v ON_ERROR_STOP=0 \
-                -tAc "SET statement_timeout=${LOAD_TIMEOUT}000; $1" 2>&1; }
+                -tAc "${set}$1" 2>&1; }
+detect_statement_timeout() {
+    # Not `PG ... | grep -q`: psql exits with 1 after an error, and with it the pipeline (pipefail).
+    local out; out=$(PG "SET statement_timeout=1000;")
+    if printf '%s' "${out}" | grep -q 'ERROR:'; then
+        STATEMENT_TIMEOUT=0
+        echo "CedarDB ${VERSION}: no statement_timeout -> the timeout of the client only, and a restart of the server after it" >&2
+    fi
+}
 
 drop_caches() { sync; echo 3 | sudo tee /proc/sys/vm/drop_caches >/dev/null 2>&1; }
 parquet_path() { printf '%s/%s.parquet' "${CPARQUET}" "$1"; }
@@ -125,12 +140,18 @@ is_up()      { PG 'SELECT 1' 2>/dev/null | grep -q '^1$'; }
 is_running() { [ "$(docker inspect -f '{{.State.Running}}' "${CONTAINER}" 2>/dev/null)" = true ]; }
 ensure_up() {
     # "down": the server is known to be shutting down, although it may still answer.
-    [ "${1:-}" = down ] || { is_up && return 0; }
-    echo "CedarDB ${VERSION} unreachable -- restarting the container" >&2
-    why_down
-    local waited=0
-    while is_running && [ "${waited}" -lt "${SHUTDOWN_WAIT}" ]; do sleep 3; waited=$((waited + 3)); done
-    is_running && { echo "still running after ${waited}s; stopping it" >&2; docker stop -t 30 "${CONTAINER}" >/dev/null 2>&1; }
+    # "restart": it is up but has to be stopped, as it runs a query that nobody waits for.
+    local mode="${1:-}" waited=0
+    [ -n "${mode}" ] || { is_up && return 0; }
+    if [ "${mode}" = restart ]; then
+        echo "CedarDB ${VERSION}: restarting the container" >&2
+        docker stop -t 30 "${CONTAINER}" >/dev/null 2>&1
+    else
+        echo "CedarDB ${VERSION} unreachable -- restarting the container" >&2
+        why_down
+        while is_running && [ "${waited}" -lt "${SHUTDOWN_WAIT}" ]; do sleep 3; waited=$((waited + 3)); done
+        is_running && { echo "still running after ${waited}s; stopping it" >&2; docker stop -t 30 "${CONTAINER}" >/dev/null 2>&1; }
+    fi
     docker start "${CONTAINER}" >/dev/null 2>&1
     local t0=${SECONDS}
     until is_up; do
@@ -202,8 +223,10 @@ load_one_dataset() {
             echo "LOAD ${ds}.${table}: CedarDB CE size limit reached; stopping further loads" >&2
             ok=0; SIZE_LIMIT_HIT=1; break
         fi
-        if [ "${rc}" -eq 124 ]; then
-            echo "LOAD ${ds}.${table} TIMED OUT after ${LOAD_TIMEOUT}s -> dataset skipped" >&2; ok=0
+        if [ "${rc}" -eq 124 ] || [ "${rc}" -eq 137 ]; then
+            # The server may still be loading: the rest of the dataset is not worth trying, and
+            # the next dataset gets a fresh server.
+            echo "LOAD ${ds}.${table} TIMED OUT after ${LOAD_TIMEOUT}s -> dataset skipped" >&2; ok=0; break
         elif printf '%s' "${out}" | grep -qE 'ERROR:|FATAL:'; then
             echo "LOAD ${ds}.${table} FAILED: $(printf '%s' "${out}" | tr '\n' ' ' | cut -c1-160)" >&2; ok=0
         elif ! printf '%s' "${out}" | grep -qE '^(SELECT|COPY) [0-9]+'; then
@@ -240,17 +263,42 @@ null_row() { local i out="["; for i in $(seq 1 "${TRIES}"); do out+="null"; [ "$
 # timed; a query that errors prints an ERROR (and no/garbage timing) -> null the whole row.
 # The session stops at the first error (ON_ERROR_STOP): the row is null anyway, and a query
 # that runs into the timeout is not repeated TRIES times.
+
+# One psql session with N tries of a query, bounded by a timeout of the client. Prints the
+# output of psql; the status is that of `timeout` (124 or 137 when it fired).
+query_session() {
+    local ds="$1" query="$2" n="$3" limit="$4" i script
+    script="SET search_path TO \"${ds}\";"$'\n'
+    [ "${STATEMENT_TIMEOUT}" = 1 ] && script+="SET statement_timeout=${QUERY_TIMEOUT}000;"$'\n'
+    script+="\\timing on"$'\n'
+    for i in $(seq 1 "${n}"); do script+="${query};"$'\n'; done
+    printf '%s' "${script}" | timeout -k 10 "${limit}" docker run --rm -i --network host \
+        -e PGPASSWORD="${PASSWORD}" "${PSQL_IMAGE}" psql -h127.0.0.1 -p5432 -U postgres -d postgres -v ON_ERROR_STOP=1 2>&1
+}
+
 run_query() {
-    local ds="$1" query="$2" label="${3:-query}" i script out reals
+    local ds="$1" query="$2" label="${3:-query}" i out rc reals
     drop_caches
     # Server-side statement_timeout aborts a hung query INSIDE CedarDB (a client-side `timeout`
     # only kills the throwaway psql client -- the query keeps running on the server and blocks
     # everything after it). Set before \timing so it isn't itself timed. The client-side timeout
     # (with -k to SIGKILL) is a backstop covering the whole TRIES session.
-    script="SET search_path TO \"${ds}\";"$'\n'"SET statement_timeout=${QUERY_TIMEOUT}000;"$'\n'"\\timing on"$'\n'
-    for i in $(seq 1 "${TRIES}"); do script+="${query};"$'\n'; done
-    out=$(printf '%s' "${script}" | timeout -k 10 "$((QUERY_TIMEOUT * TRIES + 60))" docker run --rm -i --network host \
-          -e PGPASSWORD="${PASSWORD}" "${PSQL_IMAGE}" psql -h127.0.0.1 -p5432 -U postgres -d postgres -v ON_ERROR_STOP=1 2>&1)
+    if [ "${STATEMENT_TIMEOUT}" = 1 ]; then
+        out=$(query_session "${ds}" "${query}" "${TRIES}" "$((QUERY_TIMEOUT * TRIES + 60))"); rc=$?
+    else
+        # A version without the parameter: the first try alone, so that a query over the
+        # timeout costs one timeout and not TRIES of them, then the rest. After a timeout of
+        # the client the server still runs the query, and is restarted (it keeps the data).
+        out=$(query_session "${ds}" "${query}" 1 "$((QUERY_TIMEOUT + 10))"); rc=$?
+        if [ "${rc}" -ne 124 ] && [ "${rc}" -ne 137 ] && [ "${TRIES}" -gt 1 ] && ! printf '%s' "${out}" | grep -qE 'ERROR:|FATAL:'; then
+            out+=$'\n'"$(query_session "${ds}" "${query}" "$((TRIES - 1))" "$(((QUERY_TIMEOUT + 10) * (TRIES - 1)))")"; rc=$?
+        fi
+        if [ "${rc}" -eq 124 ] || [ "${rc}" -eq 137 ]; then
+            echo "${label}: FAILED: no answer in ${QUERY_TIMEOUT}s (the timeout of the client)" >&2
+            ensure_up restart >&2 || true
+            null_row; return
+        fi
+    fi
     # Match psql's error prefix ("ERROR:"/"FATAL:"), not "error" in result data.
     if printf '%s' "${out}" | grep -qE 'ERROR:|FATAL:'; then
         echo "${label}: FAILED: $(printf '%s' "${out}" | tr '\n' ' ' | grep -oE '(ERROR|FATAL):[^|]*' | head -1 | cut -c1-160)" >&2
@@ -266,6 +314,10 @@ run_query() {
     if [ "${#reals[@]}" -eq 0 ]; then
         echo "${label}: no timing (server may have crashed)" >&2
         ensure_up || true
+    fi
+    if [ "${STATEMENT_TIMEOUT}" = 0 ] && printf '%s\n' "${reals[@]}" | awk -v t="${QUERY_TIMEOUT}" '$1 > t * 1000 {f = 1} END {exit !f}'; then
+        echo "${label}: FAILED: over the timeout of ${QUERY_TIMEOUT}s" >&2
+        null_row; return
     fi
     local res="[" v
     for i in $(seq 1 "${TRIES}"); do
@@ -367,6 +419,7 @@ for ds in ${LOAD_DATASETS}; do
 done
 CEDAR=1 PARQUET="${PARQUET}" bash "${ROOT}/prepare-parquet.sh" ${bases} >&2 || { echo "the conversion of the data failed" >&2; exit 1; }
 start_server || { echo "cannot start CedarDB ${VERSION}" >&2; exit 1; }
+detect_statement_timeout
 detect_parquet
 : > "${LOAD_STATS}"
 SIZE_LIMIT_HIT=0
