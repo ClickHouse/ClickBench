@@ -90,8 +90,9 @@ convert_one() {
             && mv "${out}.tmp" "${out}" \
             || { echo "FAILED converting ${base}" >&2; rm -f "${out}.tmp"; return 1; }
     elif [ -n "${CSV}" ] && [ -z "${CEDAR}" ]; then
-        # NULL -> \N (not empty) so a genuine null is distinguishable from an empty string across
-        # all loaders (StarRocks Stream Load default, CedarDB COPY NULL '\N', DuckDB COPY nullstr).
+        # NULL is an empty field without quotes, and an empty string is "": the query has
+        # '\N', which is an empty string in a string literal of ClickHouse. The COPY of DuckDB
+        # 0.1.x, the only reader of this variant, takes the empty field as NULL.
         "${CHLOCAL}" --query "SELECT * FROM file('${f}', Native) INTO OUTFILE '${out}.tmp' FORMAT CSV SETTINGS format_csv_null_representation='\\N'" \
             && mv "${out}.tmp" "${out}" \
             || { echo "FAILED converting ${base}" >&2; rm -f "${out}.tmp"; return 1; }
@@ -130,9 +131,13 @@ convert_one() {
                 printf "%s%s AS `%s`", (NR>1?", ":""), e, tolower(n)}')"
         [ -n "${exprs}" ] || { echo "FAILED converting ${base}" >&2; return 1; }
         # With CSV=1 as well (the versions of CedarDB that cannot read Parquet) the same values
-        # are written as CSV: its COPY refuses the same strings.
+        # are written as CSV: its COPY refuses the same strings. NULL is written as \N, which
+        # is what the COPY of the provider is told (NULL '\N'). The setting needs the backslash
+        # twice in the query: '\N' in a string literal of ClickHouse is an empty string, and
+        # with an empty field for NULL the COPY fails on every table that has a NULL in a
+        # numeric column ("invalid characters for double precision").
         local fmt="FORMAT Parquet"
-        [ -n "${CSV}" ] && fmt="FORMAT CSV SETTINGS format_csv_null_representation='\\N'"
+        [ -n "${CSV}" ] && fmt="FORMAT CSV SETTINGS format_csv_null_representation='\\\\N'"
         "${CHLOCAL}" --query "SELECT ${exprs} FROM file('${f}', Native) INTO OUTFILE '${out}.tmp' ${fmt}" \
             && mv "${out}.tmp" "${out}" \
             || { echo "FAILED converting ${base}" >&2; rm -f "${out}.tmp"; return 1; }
