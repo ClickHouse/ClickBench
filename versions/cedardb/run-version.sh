@@ -24,6 +24,9 @@ USE_CSV=0                       # set by detect_parquet(): 1 => load via CSV ins
 TRIES="${TRIES:-6}"                                    # 1 cold + 5 hot
 QUERY_TIMEOUT="${QUERY_TIMEOUT:-120}"
 LOAD_TIMEOUT="${LOAD_TIMEOUT:-1200}"                   # per-table load cap (server-side + client backstop)
+SHUTDOWN_WAIT="${SHUTDOWN_WAIT:-300}"                  # for a terminated server to exit, before it is started again
+RECOVERY_WAIT="${RECOVERY_WAIT:-900}"                  # for a restarted server to answer, with its data
+MAX_RELOADS="${MAX_RELOADS:-2}"                        # of one dataset, after the server was recreated empty
 LOAD_DATASETS="${LOAD_DATASETS:-hits ssb mgbench tpch tpcds coffeeshop ontime uk job taxi}"
 QUERY_ORDER="mgbench ssb hits uk ontime taxi coffeeshop tpch tpcds job"
 PSQL_IMAGE="${PSQL_IMAGE:-postgres:16-alpine}"
@@ -42,6 +45,7 @@ CPARQUET="/parquet"                                    # where PARQUET is mounte
 PASSWORD="Versions-Benchmark-1"
 OUT="${HERE}/results/${VERSION}.json"
 LOAD_STATS="${HERE}/logs/${VERSION}.loadtimes.tsv"
+DATA_LOST="${HERE}/logs/${VERSION}.data-lost"         # see ensure_up
 mkdir -p "${HERE}/logs" "${HERE}/results"
 
 declare -A TABLES=(
@@ -108,19 +112,38 @@ why_down() {
     echo "--- memory: $(free -m 2>/dev/null | awk '/^Mem:/ {print "total " $2 " MB, used " $3 " MB, available " $7 " MB"}')" >&2
 }
 
-# A heavy query can crash/OOM the CedarDB server (the container exits); without recovery every
-# later query -- and dataset -- just fails to connect and returns null. Detect a down server and
-# restart it: `docker start` first (recovers the persisted data dir), else a fresh start_server.
+# A heavy query can exhaust the memory: earlyoom terminates the CedarDB server and the container
+# exits. Without recovery every later query -- and dataset -- just fails to connect and returns
+# null. Detect a down server and start the same container again: its data directory is inside
+# it, so the loaded dataset survives. The terminated server shuts down for a while, and
+# `docker start` of a container that is still running does nothing, so wait until it has
+# exited first (stop it if it does not); the recovery of a large dataset takes minutes.
+# If the server does not come back, a fresh one replaces it and DATA_LOST tells the run loop
+# that the dataset has to be loaded again. A file, not a variable: run_query, which calls
+# this, runs in a subshell.
+is_up()      { PG 'SELECT 1' 2>/dev/null | grep -q '^1$'; }
+is_running() { [ "$(docker inspect -f '{{.State.Running}}' "${CONTAINER}" 2>/dev/null)" = true ]; }
 ensure_up() {
-    PG 'SELECT 1' 2>/dev/null | grep -q '^1$' && return 0
+    # "down": the server is known to be shutting down, although it may still answer.
+    [ "${1:-}" = down ] || { is_up && return 0; }
     echo "CedarDB ${VERSION} unreachable -- restarting the container" >&2
     why_down
-    docker start "${CONTAINER}" >/dev/null 2>&1
     local waited=0
-    until PG 'SELECT 1' 2>/dev/null | grep -q '^1$'; do
-        sleep 3; waited=$((waited + 3))
-        [ "${waited}" -gt 120 ] && { echo "restart failed; recreating" >&2; start_server; return $?; }
+    while is_running && [ "${waited}" -lt "${SHUTDOWN_WAIT}" ]; do sleep 3; waited=$((waited + 3)); done
+    is_running && { echo "still running after ${waited}s; stopping it" >&2; docker stop -t 30 "${CONTAINER}" >/dev/null 2>&1; }
+    docker start "${CONTAINER}" >/dev/null 2>&1
+    local t0=${SECONDS}
+    until is_up; do
+        # It exited again or does not answer: the data cannot be recovered.
+        if ! is_running || [ "$((SECONDS - t0))" -gt "${RECOVERY_WAIT}" ]; then
+            echo "restart failed after $((SECONDS - t0))s; recreating (the loaded data is lost)" >&2
+            docker logs --tail 8 "${CONTAINER}" 2>&1 | cut -c1-300 >&2
+            : > "${DATA_LOST}"
+            start_server; return $?
+        fi
+        sleep 3
     done
+    echo "CedarDB is back after ${waited}s of shutdown and $((SECONDS - t0))s of startup" >&2
     return 0
 }
 stop_server() { docker rm -f "${CONTAINER}" >/dev/null 2>&1; }
@@ -150,13 +173,15 @@ detect_parquet() {
             [ -f "${HERE}/queries/${ds}.sql" ] || continue
             for pair in ${TABLES[$ds]}; do bases+=" ${pair##*:}"; done
         done
-        CSV=1 PARQUET="${CSVDIR}" bash "${ROOT}/prepare-parquet.sh" ${bases} >&2 || true
+        # CEDAR=1 as well: the same values as in the Parquet variant (valid UTF-8, no zero bytes).
+        CEDAR=1 CSV=1 PARQUET="${CSVDIR}" bash "${ROOT}/prepare-parquet.sh" ${bases} >&2 \
+            || { echo "the conversion of the data failed" >&2; exit 1; }
     fi
 }
 
 # Load one dataset: a schema per dataset. Parquet CTAS where supported, else typed table + COPY CSV.
 load_one_dataset() {
-    local ds="$1" pair table pq base out t0 ok=1
+    local ds="$1" record="${2:-record}" pair table pq base out t0 ok=1
     ensure_up || { echo "LOAD ${ds}: server unavailable" >&2; return 1; }   # revive after a prior crash
     PG "DROP SCHEMA IF EXISTS \"${ds}\" CASCADE; CREATE SCHEMA \"${ds}\";" >/dev/null 2>&1
     t0=${SECONDS}
@@ -187,7 +212,7 @@ load_one_dataset() {
             echo "LOAD ${ds}.${table} FAILED: $(printf '%s' "${out}" | tr '\n' ' ' | cut -c1-300)" >&2; ok=0
         fi
     done
-    if [ "${ok}" = 1 ]; then
+    if [ "${ok}" = 1 ] && [ "${record}" = record ]; then
         local bytes
         bytes=$(PG "SELECT COALESCE(SUM(pg_total_relation_size(c.oid)),0) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='${ds}' AND c.relkind='r';" 2>/dev/null | tr -cd '0-9')
         printf '%s\t%s\t%s\n' "${ds}" "$((SECONDS - t0))" "${bytes:-0}" >> "${LOAD_STATS}"
@@ -227,6 +252,10 @@ run_query() {
     # Match psql's error prefix ("ERROR:"/"FATAL:"), not "error" in result data.
     if printf '%s' "${out}" | grep -qE 'ERROR:|FATAL:'; then
         echo "${label}: FAILED: $(printf '%s' "${out}" | tr '\n' ' ' | grep -oE '(ERROR|FATAL):[^|]*' | head -1 | cut -c1-160)" >&2
+        # "canceled" is the statement timeout, but also a server that is being terminated
+        # ("server side shutdown"): bring it back now, or the next queries fail with it.
+        if printf '%s' "${out}" | grep -q 'server side shutdown'; then ensure_up down >&2 || true
+        else ensure_up >&2 || true; fi
         null_row; return
     fi
     mapfile -t reals < <(printf '%s' "${out}" | grep -oiE 'Time:[[:space:]]+[0-9.]+[[:space:]]*ms' | grep -oE '[0-9.]+')
@@ -258,40 +287,56 @@ emit_data_size_json() {
 }
 
 run_benchmark() {
-    local ACTUAL RELEASE ds query qnum=0 row ds_loaded FULLY_LOADED=""
+    local ACTUAL RELEASE ds query qnum=0 row ds_loaded reloads FULLY_LOADED=""
     local rows="${HERE}/logs/${VERSION}.rows"; : > "${rows}"
     ACTUAL="$(actual_version)"; RELEASE="$(release_date)"
     echo "benchmarking CedarDB ${VERSION} (reports ${ACTUAL:-unknown}, released ${RELEASE:-unknown})" >&2
     # CedarDB Community Edition caps total DB size (64 GB), so process one dataset at a time:
-    # load it, run its queries, then DROP it to free space before the next.
+    # load it, run its queries, then go on with the next in a fresh server.
     for ds in ${QUERY_ORDER}; do
         [ -f "${HERE}/queries/${ds}.sql" ] || continue
-        ds_loaded=0
+        ds_loaded=0; reloads=0
         case " ${LOAD_DATASETS} " in *" ${ds} "*)
-            # DROP doesn't reclaim CedarDB's CE size budget, so it accumulates and eventually
-            # trips the 64 GB cap -> the DB goes read-only and later CREATE SCHEMA/TABLE fail.
-            # Recover by recreating the container fresh (empty, read-write 64 GB). If a prior
-            # dataset left it read-only, recreate before loading; if THIS load trips the cap,
-            # recreate and retry once (handles accumulation; a dataset that alone exceeds 64 GB
-            # stays null but no longer breaks the ones after it).
-            [ "${SIZE_LIMIT_HIT}" = 1 ] && { echo "recreating CedarDB (fresh 64 GB)" >&2; start_server; }
-            SIZE_LIMIT_HIT=0
-            load_one_dataset "${ds}"
-            if [ "${SIZE_LIMIT_HIT}" = 1 ]; then
-                echo "=== ${ds}: hit CE cap; recreating fresh and retrying ===" >&2
-                start_server; SIZE_LIMIT_HIT=0; load_one_dataset "${ds}"
+            # A fresh server (an empty container) for every dataset, for two reasons. DROP does
+            # not give back the size budget of the Community Edition, so the datasets would
+            # accumulate up to the 64 GB cap, where the database becomes read-only. And the
+            # server keeps the memory of its buffers: after a large dataset the next load
+            # starts with the memory already full, and earlyoom terminates the server in the
+            # middle of it. A dataset that exceeds 64 GB alone stays null.
+            if [ "${SERVER_USED}" = 1 ]; then
+                start_server || { echo "cannot start CedarDB ${VERSION} for ${ds}" >&2; }
             fi
+            SERVER_USED=1; SIZE_LIMIT_HIT=0
+            load_one_dataset "${ds}"
             if dataset_fully_loaded "${ds}"; then ds_loaded=1; FULLY_LOADED+=" ${ds}"
             else echo "=== ${ds}: not fully loaded; skipping ===" >&2; fi ;;
         esac
+        rm -f "${DATA_LOST}"        # a server recreated before or during the load lost nothing of this dataset
         while IFS= read -r query <&3; do
             [ -z "${query}" ] && continue
             query="${query%;}"; qnum=$((qnum + 1))
+            # The previous query took the server down and it came back empty: load the dataset
+            # again (its load time and size are recorded already), or the rest of its queries
+            # would fail for the lack of the tables and not by themselves.
+            if [ -e "${DATA_LOST}" ]; then
+                rm -f "${DATA_LOST}"
+                if [ "${ds_loaded}" = 1 ]; then
+                    reloads=$((reloads + 1))
+                    if [ "${reloads}" -le "${MAX_RELOADS}" ]; then
+                        echo "=== ${ds}: loading again, the server was recreated (${reloads} of ${MAX_RELOADS}) ===" >&2
+                        load_one_dataset "${ds}" norecord
+                        dataset_fully_loaded "${ds}" || { echo "=== ${ds}: not loaded again; skipping the rest of it ===" >&2; ds_loaded=0; }
+                        rm -f "${DATA_LOST}"
+                    else
+                        echo "=== ${ds}: the server was recreated more than ${MAX_RELOADS} times; skipping the rest of it ===" >&2
+                        ds_loaded=0
+                    fi
+                fi
+            fi
             if [ "${ds_loaded}" = 0 ]; then row="$(null_row)"
             else row="$(run_query "${ds}" "${query}" "q${qnum} [${ds}]")"; echo "q${qnum} [${ds}]: ${row}" >&2; fi
             printf '%s\n' "${row}" >> "${rows}"
         done 3< "${HERE}/queries/${ds}.sql"
-        PG "DROP SCHEMA IF EXISTS \"${ds}\" CASCADE;" >/dev/null 2>&1   # free space for the next dataset
     done
     {
         echo '{'
@@ -323,4 +368,5 @@ start_server || { echo "cannot start CedarDB ${VERSION}" >&2; exit 1; }
 detect_parquet
 : > "${LOAD_STATS}"
 SIZE_LIMIT_HIT=0
+SERVER_USED=0      # 1 when the running server has had a dataset loaded
 run_benchmark      # loads, benchmarks, and drops each dataset in turn (CE 64 GB cap)

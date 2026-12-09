@@ -209,6 +209,12 @@ Parquet), in the variant that the system needs. The conversions run in parallel,
 each through `chlocal.sh`, which gives `clickhouse-local` a data directory of
 its own. If a conversion fails, the run stops and sends no result.
 
+The values are the same as well, with two exceptions that CedarDB needs: it
+has no unsigned integers, so they are widened to the next signed type, and it
+refuses strings that are not valid UTF-8 or that contain a zero byte, so in its
+variant the invalid sequences are replaced (`toValidUTF8`) and the zero bytes
+are removed (`hits` has both).
+
 They run in the cloud the same way, on the same machines:
 
 ```bash

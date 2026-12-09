@@ -89,7 +89,7 @@ convert_one() {
         "${CHLOCAL}" --query "SELECT * FROM file('${f}', Native) INTO OUTFILE '${out}.tmp' FORMAT TSV" \
             && mv "${out}.tmp" "${out}" \
             || { echo "FAILED converting ${base}" >&2; rm -f "${out}.tmp"; return 1; }
-    elif [ -n "${CSV}" ]; then
+    elif [ -n "${CSV}" ] && [ -z "${CEDAR}" ]; then
         # NULL -> \N (not empty) so a genuine null is distinguishable from an empty string across
         # all loaders (StarRocks Stream Load default, CedarDB COPY NULL '\N', DuckDB COPY nullstr).
         "${CHLOCAL}" --query "SELECT * FROM file('${f}', Native) INTO OUTFILE '${out}.tmp' FORMAT CSV SETTINGS format_csv_null_representation='\\N'" \
@@ -128,7 +128,12 @@ convert_one() {
                 e="CAST(`" n "` AS " t ")";
                 if (str) e="toValidUTF8(replaceAll(" e ", \047\\0\047, \047\047))";
                 printf "%s%s AS `%s`", (NR>1?", ":""), e, tolower(n)}')"
-        "${CHLOCAL}" --query "SELECT ${exprs} FROM file('${f}', Native) INTO OUTFILE '${out}.tmp' FORMAT Parquet" \
+        [ -n "${exprs}" ] || { echo "FAILED converting ${base}" >&2; return 1; }
+        # With CSV=1 as well (the versions of CedarDB that cannot read Parquet) the same values
+        # are written as CSV: its COPY refuses the same strings.
+        local fmt="FORMAT Parquet"
+        [ -n "${CSV}" ] && fmt="FORMAT CSV SETTINGS format_csv_null_representation='\\N'"
+        "${CHLOCAL}" --query "SELECT ${exprs} FROM file('${f}', Native) INTO OUTFILE '${out}.tmp' ${fmt}" \
             && mv "${out}.tmp" "${out}" \
             || { echo "FAILED converting ${base}" >&2; rm -f "${out}.tmp"; return 1; }
     elif [ -n "${DUCK}" ]; then
