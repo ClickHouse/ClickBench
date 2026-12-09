@@ -94,6 +94,7 @@ parquet_path() { printf '%s/%s.parquet' "${CPARQUET}" "$1"; }
 
 start_server() {
     docker rm -f "${CONTAINER}" >/dev/null 2>&1
+    mkdir -p "${CSVDIR}"      # or docker creates it, owned by root
     echo "starting CedarDB ${VERSION} (${IMAGE})" >&2
     docker run -d --name "${CONTAINER}" -e CEDAR_PASSWORD="${PASSWORD}" -p 5432:5432 \
         -v "${PARQUET}:${CPARQUET}:ro" -v "${CSVDIR}:/csv:ro" "${IMAGE}" >/dev/null || return 1
@@ -216,6 +217,22 @@ load_one_dataset() {
         else
             echo "=== CREATE ${ds}.${table} FROM ${base}.parquet ===" >&2
             out=$(PGload "CREATE TABLE \"${ds}\".\"${table}\" AS SELECT * FROM '${pq}';"); rc=$?
+            # Some versions cannot read some of the files ("Parquet Error: Unable to decode too
+            # large RLE value" for mgbench in v2025-11-06 ... v2025-12-19, "Parquet: Tried to
+            # read of bounds" for tpcds_catalog_page in v2026-03-19), while every other version
+            # reads them. Such a table is loaded through CSV, as in the versions without
+            # Parquet; the time of the conversion does not count as load time.
+            if printf '%s' "${out}" | grep -qE 'ERROR: +Parquet'; then
+                echo "LOAD ${ds}.${table}: $(printf '%s' "${out}" | tr '\n' ' ' | grep -oE 'ERROR:.*' | cut -c1-120) -> loading it through CSV" >&2
+                local c0=${SECONDS}
+                if CEDAR=1 CSV=1 PARQUET="${CSVDIR}" bash "${ROOT}/prepare-parquet.sh" "${base}" >&2; then
+                    t0=$((t0 + SECONDS - c0))
+                    out=$(PGload "DROP TABLE IF EXISTS \"${ds}\".\"${table}\"; CREATE TABLE \"${ds}\".\"${table}\" ($(pg_ddl "${base}"));"; \
+                          PGload "COPY \"${ds}\".\"${table}\" FROM '/csv/${base}.csv' WITH (FORMAT csv, NULL '\\N');"); rc=$?
+                else
+                    t0=$((t0 + SECONDS - c0))
+                fi
+            fi
         fi
         # CedarDB Community Edition caps total data size; exceeding it puts the DB in readonly
         # mode. Flag it so the run loop stops loading (already-loaded data stays queryable).

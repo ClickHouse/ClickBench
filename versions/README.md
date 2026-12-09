@@ -215,6 +215,13 @@ refuses strings that are not valid UTF-8 or that contain a zero byte, so in its
 variant the invalid sequences are replaced (`toValidUTF8`) and the zero bytes
 are removed (`hits` has both).
 
+CedarDB reads Parquet since `v2025-11-06`; the older versions load the same
+values from CSV with `COPY`, and so does a table whose Parquet file a version
+cannot read (`mgbench` in `v2025-11-06` ... `v2025-12-19`, `tpcds_catalog_page`
+in `v2026-03-19`). The versions up to `v2025-05-28` have no `statement_timeout`:
+there a query is bounded by the client only, and the server is restarted after
+a query that ran into the timeout.
+
 They run in the cloud the same way, on the same machines:
 
 ```bash
