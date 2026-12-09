@@ -209,6 +209,11 @@ Parquet), in the variant that the system needs. The conversions run in parallel,
 each through `chlocal.sh`, which gives `clickhouse-local` a data directory of
 its own. If a conversion fails, the run stops and sends no result.
 
+A `FixedString` column is written as a string, without its padding of zero
+bytes: with the padding a comparison like `Origin = 'DFW'` matches nothing
+outside ClickHouse (StarRocks up to 4.1 kept the padding, 4.2 reads such a
+column as `VARBINARY`).
+
 The values are the same as well, with two exceptions that CedarDB needs: it
 has no unsigned integers, so they are widened to the next signed type, and it
 refuses strings that are not valid UTF-8 or that contain a zero byte, so in its

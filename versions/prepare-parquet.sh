@@ -7,8 +7,9 @@
 #   ./prepare-parquet.sh                # convert every *.native.zst under DATA
 #   ./prepare-parquet.sh hits uk        # only these basenames (native.zst stems)
 #
-# Two variant modes (only one at a time), each writing to its own dir; every other system
-# reads the normal files:
+# Variant modes (only one at a time), each writing to its own dir. Without a mode the files
+# are those of StarRocks (prepare-data/parquet): the columns as they are, FixedString(N) as
+# String (without the padding of zero bytes).
 #   NULLABLE=1  every column Nullable + snappy (prepare-data/parquet-nullable) -- for DuckDB
 #               0.1.x, whose reader rejects REQUIRED fields and non-snappy codecs.
 #   CEDAR=1     FixedString(N)->String and UInt*->signed Int (prepare-data/parquet-cedar) --
@@ -86,7 +87,13 @@ convert_one() {
         # TabSeparated: unquoted, \N for null, and \t/\n/\\ escaped inside fields (so the tab
         # separator and newline row terminator are never ambiguous). Columns are positional and
         # in DESCRIBE order -- the same order sr_ddl builds the table, so no name mapping needed.
-        "${CHLOCAL}" --query "SELECT * FROM file('${f}', Native) INTO OUTFILE '${out}.tmp' FORMAT TSV" \
+        # FixedString as String, see the Parquet of StarRocks below.
+        exprs="$("${CHLOCAL}" --query "DESCRIBE TABLE file('${f}', Native) FORMAT TSV" \
+            | awk -F'\t' '{n=$1; t=$2;
+                if (t ~ /FixedString/) printf "%sCAST(`%s` AS %s) AS `%s`", (NR>1?", ":""), n, (t ~ /^Nullable/ ? "Nullable(String)" : "String"), n;
+                else printf "%s`%s`", (NR>1?", ":""), n}')"
+        [ -n "${exprs}" ] || { echo "FAILED converting ${base}: no columns" >&2; return 1; }
+        "${CHLOCAL}" --query "SELECT ${exprs} FROM file('${f}', Native) INTO OUTFILE '${out}.tmp' FORMAT TSV" \
             && mv "${out}.tmp" "${out}" \
             || { echo "FAILED converting ${base}" >&2; rm -f "${out}.tmp"; return 1; }
     elif [ -n "${CSV}" ] && [ -z "${CEDAR}" ]; then
@@ -153,7 +160,17 @@ convert_one() {
             && mv "${out}.tmp" "${out}" \
             || { echo "FAILED converting ${base}" >&2; rm -f "${out}.tmp"; return 1; }
     else
-        "${CHLOCAL}" --query "SELECT * FROM file('${f}', Native) INTO OUTFILE '${out}.tmp' FORMAT Parquet" \
+        # The Parquet of StarRocks: FixedString -> String. A FixedString(N) is a byte array of
+        # N bytes in Parquet, the value padded with zero bytes. StarRocks up to 4.1 reads it
+        # as VARCHAR with the padding, so `Origin = 'DFW'` matched no row ('DFW\0\0'), and
+        # 4.2 reads it as VARBINARY, which it does not compare, cast or group by. The cast
+        # to String cuts the padding, as in the variants of DuckDB and CedarDB.
+        exprs="$("${CHLOCAL}" --query "DESCRIBE TABLE file('${f}', Native) FORMAT TSV" \
+            | awk -F'\t' '{n=$1; t=$2;
+                if (t ~ /FixedString/) printf "%sCAST(`%s` AS %s) AS `%s`", (NR>1?", ":""), n, (t ~ /^Nullable/ ? "Nullable(String)" : "String"), n;
+                else printf "%s`%s`", (NR>1?", ":""), n}')"
+        [ -n "${exprs}" ] || { echo "FAILED converting ${base}: no columns" >&2; return 1; }
+        "${CHLOCAL}" --query "SELECT ${exprs} FROM file('${f}', Native) INTO OUTFILE '${out}.tmp' FORMAT Parquet" \
             && mv "${out}.tmp" "${out}" \
             || { echo "FAILED converting ${base}" >&2; rm -f "${out}.tmp"; return 1; }
     fi
