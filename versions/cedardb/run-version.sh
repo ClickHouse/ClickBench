@@ -96,12 +96,25 @@ start_server() {
     echo "CedarDB up ($(PG 'SELECT version()' 2>/dev/null | head -1))" >&2
 }
 
+# What the server said last, and whether earlyoom (see ../cloud-init-db.sh.in) terminated it:
+# without this a dead server leaves no trace of the reason in the log.
+why_down() {
+    echo "--- the last lines of the CedarDB log:" >&2
+    docker logs --tail 8 "${CONTAINER}" 2>&1 | cut -c1-300 >&2
+    if command -v journalctl >/dev/null 2>&1; then
+        echo "--- earlyoom in the last 5 minutes:" >&2
+        journalctl -t earlyoom --since '-5 min' --no-pager 2>/dev/null | grep -E 'sending|low memory' | tail -3 | cut -c1-300 >&2
+    fi
+    echo "--- memory: $(free -m 2>/dev/null | awk '/^Mem:/ {print "total " $2 " MB, used " $3 " MB, available " $7 " MB"}')" >&2
+}
+
 # A heavy query can crash/OOM the CedarDB server (the container exits); without recovery every
 # later query -- and dataset -- just fails to connect and returns null. Detect a down server and
 # restart it: `docker start` first (recovers the persisted data dir), else a fresh start_server.
 ensure_up() {
     PG 'SELECT 1' 2>/dev/null | grep -q '^1$' && return 0
     echo "CedarDB ${VERSION} unreachable -- restarting the container" >&2
+    why_down
     docker start "${CONTAINER}" >/dev/null 2>&1
     local waited=0
     until PG 'SELECT 1' 2>/dev/null | grep -q '^1$'; do
@@ -168,6 +181,10 @@ load_one_dataset() {
             echo "LOAD ${ds}.${table} TIMED OUT after ${LOAD_TIMEOUT}s -> dataset skipped" >&2; ok=0
         elif printf '%s' "${out}" | grep -qE 'ERROR:|FATAL:'; then
             echo "LOAD ${ds}.${table} FAILED: $(printf '%s' "${out}" | tr '\n' ' ' | cut -c1-160)" >&2; ok=0
+        elif ! printf '%s' "${out}" | grep -qE '^(SELECT|COPY) [0-9]+'; then
+            # Neither an error of the server nor the tag of a completed load ("SELECT <rows>"):
+            # the connection was lost, as when the server is terminated.
+            echo "LOAD ${ds}.${table} FAILED: $(printf '%s' "${out}" | tr '\n' ' ' | cut -c1-300)" >&2; ok=0
         fi
     done
     if [ "${ok}" = 1 ]; then
