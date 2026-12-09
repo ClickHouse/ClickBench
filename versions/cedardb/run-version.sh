@@ -269,9 +269,12 @@ load_one_dataset() {
             echo "LOAD ${ds}.${table} TIMED OUT after ${LOAD_TIMEOUT}s -> dataset skipped" >&2; ok=0; break
         elif printf '%s' "${out}" | grep -qE 'ERROR:|FATAL:'; then
             echo "LOAD ${ds}.${table} FAILED: $(printf '%s' "${out}" | tr '\n' ' ' | cut -c1-160)" >&2; ok=0
-        elif ! printf '%s' "${out}" | grep -qE '^(SELECT|COPY) [0-9]+'; then
+        elif ! printf '%s' "${out}" | grep -qE '^(SELECT|COPY) -?[0-9]+'; then
             # Neither an error of the server nor the tag of a completed load ("SELECT <rows>"):
-            # the connection was lost, as when the server is terminated.
+            # the connection was lost, as when the server is terminated. The number may be
+            # negative: the versions that load CSV count the rows in 32 bits, and the 3.47
+            # billion rows of taxi come out as "COPY -829333154" (psql adds "could not
+            # interpret result from server"), although the table is complete.
             echo "LOAD ${ds}.${table} FAILED: $(printf '%s' "${out}" | tr '\n' ' ' | cut -c1-300)" >&2; ok=0
         fi
     done
