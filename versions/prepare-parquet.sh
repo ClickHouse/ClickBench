@@ -108,15 +108,25 @@ convert_one() {
         # char(N) loads and round(avg(uint)) doesn't overflow), preserving Nullable. Column
         # names are lowercased because PostgreSQL folds unquoted identifiers to lower case
         # while the queries use CamelCase (e.g. ontime.Year, hits.WatchID).
-        schema="$("${CHLOCAL}" --query "DESCRIBE TABLE file('${f}', Native) FORMAT TSV" \
-            | awk -F'\t' '{n=tolower($1); t=$2; nul=0;
+        #
+        # The columns are renamed and converted in the SELECT list. A structure given to file()
+        # must not be used for it: the Native format finds the columns by name, so the renamed
+        # ones (every column of hits, ssb and ontime) are not found in the file and are filled
+        # with default values -- a table of the right size made of zeros and empty strings.
+        # The strings are made valid UTF-8 (as for DuckDB): CedarDB rejects a file with an
+        # invalid sequence ("invalid UTF-8 sequence"), and the strings of hits have them.
+        exprs="$("${CHLOCAL}" --query "DESCRIBE TABLE file('${f}', Native) FORMAT TSV" \
+            | awk -F'\t' '{n=$1; t=$2; nul=0;
                 if (t ~ /^Nullable\(/) {nul=1; sub(/^Nullable\(/,"",t); sub(/\)$/,"",t)}
                 if (t ~ /^FixedString/) t="String";
                 else if (t=="UInt8") t="Int16"; else if (t=="UInt16") t="Int32";
                 else if (t=="UInt32") t="Int64"; else if (t=="UInt64") t="Int64";
+                str=(t=="String");
                 if (nul) t="Nullable(" t ")";
-                printf "%s`%s` %s", (NR>1?", ":""), n, t}')"
-        "${CHLOCAL}" --query "SELECT * FROM file('${f}', Native, '${schema}') INTO OUTFILE '${out}.tmp' FORMAT Parquet" \
+                e="CAST(`" n "` AS " t ")";
+                if (str) e="toValidUTF8(" e ")";
+                printf "%s%s AS `%s`", (NR>1?", ":""), e, tolower(n)}')"
+        "${CHLOCAL}" --query "SELECT ${exprs} FROM file('${f}', Native) INTO OUTFILE '${out}.tmp' FORMAT Parquet" \
             && mv "${out}.tmp" "${out}" \
             || { echo "FAILED converting ${base}" >&2; rm -f "${out}.tmp"; return 1; }
     elif [ -n "${DUCK}" ]; then

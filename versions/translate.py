@@ -118,6 +118,18 @@ def not_int_to_bool(s):
         return m.group(0) if w.lower() in _NOT_KW else f"NOT ({w} <> 0)"
     return re.sub(r'\bNOT\s+([A-Za-z_]\w*)', repl, s, flags=re.IGNORECASE)
 
+def int_condition_to_bool(s):
+    """PostgreSQL requires a boolean operand for AND too. Rewrite a condition that is just a
+    column, `... AND <col> AND ...`, to `(<col> <> 0)`. The upper bound of a BETWEEN
+    (`BETWEEN a AND <col> AND ...`) is not a condition and is left alone."""
+    def repl(m):
+        w = m.group(1)
+        if w.lower() in _NOT_KW or re.search(r'(?i)\bBETWEEN\s+\S+\s+$', s[:m.start()]):
+            return m.group(0)
+        return f"AND ({w} <> 0) "
+    return re.sub(r'\bAND\s+([A-Za-z_]\w*)\s+(?=(?:AND|OR|GROUP|ORDER|LIMIT|HAVING)\b)', repl, s,
+                  flags=re.IGNORECASE)
+
 def inline_where_having(s):
     """MySQL & PostgreSQL don't resolve SELECT output aliases in WHERE/HAVING (ClickHouse and
     DuckDB do). Replace alias references in those clauses with the defining expression. Aliases
@@ -193,7 +205,7 @@ ENGINES = {
         "f32": "REAL", "f64": "DOUBLE PRECISION",
         "rollup": True, "backtick": True,
         "interval_quote": True,                                         # INTERVAL '3' MONTH
-        "not_bool": True,                                               # NOT <intcol> -> NOT (<intcol> <> 0)
+        "not_bool": True,                                               # NOT <intcol> -> NOT (<intcol> <> 0); AND <intcol> AND -> AND (<intcol> <> 0) AND
         "pg_funcs": True,                                               # year()/date()/if() -> PG equivalents
         "reserved": ["at"], "qchar": '"',
         "domain_bref": r"\1",
@@ -246,7 +258,7 @@ def translate(sql, eng):
     if E.get("interval_quote"):                                          # INTERVAL 3 MONTH -> INTERVAL '3' MONTH
         s = re.sub(r'(?i)\bINTERVAL\s+([0-9]+)\s+(DAY|MONTH|YEAR|WEEK|HOUR|MINUTE|SECOND)S?\b',
                    lambda m: f"INTERVAL '{m.group(1)}' {m.group(2).upper()}", s)
-    if E.get("not_bool"):  s = not_int_to_bool(s)
+    if E.get("not_bool"):  s = int_condition_to_bool(not_int_to_bool(s))
     if E.get("pg_funcs"):   # MySQL/DuckDB scalar funcs PostgreSQL (CedarDB) lacks
         s = transform_calls(s, "date", lambda a: f"CAST({a[0]} AS DATE)")            # date(x) -> CAST
         for u in ("year","month","day","hour","minute","second","quarter"):
