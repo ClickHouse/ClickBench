@@ -24,6 +24,10 @@ USE_CSV=0                       # set by detect_parquet(): 1 => load via CSV ins
 TRIES="${TRIES:-6}"                                    # 1 cold + 5 hot
 QUERY_TIMEOUT="${QUERY_TIMEOUT:-120}"
 LOAD_TIMEOUT="${LOAD_TIMEOUT:-1200}"                   # per-table load cap (server-side + client backstop)
+# The same cap for the versions that load everything from CSV with COPY, which is several
+# times slower than the load from Parquet: 100 million rows of hits take 18 minutes, and
+# ssb, taxi and coffeeshop did not fit into 1200 s.
+CSV_LOAD_TIMEOUT="${CSV_LOAD_TIMEOUT:-5400}"
 SHUTDOWN_WAIT="${SHUTDOWN_WAIT:-300}"                  # for a terminated server to exit, before it is started again
 RECOVERY_WAIT="${RECOVERY_WAIT:-900}"                  # for a restarted server to answer, with its data
 MAX_RELOADS="${MAX_RELOADS:-2}"                        # of one dataset, after the server was recreated empty
@@ -98,7 +102,10 @@ drop_caches() { sync; echo 3 | sudo tee /proc/sys/vm/drop_caches >/dev/null 2>&1
 parquet_path() { printf '%s/%s.parquet' "${CPARQUET}" "$1"; }
 
 start_server() {
-    docker rm -f "${CONTAINER}" >/dev/null 2>&1
+    # -v: the image declares a volume for its data directory, and without it every removed
+    # container leaves its data on the disk: a server per dataset filled the disk that way
+    # on the machines that also hold the CSV files.
+    docker rm -f -v "${CONTAINER}" >/dev/null 2>&1
     mkdir -p "${CSVDIR}"      # or docker creates it, owned by root
     echo "starting CedarDB ${VERSION} (${IMAGE})" >&2
     # shellcheck disable=SC2086
@@ -183,7 +190,7 @@ ensure_up() {
     echo "CedarDB is back after ${waited}s of shutdown and $((SECONDS - t0))s of startup" >&2
     return 0
 }
-stop_server() { docker rm -f "${CONTAINER}" >/dev/null 2>&1; }
+stop_server() { docker rm -f -v "${CONTAINER}" >/dev/null 2>&1; }
 
 # Postgres column DDL for a table's Parquet basename, derived from the Native schema (names
 # lowercased to match; unsigned ints widened to signed; FixedString/String -> text).
@@ -200,11 +207,12 @@ pg_ddl() {
 
 # Decide once whether this CedarDB version can read Parquet; if not, generate the CSVs we'll need.
 detect_parquet() {
-    local probe; probe="$(parquet_path uk_price_paid)"
+    local probe; probe="$(parquet_path "${PROBE_BASE}")"
     local out; out=$(PG "SELECT count(*) FROM '${probe}';")
     if printf '%s' "${out}" | grep -qi 'not supported'; then
         USE_CSV=1
-        echo "CedarDB ${VERSION}: Parquet unsupported -> loading via CSV" >&2
+        LOAD_TIMEOUT="${CSV_LOAD_TIMEOUT}"
+        echo "CedarDB ${VERSION}: Parquet unsupported -> loading via CSV, up to ${LOAD_TIMEOUT}s per table" >&2
         local ds pair bases=""
         for ds in ${LOAD_DATASETS}; do
             [ -f "${HERE}/queries/${ds}.sql" ] || continue
@@ -423,6 +431,11 @@ run_benchmark() {
             else row="$(run_query "${ds}" "${query}" "q${qnum} [${ds}]")"; echo "q${qnum} [${ds}]: ${row}" >&2; fi
             printf '%s\n' "${row}" >> "${rows}"
         done 3< "${HERE}/queries/${ds}.sql"
+        # The CSV of a dataset is not needed after its queries, and it is large (ssb: 215 GB).
+        if [ "${USE_CSV}" = 1 ]; then
+            local pair
+            for pair in ${TABLES[$ds]}; do rm -f "${CSVDIR}/${pair##*:}.csv"; done
+        fi
     done
     {
         echo '{'
@@ -449,10 +462,20 @@ for ds in ${LOAD_DATASETS}; do
     [ -f "${HERE}/queries/${ds}.sql" ] || continue
     for pair in ${TABLES[$ds]}; do bases+=" ${pair##*:}"; done
 done
-CEDAR=1 PARQUET="${PARQUET}" bash "${ROOT}/prepare-parquet.sh" ${bases} >&2 || { echo "the conversion of the data failed" >&2; exit 1; }
+# One file first, for detect_parquet() to try: a version without Parquet does not have to
+# wait for the Parquet of all the data, nor to keep it on the disk next to the CSV.
+case " ${bases} " in
+    *" uk_price_paid "*) PROBE_BASE=uk_price_paid ;;
+    *) PROBE_BASE="$(set -- ${bases}; echo "${1:-}")" ;;
+esac
+[ -n "${PROBE_BASE}" ] || { echo "no dataset to load" >&2; exit 1; }
+CEDAR=1 PARQUET="${PARQUET}" bash "${ROOT}/prepare-parquet.sh" "${PROBE_BASE}" >&2 || { echo "the conversion of the data failed" >&2; exit 1; }
 start_server || { echo "cannot start CedarDB ${VERSION}" >&2; exit 1; }
 detect_statement_timeout
 detect_parquet
+if [ "${USE_CSV}" = 0 ]; then
+    CEDAR=1 PARQUET="${PARQUET}" bash "${ROOT}/prepare-parquet.sh" ${bases} >&2 || { echo "the conversion of the data failed" >&2; exit 1; }
+fi
 : > "${LOAD_STATS}"
 SIZE_LIMIT_HIT=0
 SERVER_USED=0      # 1 when the running server has had a dataset loaded
