@@ -43,6 +43,11 @@ CPARQUET="/parquet"                                    # where PARQUET is mounte
 # requirements": at least 8 characters with an uppercase and a lowercase letter, a digit and a
 # special character) and the container exits. It only guards a throwaway benchmark machine.
 PASSWORD="Versions-Benchmark-1"
+# The user and the database; start_server() changes them for the image that cannot set up
+# the default ones.
+DBUSER=postgres
+DBNAME=postgres
+SERVER_ENV=""
 OUT="${HERE}/results/${VERSION}.json"
 LOAD_STATS="${HERE}/logs/${VERSION}.loadtimes.tsv"
 DATA_LOST="${HERE}/logs/${VERSION}.data-lost"         # see ensure_up
@@ -64,9 +69,9 @@ declare -A TABLES=(
 # psql over the host network from a throwaway client container (host needs no psql). -q reads
 # a script from stdin. PG() runs one statement, tuples-only; PGscript() pipes a full script.
 PG()       { docker run --rm -i --network host -e PGPASSWORD="${PASSWORD}" "${PSQL_IMAGE}" \
-                psql -h127.0.0.1 -p5432 -U postgres -d postgres -v ON_ERROR_STOP=0 -tAc "$1" 2>&1; }
+                psql -h127.0.0.1 -p5432 -U "${DBUSER}" -d "${DBNAME}" -v ON_ERROR_STOP=0 -tAc "$1" 2>&1; }
 PGscript() { docker run --rm -i --network host -e PGPASSWORD="${PASSWORD}" "${PSQL_IMAGE}" \
-                psql -h127.0.0.1 -p5432 -U postgres -d postgres 2>&1; }
+                psql -h127.0.0.1 -p5432 -U "${DBUSER}" -d "${DBNAME}" 2>&1; }
 # PGload: a load statement bounded server-side (statement_timeout) and by a client backstop, so a
 # stuck load can't hang the whole run. A timed-out load emits "ERROR: canceled" (server) or exits
 # 124/137 (client) -- both treated as a load failure by the caller (dataset -> not loaded -> null).
@@ -78,7 +83,7 @@ STATEMENT_TIMEOUT=1
 PGload() { local set=""
            [ "${STATEMENT_TIMEOUT}" = 1 ] && set="SET statement_timeout=${LOAD_TIMEOUT}000; "
            timeout -k 10 "$((LOAD_TIMEOUT + 60))" docker run --rm -i --network host -e PGPASSWORD="${PASSWORD}" \
-                "${PSQL_IMAGE}" psql -h127.0.0.1 -p5432 -U postgres -d postgres -v ON_ERROR_STOP=0 \
+                "${PSQL_IMAGE}" psql -h127.0.0.1 -p5432 -U "${DBUSER}" -d "${DBNAME}" -v ON_ERROR_STOP=0 \
                 -tAc "${set}$1" 2>&1; }
 detect_statement_timeout() {
     # Not `PG ... | grep -q`: psql exits with 1 after an error, and with it the pipeline (pipefail).
@@ -96,12 +101,22 @@ start_server() {
     docker rm -f "${CONTAINER}" >/dev/null 2>&1
     mkdir -p "${CSVDIR}"      # or docker creates it, owned by root
     echo "starting CedarDB ${VERSION} (${IMAGE})" >&2
-    docker run -d --name "${CONTAINER}" -e CEDAR_PASSWORD="${PASSWORD}" -p 5432:5432 \
+    # shellcheck disable=SC2086
+    docker run -d --name "${CONTAINER}" -e CEDAR_PASSWORD="${PASSWORD}" ${SERVER_ENV} -p 5432:5432 \
         -v "${PARQUET}:${CPARQUET}:ro" -v "${CSVDIR}:/csv:ro" "${IMAGE}" >/dev/null || return 1
     local waited=0
     until PG 'SELECT 1' 2>/dev/null | grep -q '^1$'; do
         # A container that exited is not going to answer: show what it said and stop waiting.
         if [ "$(docker inspect -f '{{.State.Running}}' "${CONTAINER}" 2>/dev/null)" != true ]; then
+            # The entrypoint of the image v2025-05-12 fails on the default user ("Creating
+            # superuser: postgres", then this error; v2025-05-12b of the same day has it
+            # fixed). It works with a user and a database of another name.
+            local said; said=$(docker logs --tail 20 "${CONTAINER}" 2>&1)
+            if [ -z "${SERVER_ENV}" ] && grep -q 'ALTER ROLE on roles with owned objects' <<<"${said}"; then
+                echo "CedarDB ${VERSION}: the image cannot set up the user postgres -> the user and the database 'bench'" >&2
+                SERVER_ENV="-e CEDAR_USER=bench -e CEDAR_DB=bench"; DBUSER=bench; DBNAME=bench
+                start_server; return $?
+            fi
             echo "CedarDB exited at startup:" >&2
             docker logs --tail 20 "${CONTAINER}" 1>&2
             return 1
@@ -290,7 +305,7 @@ query_session() {
     script+="\\timing on"$'\n'
     for i in $(seq 1 "${n}"); do script+="${query};"$'\n'; done
     printf '%s' "${script}" | timeout -k 10 "${limit}" docker run --rm -i --network host \
-        -e PGPASSWORD="${PASSWORD}" "${PSQL_IMAGE}" psql -h127.0.0.1 -p5432 -U postgres -d postgres -v ON_ERROR_STOP=1 2>&1
+        -e PGPASSWORD="${PASSWORD}" "${PSQL_IMAGE}" psql -h127.0.0.1 -p5432 -U "${DBUSER}" -d "${DBNAME}" -v ON_ERROR_STOP=1 2>&1
 }
 
 run_query() {
