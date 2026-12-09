@@ -130,6 +130,16 @@ def int_condition_to_bool(s):
     return re.sub(r'\bAND\s+([A-Za-z_]\w*)\s+(?=(?:AND|OR|GROUP|ORDER|LIMIT|HAVING)\b)', repl, s,
                   flags=re.IGNORECASE)
 
+def paren_depth(s, pos):
+    """The nesting depth of parentheses at s[pos], not counting those inside string literals."""
+    depth = 0; quote = False
+    for c in s[:pos]:
+        if c == "'": quote = not quote
+        elif not quote:
+            if c == '(': depth += 1
+            elif c == ')': depth -= 1
+    return depth
+
 def inline_where_having(s):
     """MySQL & PostgreSQL don't resolve SELECT output aliases in WHERE/HAVING (ClickHouse and
     DuckDB do). Replace alias references in those clauses with the defining expression. Aliases
@@ -145,7 +155,13 @@ def inline_where_having(s):
     proj = re.search(r'(?is)\bSELECT\b(.*?)\bFROM\b', s)
     if not proj: return s
     aliases = {}
-    for m in re.finditer(r'([A-Za-z_][\w.]*(?:\s*\((?:[^()]|\([^()]*\))*\))?)\s+AS\s+([A-Za-z_]\w*)', proj.group(1)):
+    plist = proj.group(1)
+    for m in re.finditer(r'([A-Za-z_][\w.]*(?:\s*\((?:[^()]|\([^()]*\))*\))?)\s+AS\s+([A-Za-z_]\w*)', plist):
+        # An alias of a SELECT item is outside of all parentheses. "x AS t" inside of them is
+        # the type of a CAST: CAST(d_date AS date) is not an alias "date", and taking it for
+        # one turned CAST('2000-03-11' AS date) of the WHERE clause into "... AS d_date".
+        if paren_depth(plist, m.start(2)) != 0:
+            continue
         if m.group(2).lower() not in _CLAUSE_KW:
             aliases[m.group(2)] = m.group(1)
     if not aliases: return s
