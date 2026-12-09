@@ -238,6 +238,8 @@ null_row() { local i out="["; for i in $(seq 1 "${TRIES}"); do out+="null"; [ "$
 # Run one query TRIES times in ONE psql session (first cold, rest hot). psql's \timing prints
 # "Time: X.XXX ms" per statement. search_path is set BEFORE \timing so only the query is
 # timed; a query that errors prints an ERROR (and no/garbage timing) -> null the whole row.
+# The session stops at the first error (ON_ERROR_STOP): the row is null anyway, and a query
+# that runs into the timeout is not repeated TRIES times.
 run_query() {
     local ds="$1" query="$2" label="${3:-query}" i script out reals
     drop_caches
@@ -248,7 +250,7 @@ run_query() {
     script="SET search_path TO \"${ds}\";"$'\n'"SET statement_timeout=${QUERY_TIMEOUT}000;"$'\n'"\\timing on"$'\n'
     for i in $(seq 1 "${TRIES}"); do script+="${query};"$'\n'; done
     out=$(printf '%s' "${script}" | timeout -k 10 "$((QUERY_TIMEOUT * TRIES + 60))" docker run --rm -i --network host \
-          -e PGPASSWORD="${PASSWORD}" "${PSQL_IMAGE}" psql -h127.0.0.1 -p5432 -U postgres -d postgres 2>&1)
+          -e PGPASSWORD="${PASSWORD}" "${PSQL_IMAGE}" psql -h127.0.0.1 -p5432 -U postgres -d postgres -v ON_ERROR_STOP=1 2>&1)
     # Match psql's error prefix ("ERROR:"/"FATAL:"), not "error" in result data.
     if printf '%s' "${out}" | grep -qE 'ERROR:|FATAL:'; then
         echo "${label}: FAILED: $(printf '%s' "${out}" | tr '\n' ' ' | grep -oE '(ERROR|FATAL):[^|]*' | head -1 | cut -c1-160)" >&2
