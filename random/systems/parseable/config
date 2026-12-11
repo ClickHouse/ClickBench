@@ -11,3 +11,15 @@ export P_MAX_EVENT_PAYLOAD_SIZE=104857600
 # Dataset statistics are consumed by the Parseable UI and are not needed by
 # the randomized SQL benchmark.
 export P_COLLECT_DATASET_STATS=false
+
+# Keep randomized queries inside a bounded DataFusion pool and reject work
+# before host memory is exhausted. The randomized benchmark runs four queries
+# concurrently, so each query can still make progress through the shared pool.
+memory_total_kib=$(awk '/^MemTotal:/ {print $2}' /proc/meminfo)
+export P_QUERY_MEMORY_LIMIT=$((memory_total_kib * 1024 / 4))
+export P_RESOURCE_CHECK_ENABLED=true
+export P_MEMORY_THRESHOLD=70
+
+# Match the randomized benchmark's per-query timeout so cancelled requests do
+# not continue consuming resources after the client has stopped waiting.
+export P_SQL_TIMEOUT=600
