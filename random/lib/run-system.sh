@@ -195,7 +195,9 @@ for e in run["executions"]:
             outputs[e["id"]] = f.read(2000).decode(errors="replace")
 # All the outputs (up to 64 KB each) and the reference results, compressed,
 # so that the results can be validated again with a newer validator
-# (collect-results.py does).
+# (collect-results.py does). An output that was cut keeps the status it got
+# here, where the whole output is validated: outputs_limit tells which ones
+# were cut (see revalidate.py).
 import base64, gzip
 def pack(d):
     return base64.b64encode(gzip.compress(json.dumps(d, ensure_ascii=False).encode(), 9)).decode()
@@ -231,7 +233,7 @@ json.dump({
     "translator": translated.get("translator"),
     "reference": {k: {"status": v["status"], "time": v["time"]} for k, v in reference.items()},
     "executions": executions, "outputs": outputs,
-    "outputs_gz": pack(all_outputs), "reference_gz": pack(reference_outputs),
+    "outputs_gz": pack(all_outputs), "outputs_limit": limit, "reference_gz": pack(reference_outputs),
 }, open(os.path.join(work, "result.json"), "w"), ensure_ascii=False)
 print("Result: " + json.dumps(counts))
 EOF
