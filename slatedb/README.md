@@ -53,9 +53,6 @@ the fix ([slatedb#2002]) is merged upstream but not yet in a crates.io release.
 
 [slatedb#2002]: https://github.com/slatedb/slatedb/pull/2002
 
-The concurrent-QPS test is skipped: each query forks a fresh full-machine
-process with no shared server (see issue #946).
-
 ## Manual run
 
 ```

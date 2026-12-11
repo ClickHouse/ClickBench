@@ -71,9 +71,6 @@ hints, and none depends on knowing the queries in advance:
   malloc the allocation churn of the load path grows RSS several GB beyond live
   data.
 
-The concurrent-QPS test is skipped: each query forks a fresh full-machine
-process with no shared server (see issue #946).
-
 ## Manual run
 
 ```
