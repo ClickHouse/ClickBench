@@ -6,6 +6,12 @@ from fastapi.responses import PlainTextResponse
 import uvicorn
 import polars as pl
 
+# Global Polars configurations to prevent table truncation (critical for Q24)
+pl.Config.set_tbl_rows(-1)
+pl.Config.set_tbl_cols(-1)
+pl.Config.set_fmt_str_lengths(10000)
+pl.Config.set_tbl_width_chars(10000)
+
 # Enable global shared string cache for fast physical categorical conversion
 pl.enable_string_cache()
 
