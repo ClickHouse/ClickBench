@@ -21,7 +21,17 @@ WORK="$(cd "${1:?usage: make-format.sh <work dir> <download script> <destination
 KIND="${2:?}"
 DEST="${3:?}"
 CH="${RANDOM_CLICKHOUSE}"
-: "${RANDOM_PARALLEL:=$(nproc)}"
+# The writers of the parts run at once, as many as fit into the available
+# memory, 5 GiB each. A writer of a part of 10 million rows takes up to
+# 3.4 GiB for Parquet and 2.5 GiB for TSV with READ_AHEAD below, and 5.9 and
+# 4.6 GiB without it: by default the Parquet reader reads ahead up to 4 GiB,
+# which is the whole part, however slow the writer is. The limit changes
+# neither the output (the same bytes) nor the time. One writer per CPU, as
+# it was before, needs more memory than a machine with 2 GB per CPU has: the
+# writers lived on the swap, and without it earlyoom ended them (doris turns
+# the swap off in its install, and the system is running by now).
+: "${RANDOM_PARALLEL:=$(parallel_by_memory 5)}"
+READ_AHEAD="--input_format_parquet_memory_high_watermark 67108864"
 
 mkdir -p "${DEST}"
 DEST="$(cd "${DEST}" && pwd)"
@@ -36,7 +46,7 @@ PHYSICAL="* REPLACE (
     toInt64(toUnixTimestamp(ClientEventTime)) AS ClientEventTime,
     toInt64(toUnixTimestamp(LocalEventTime)) AS LocalEventTime)"
 
-export CH WORK DEST PHYSICAL STRUCTURE
+export CH WORK DEST PHYSICAL STRUCTURE READ_AHEAD
 # clickhouse-local reads config.xml from the current directory, and a system's
 # directory may have one: run it elsewhere.
 cd "${WORK}"
@@ -46,8 +56,9 @@ case "${KIND}" in
         # Every column is nullable in these files.
         NULLABLE="$(sed -E 's/ DateTime(,|$)/ Int64\1/g; s/ Date(,|$)/ UInt16\1/g; s/ ([A-Za-z0-9]+)(,|$)/ Nullable(\1)\2/g' <<< "${STRUCTURE}")"
         export NULLABLE
+        echo "Writing ${#parts[@]} files, ${RANDOM_PARALLEL} at once"
         printf '%s\n' "${parts[@]}" | xargs -P "${RANDOM_PARALLEL}" -I{} bash -c '
-            "${CH}" local --max_threads 1 --input_format_parquet_preserve_order 1 \
+            "${CH}" local --max_threads 1 --input_format_parquet_preserve_order 1 ${READ_AHEAD} \
                 --engine_file_truncate_on_insert 1 --output_format_parquet_string_as_string 0 \
                 --output_format_parquet_compression_method snappy --query "
                 INSERT INTO FUNCTION file(\$\$${DEST}/hits_{}.parquet\$\$, Parquet, \$\$${NULLABLE}\$\$)
@@ -79,8 +90,9 @@ case "${KIND}" in
         format=TSV; ext=tsv
         [ "${KIND}" = download-hits-csv ] && { format=CSV; ext=csv; }
         export format ext
+        echo "Writing ${#parts[@]} files, ${RANDOM_PARALLEL} at once"
         printf '%s\n' "${parts[@]}" | xargs -P "${RANDOM_PARALLEL}" -I{} bash -c '
-            "${CH}" local --max_threads 1 --input_format_parquet_preserve_order 1 --query "
+            "${CH}" local --max_threads 1 --input_format_parquet_preserve_order 1 ${READ_AHEAD} --query "
                 SELECT * FROM file(\$\$${WORK}/canonical/part_{}.parquet\$\$, Parquet, \$\$${STRUCTURE}\$\$)
                 INTO OUTFILE \$\$${WORK}/tmp/part_{}.${ext}\$\$ TRUNCATE FORMAT ${format}"'
         : > "${DEST}/hits.${ext}"
