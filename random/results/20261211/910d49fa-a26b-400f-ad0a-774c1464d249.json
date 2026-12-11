@@ -1250,7 +1250,7 @@
    "data_size_after": 91779292892,
    "total_time": 3071.09,
    "penalized_time": 4421.09,
-   "geomean": 1.031,
+   "geomean": 1.0558,
    "counts": {
     "ok": 291,
     "timeout": 3,
@@ -4071,6 +4071,3064 @@
    ]
   },
   {
+   "directory": "doris",
+   "system": "Doris",
+   "machine": "c6a.4xlarge",
+   "proprietary": "no",
+   "tuned": "no",
+   "tags": [
+    "C++",
+    "column-oriented",
+    "MySQL compatible",
+    "ClickHouse derivative"
+   ],
+   "repo": "ClickHouse/ClickBench",
+   "branch": "random-rerun-doris-910d49fa",
+   "commit": "e28973b5636f116fd74894ed9aae8b709bbed3d4",
+   "translator": "anthropic:claude-opus-5-5",
+   "translations": {
+    "q001": "WITH top_regions AS (SELECT RegionID AS rid FROM hits GROUP BY RegionID ORDER BY COUNT(*) DESC, RegionID LIMIT 20), daily AS (SELECT RegionID AS rid, EventDate AS d, COUNT(*) AS c FROM hits WHERE RegionID IN (SELECT rid FROM top_regions) GROUP BY RegionID, EventDate), ranked AS (SELECT rid, d, c, ROW_NUMBER() OVER (PARTITION BY rid ORDER BY c DESC, d) AS rn_hi, ROW_NUMBER() OVER (PARTITION BY rid ORDER BY c, d) AS rn_lo FROM daily) SELECT h.rid AS region, EXTRACT(DAY FROM h.d) AS peak_day, h.c AS peak_hits, EXTRACT(DAY FROM l.d) AS trough_day, l.c AS trough_hits, CAST(h.c AS DOUBLE) / l.c AS swing FROM ranked h JOIN ranked l ON h.rid = l.rid WHERE h.rn_hi = 1 AND l.rn_lo = 1 ORDER BY swing DESC, region",
+    "q002": "SELECT CounterID, COUNT(*) AS pages, SUM(CASE WHEN visitors = 1 THEN 1 ELSE 0 END) AS lonely_pages, CAST(SUM(CASE WHEN visitors = 1 THEN 1 ELSE 0 END) AS DOUBLE) / COUNT(*) AS lonely_share FROM (SELECT CounterID, URL, COUNT(DISTINCT UserID) AS visitors FROM hits WHERE URL <> '' GROUP BY CounterID, URL) t GROUP BY CounterID HAVING COUNT(*) >= 100 ORDER BY lonely_share DESC, pages DESC, CounterID LIMIT 20",
+    "q003": "SELECT CASE WHEN CHAR_LENGTH(h.SearchPhrase) < 10 THEN 'short' WHEN CHAR_LENGTH(h.SearchPhrase) < 25 THEN 'medium' ELSE 'long' END AS phrase_len, COUNT(*) AS engaged_searches, COUNT(DISTINCT h.UserID) AS users FROM hits h WHERE h.SearchPhrase <> '' AND EXISTS (SELECT 1 FROM hits e WHERE e.UserID = h.UserID AND e.EventDate = h.EventDate AND e.IsNotBounce = 1) GROUP BY phrase_len ORDER BY engaged_searches DESC, phrase_len",
+    "q004": "WITH ch AS (SELECT UserID, EventDate FROM hits WHERE CounterID IN (SELECT CounterID FROM (SELECT CounterID FROM hits GROUP BY CounterID ORDER BY COUNT(*) DESC, CounterID LIMIT 1) tc) GROUP BY UserID, EventDate), fs AS (SELECT UserID, MIN(EventDate) AS first_day FROM ch GROUP BY UserID) SELECT ch.EventDate, COUNT(*) AS active_users, SUM(CASE WHEN ch.EventDate = fs.first_day THEN 1 ELSE 0 END) AS new_users, SUM(CASE WHEN ch.EventDate > fs.first_day THEN 1 ELSE 0 END) AS returning_users FROM ch JOIN fs ON ch.UserID = fs.UserID GROUP BY ch.EventDate ORDER BY ch.EventDate",
+    "q005": "SELECT BrowserCountry, COUNT(*) AS hits_total, SUM(IsMobile) AS mobile_hits, SUM(CASE WHEN SilverlightVersion2 > 0 THEN 1 ELSE 0 END) AS silverlight_hits FROM hits WHERE BrowserCountry IN (SELECT BrowserCountry FROM (SELECT BrowserCountry FROM hits WHERE IsMobile = 1 AND BrowserCountry <> '' GROUP BY BrowserCountry HAVING COUNT(*) >= 100 INTERSECT SELECT BrowserCountry FROM hits WHERE SilverlightVersion2 > 0 AND BrowserCountry <> '' GROUP BY BrowserCountry HAVING COUNT(*) >= 100) AS both_sets) GROUP BY BrowserCountry ORDER BY hits_total DESC, BrowserCountry LIMIT 30",
+    "q006": "WITH bign AS (SELECT IPNetworkID FROM hits GROUP BY IPNetworkID ORDER BY COUNT(*) DESC, IPNetworkID LIMIT 10), ipstat AS (SELECT IPNetworkID, ClientIP, COUNT(*) AS c, COUNT(DISTINCT HID) AS hids FROM hits WHERE IPNetworkID IN (SELECT IPNetworkID FROM bign) GROUP BY IPNetworkID, ClientIP) SELECT IPNetworkID, ClientIP, c, hids, rn FROM (SELECT IPNetworkID, ClientIP, c, hids, ROW_NUMBER() OVER (PARTITION BY IPNetworkID ORDER BY c DESC, ClientIP) AS rn FROM ipstat) r WHERE rn <= 3 ORDER BY IPNetworkID, rn",
+    "q007": "WITH nets AS (SELECT IPNetworkID, COUNT(*) AS c, COUNT(DISTINCT UserID) AS u FROM hits GROUP BY IPNetworkID HAVING COUNT(*) >= 500), g AS (SELECT IPNetworkID FROM hits WHERE HasGCLID = 1 GROUP BY IPNetworkID) SELECT n.IPNetworkID, n.c, n.u FROM nets n WHERE NOT EXISTS (SELECT 1 FROM g WHERE g.IPNetworkID = n.IPNetworkID) ORDER BY n.c DESC, n.IPNetworkID LIMIT 30",
+    "q008": "SELECT ClientTimeZone, hour_shift, pv FROM (SELECT ClientTimeZone, hour_shift, pv, ROW_NUMBER() OVER (PARTITION BY ClientTimeZone ORDER BY pv DESC, hour_shift) AS rn FROM (SELECT ClientTimeZone, (CAST(EXTRACT(HOUR FROM ClientEventTime) AS INT) - CAST(EXTRACT(HOUR FROM EventTime) AS INT) + 24) % 24 AS hour_shift, COUNT(*) AS pv FROM hits WHERE IsMobile = 1 GROUP BY ClientTimeZone, (CAST(EXTRACT(HOUR FROM ClientEventTime) AS INT) - CAST(EXTRACT(HOUR FROM EventTime) AS INT) + 24) % 24) s) r WHERE rn = 1 ORDER BY pv DESC, ClientTimeZone LIMIT 30",
+    "q009": "WITH reg AS (SELECT RegionID, COUNT(*) AS hits_cnt, COUNT(DISTINCT UserID) AS users, AVG(DNSTiming) AS dns_mean, SUM(IsMobile) AS mob FROM hits GROUP BY RegionID HAVING COUNT(*) >= 1000), src AS (SELECT RegionID, TraficSourceID, COUNT(*) AS c, ROW_NUMBER() OVER (PARTITION BY RegionID ORDER BY COUNT(*) DESC, TraficSourceID) AS rn FROM hits GROUP BY RegionID, TraficSourceID) SELECT r.RegionID, r.hits_cnt, r.users, ROUND(r.dns_mean, 2) AS dns_avg, CAST(r.mob AS DOUBLE) / r.hits_cnt AS mobile_share, s.TraficSourceID AS top_source, CAST(s.c AS DOUBLE) / r.hits_cnt AS top_source_share, RANK() OVER (ORDER BY r.users DESC) AS user_rank FROM reg r JOIN (SELECT RegionID, TraficSourceID, c FROM src WHERE rn = 1) s ON s.RegionID = r.RegionID ORDER BY r.hits_cnt DESC, r.RegionID LIMIT 50",
+    "q010": "SELECT URL, CHAR_LENGTH(URL) AS url_len FROM (SELECT URL FROM (SELECT URL FROM hits WHERE URL <> '' GROUP BY URL ORDER BY COUNT(DISTINCT UserID) DESC, URL LIMIT 30) a EXCEPT SELECT URL FROM (SELECT URL FROM hits WHERE URL <> '' GROUP BY URL ORDER BY COUNT(*) DESC, URL LIMIT 30) b) t ORDER BY url_len, URL",
+    "q011": "WITH firsts AS (SELECT UserID, AdvEngineID, TraficSourceID FROM (SELECT UserID, AdvEngineID, TraficSourceID, ROW_NUMBER() OVER (PARTITION BY UserID ORDER BY EventTime, WatchID) AS rn FROM hits) t WHERE rn = 1), activity AS (SELECT UserID, COUNT(DISTINCT EventDate) AS active_days FROM hits GROUP BY UserID) SELECT f.TraficSourceID, CASE WHEN f.AdvEngineID <> 0 THEN 1 ELSE 0 END AS first_touch_ad, COUNT(*) AS users, AVG(a.active_days) AS avg_active_days, SUM(CASE WHEN a.active_days >= 2 THEN 1 ELSE 0 END) AS returning_users FROM firsts f INNER JOIN activity a ON f.UserID = a.UserID GROUP BY f.TraficSourceID, CASE WHEN f.AdvEngineID <> 0 THEN 1 ELSE 0 END ORDER BY users DESC, f.TraficSourceID, first_touch_ad",
+    "q012": "SELECT t.users_both, g.gclid_users, s.social_users FROM (SELECT COUNT(*) AS users_both FROM (SELECT DISTINCT UserID FROM hits WHERE HasGCLID = 1 INTERSECT SELECT DISTINCT UserID FROM hits WHERE SocialSourceNetworkID <> 0) x) t CROSS JOIN (SELECT COUNT(DISTINCT UserID) AS gclid_users FROM hits WHERE HasGCLID = 1) g CROSS JOIN (SELECT COUNT(DISTINCT UserID) AS social_users FROM hits WHERE SocialSourceNetworkID <> 0) s ORDER BY t.users_both",
+    "q013": "WITH early AS (SELECT UserID, COUNT(*) AS c FROM hits WHERE EventDate >= '2013-07-01' AND EventDate <= '2013-07-07' GROUP BY UserID), late AS (SELECT UserID, COUNT(*) AS c FROM hits WHERE EventDate >= '2013-07-22' AND EventDate <= '2013-07-28' GROUP BY UserID) SELECT CASE WHEN e.c = 1 THEN 1 WHEN e.c <= 10 THEN 2 WHEN e.c <= 100 THEN 3 ELSE 4 END AS activity_band, COUNT(*) AS early_users, SUM(CASE WHEN COALESCE(l.c, 0) > 0 THEN 1 ELSE 0 END) AS retained_users, CAST(SUM(CASE WHEN COALESCE(l.c, 0) > 0 THEN 1 ELSE 0 END) AS DOUBLE) / COUNT(*) AS retention_rate FROM early AS e LEFT JOIN late AS l ON e.UserID = l.UserID GROUP BY CASE WHEN e.c = 1 THEN 1 WHEN e.c <= 10 THEN 2 WHEN e.c <= 100 THEN 3 ELSE 4 END ORDER BY activity_band",
+    "q014": "SELECT se, hr, c, share FROM (SELECT se, hr, c, CAST(c AS DOUBLE) / SUM(c) OVER (PARTITION BY se) AS share, ROW_NUMBER() OVER (PARTITION BY se ORDER BY c DESC, hr) AS rn FROM (SELECT SearchEngineID AS se, EXTRACT(HOUR FROM EventTime) AS hr, COUNT(*) AS c FROM hits WHERE SearchEngineID <> 0 GROUP BY SearchEngineID, EXTRACT(HOUR FROM EventTime)) g) t WHERE rn = 1 ORDER BY se LIMIT 100",
+    "q015": "WITH top_url_regions AS (SELECT URLRegionID, COUNT(*) AS region_hits FROM hits GROUP BY URLRegionID ORDER BY region_hits DESC, URLRegionID LIMIT 5), pairs AS (SELECT h.URLRegionID, h.RegionID, COUNT(*) AS hits_cnt FROM hits AS h WHERE h.URLRegionID IN (SELECT URLRegionID FROM top_url_regions) GROUP BY h.URLRegionID, h.RegionID), ranked AS (SELECT URLRegionID, RegionID, hits_cnt, ROW_NUMBER() OVER (PARTITION BY URLRegionID ORDER BY hits_cnt DESC, RegionID) AS rn FROM pairs) SELECT r.URLRegionID, r.RegionID, r.hits_cnt, CAST(r.hits_cnt AS DOUBLE) / NULLIF(t.region_hits, 0) AS share_of_url_region, r.rn FROM ranked AS r JOIN top_url_regions AS t ON r.URLRegionID = t.URLRegionID WHERE r.rn <= 3 ORDER BY t.region_hits DESC, r.URLRegionID, r.rn",
+    "q016": "SELECT CASE WHEN gap_s < 0 THEN 'ad_first' WHEN gap_s < 3600 THEN 'lt_1h' WHEN gap_s < 86400 THEN 'lt_1d' ELSE 'ge_1d' END AS gap_bucket, COUNT(*) AS users FROM (SELECT UserID, MIN(CASE WHEN AdvEngineID <> 0 THEN ts END) - MIN(CASE WHEN SearchPhrase <> '' THEN ts END) AS gap_s FROM (SELECT UserID, AdvEngineID, SearchPhrase, CAST(EXTRACT(DAY FROM EventTime) * 86400 + EXTRACT(HOUR FROM EventTime) * 3600 + EXTRACT(MINUTE FROM EventTime) * 60 + EXTRACT(SECOND FROM EventTime) AS BIGINT) AS ts FROM hits WHERE AdvEngineID <> 0 OR SearchPhrase <> '') x GROUP BY UserID HAVING COUNT(CASE WHEN AdvEngineID <> 0 THEN 1 END) > 0 AND COUNT(CASE WHEN SearchPhrase <> '' THEN 1 END) > 0) g GROUP BY gap_bucket ORDER BY users DESC, gap_bucket",
+    "q017": "SELECT x.cross_device_users, m.mobile_users, d.desktop_users FROM (SELECT COUNT(*) AS cross_device_users FROM (SELECT UserID FROM hits WHERE IsMobile = 1 GROUP BY UserID INTERSECT SELECT UserID FROM hits WHERE IsMobile = 0 GROUP BY UserID) i) x CROSS JOIN (SELECT COUNT(DISTINCT UserID) AS mobile_users FROM hits WHERE IsMobile = 1) m CROSS JOIN (SELECT COUNT(DISTINCT UserID) AS desktop_users FROM hits WHERE IsMobile = 0) d ORDER BY x.cross_device_users",
+    "q018": "WITH s AS (SELECT SearchPhrase, COUNT(*) AS hits_cnt FROM hits WHERE SearchPhrase <> '' GROUP BY SearchPhrase ORDER BY hits_cnt DESC, SearchPhrase LIMIT 500) SELECT s.SearchPhrase, s.hits_cnt FROM s WHERE EXISTS (SELECT 1 FROM hits AS h WHERE h.SearchPhrase = s.SearchPhrase AND h.IsMobile = 1) ORDER BY s.hits_cnt DESC, s.SearchPhrase LIMIT 30",
+    "q019": "SELECT CASE WHEN span_min = 0 THEN 1 WHEN span_min <= 5 THEN 2 WHEN span_min <= 30 THEN 3 WHEN span_min <= 120 THEN 4 ELSE 5 END AS span_band, COUNT(*) AS user_days, AVG(hits_cnt) AS avg_hits, MIN(span_min) AS min_span_minutes, MAX(span_min) AS max_span_minutes FROM (SELECT UserID, EventDate, COUNT(*) AS hits_cnt, MAX(EXTRACT(HOUR FROM EventTime) * 60 + EXTRACT(MINUTE FROM EventTime)) - MIN(EXTRACT(HOUR FROM EventTime) * 60 + EXTRACT(MINUTE FROM EventTime)) AS span_min FROM hits WHERE SearchEngineID <> 0 GROUP BY UserID, EventDate HAVING COUNT(*) >= 2) AS s GROUP BY span_band ORDER BY span_band",
+    "q020": "SELECT UserAgentMajor, SUM(CASE WHEN IsMobile = 1 THEN 1 ELSE 0 END) AS mobile_hits, SUM(CASE WHEN IsMobile = 0 THEN 1 ELSE 0 END) AS desktop_hits, AVG(ResponseEndTiming) AS avg_resp FROM hits WHERE UserAgentMajor IN (SELECT UserAgentMajor FROM hits WHERE IsMobile = 1 GROUP BY UserAgentMajor HAVING COUNT(*) >= 1000 INTERSECT SELECT UserAgentMajor FROM hits WHERE IsMobile = 0 GROUP BY UserAgentMajor HAVING COUNT(*) >= 1000) GROUP BY UserAgentMajor ORDER BY UserAgentMajor LIMIT 100",
+    "q021": "WITH d AS (SELECT DAY(EventDate) AS dom, COUNT(DISTINCT UserID) AS search_users FROM hits WHERE SearchPhrase <> '' GROUP BY DAY(EventDate)) SELECT cur.dom, cur.search_users, prev.search_users AS prev_users, cur.search_users - prev.search_users AS users_change, RANK() OVER (ORDER BY cur.search_users - prev.search_users DESC) AS growth_rank FROM d AS cur JOIN d AS prev ON cur.dom = prev.dom + 1 ORDER BY cur.dom",
+    "q022": "SELECT h.CounterID, COUNT(*) AS n_hits, COUNT(DISTINCT h.UserID) AS users FROM hits h WHERE h.CounterID NOT IN (SELECT a.CounterID FROM hits a WHERE a.AdvEngineID <> 0) GROUP BY h.CounterID ORDER BY n_hits DESC, h.CounterID LIMIT 15",
+    "q023": "WITH ue AS (SELECT SearchEngineID, UserID, COUNT(*) AS c, MAX(IsNotBounce) AS engaged FROM hits WHERE SearchEngineID <> 0 GROUP BY SearchEngineID, UserID), es AS (SELECT SearchEngineID, COUNT(*) AS users, AVG(c) AS hits_per_user, AVG(engaged) AS engaged_user_share FROM ue GROUP BY SearchEngineID) SELECT es.SearchEngineID, es.users, es.hits_per_user, es.engaged_user_share, es.engaged_user_share - g.avg_engaged AS engage_lift, RANK() OVER (ORDER BY es.users DESC) AS user_rank FROM es CROSS JOIN (SELECT AVG(engaged) AS avg_engaged FROM ue) g WHERE es.users >= 10 ORDER BY es.users DESC, es.SearchEngineID LIMIT 30",
+    "q024": "SELECT CASE WHEN LOWER(URL) LIKE '%.html%' THEN 'html' WHEN LOWER(URL) LIKE '%.php%' THEN 'php' WHEN URL LIKE '%?%' THEN 'dynamic' ELSE 'other' END AS page_type, COUNT(*) AS ad_hits, AVG(IsNotBounce) AS engaged_rate, AVG(ResponseEndTiming) AS avg_resp_end, AVG(CHAR_LENGTH(Title)) AS avg_title_len FROM hits WHERE AdvEngineID <> 0 GROUP BY CASE WHEN LOWER(URL) LIKE '%.html%' THEN 'html' WHEN LOWER(URL) LIKE '%.php%' THEN 'php' WHEN URL LIKE '%?%' THEN 'dynamic' ELSE 'other' END HAVING COUNT(*) >= 10 ORDER BY ad_hits DESC, page_type",
+    "q025": "WITH hourly AS (SELECT HOUR(EventTime) AS hr, COUNT(*) AS views, COUNT(DISTINCT URL) AS pages, SUM(IsLink) AS links FROM hits GROUP BY HOUR(EventTime)) SELECT * FROM (SELECT 'peak' AS kind, hr, views, pages, links FROM (SELECT hr, views, pages, links FROM hourly ORDER BY views DESC, hr LIMIT 1) p UNION ALL SELECT 'quiet' AS kind, hr, views, pages, links FROM (SELECT hr, views, pages, links FROM hourly ORDER BY views ASC, hr LIMIT 1) q) t ORDER BY kind",
+    "q026": "WITH us AS (SELECT UserID, TraficSourceID, COUNT(*) AS c, SUM(CASE WHEN IsMobile = 1 THEN 1 ELSE 0 END) AS mob FROM hits GROUP BY UserID, TraficSourceID), seg AS (SELECT TraficSourceID, c, CASE WHEN SUM(mob) OVER (PARTITION BY UserID) = 0 THEN 'desktop_only' WHEN SUM(mob) OVER (PARTITION BY UserID) = SUM(c) OVER (PARTITION BY UserID) THEN 'mobile_only' ELSE 'hybrid' END AS segment FROM us), src AS (SELECT segment, TraficSourceID, SUM(c) AS hits_cnt FROM seg GROUP BY segment, TraficSourceID), ranked AS (SELECT segment, TraficSourceID, hits_cnt, ROW_NUMBER() OVER (PARTITION BY segment ORDER BY hits_cnt DESC, TraficSourceID) AS rn, SUM(hits_cnt) OVER (PARTITION BY segment) AS seg_total FROM src) SELECT segment, TraficSourceID, hits_cnt, CAST(hits_cnt AS DOUBLE) / NULLIF(seg_total, 0) AS share, rn FROM ranked WHERE rn <= 3 ORDER BY segment, rn",
+    "q027": "SELECT h.TraficSourceID, COUNT(DISTINCT h.UserID) AS users_with_ad_touch, COUNT(*) AS search_hits FROM hits h WHERE h.SearchPhrase <> '' AND h.UserID IN (SELECT a.UserID FROM hits a WHERE a.AdvEngineID <> 0) GROUP BY h.TraficSourceID ORDER BY users_with_ad_touch DESC, h.TraficSourceID LIMIT 20",
+    "q028": "SELECT t.EventDate, t.c, t.events, t.gclid_hits FROM (SELECT EventDate, COUNT(*) AS c, SUM(CASE WHEN IsEvent = 1 THEN 1 ELSE 0 END) AS events, SUM(CASE WHEN HasGCLID = 1 THEN 1 ELSE 0 END) AS gclid_hits FROM hits GROUP BY EventDate) t CROSS JOIN (SELECT CAST(COUNT(*) AS DOUBLE) / NULLIF(COUNT(DISTINCT EventDate), 0) AS avg_c FROM hits) s WHERE t.c > s.avg_c ORDER BY t.EventDate",
+    "q029": "WITH f AS (SELECT UserID, MIN(EventDate) AS first_day FROM hits GROUP BY UserID) SELECT CASE WHEN h.EventDate = f.first_day THEN 'first_day' ELSE 'returning' END AS phase, h.IsMobile AS is_mobile, COUNT(*) AS c, COUNT(DISTINCT h.UserID) AS users, AVG(h.IsNotBounce) AS engage_rate FROM hits h INNER JOIN f ON h.UserID = f.UserID GROUP BY CASE WHEN h.EventDate = f.first_day THEN 'first_day' ELSE 'returning' END, h.IsMobile ORDER BY phase, is_mobile",
+    "q030": "WITH x AS (SELECT MobilePhoneModel FROM hits WHERE MobilePhoneModel <> '' AND SearchEngineID <> 0 GROUP BY MobilePhoneModel EXCEPT SELECT MobilePhoneModel FROM hits WHERE MobilePhoneModel <> '' AND AdvEngineID <> 0 GROUP BY MobilePhoneModel) SELECT h.MobilePhoneModel, COUNT(*) AS search_hits, COUNT(DISTINCT h.UserID) AS users FROM hits h WHERE h.SearchEngineID <> 0 AND h.MobilePhoneModel IN (SELECT MobilePhoneModel FROM x) GROUP BY h.MobilePhoneModel ORDER BY search_hits DESC, h.MobilePhoneModel LIMIT 25",
+    "q031": "SELECT URLCategoryID, COUNT(*) AS hits_total, SUM(CASE WHEN URL LIKE '%?%' THEN 1 ELSE 0 END) AS with_query, SUM(CASE WHEN URL LIKE '%.html%' THEN 1 ELSE 0 END) AS html_pages, SUM(CASE WHEN URL LIKE 'https://%' THEN 1 ELSE 0 END) AS secure_pages, AVG(CHAR_LENGTH(URL)) AS avg_url_len FROM hits GROUP BY URLCategoryID HAVING COUNT(*) > 10000 ORDER BY hits_total DESC, URLCategoryID LIMIT 20",
+    "q032": "SELECT FlashMajor, OS, users FROM (SELECT FlashMajor, OS, users, ROW_NUMBER() OVER (PARTITION BY FlashMajor ORDER BY users DESC, OS) AS rn FROM (SELECT FlashMajor, OS, COUNT(DISTINCT UserID) AS users FROM hits GROUP BY FlashMajor, OS) a) r WHERE rn <= 2 ORDER BY FlashMajor, users DESC, OS LIMIT 100",
+    "q033": "WITH ud AS (SELECT UserID, DAY(EventDate) AS dom FROM hits GROUP BY UserID, EventDate), isl AS (SELECT UserID, dom - ROW_NUMBER() OVER (PARTITION BY UserID ORDER BY dom) AS grp FROM ud), streaks AS (SELECT UserID, grp, COUNT(*) AS len FROM isl GROUP BY UserID, grp) SELECT len, COUNT(*) AS streaks, COUNT(DISTINCT UserID) AS users FROM streaks GROUP BY len ORDER BY len",
+    "q034": "SELECT c.CounterClass, COUNT(*) AS counters, SUM(c.hits_cnt) AS hits_total FROM (SELECT CounterID, CounterClass, COUNT(*) AS hits_cnt FROM hits GROUP BY CounterID, CounterClass) c WHERE c.CounterID IN (SELECT h.CounterID FROM hits h WHERE h.UTMCampaign <> '' OR h.UTMSource <> '' OR h.UTMMedium <> '' OR h.FromTag <> '') GROUP BY c.CounterClass ORDER BY c.CounterClass",
+    "q035": "WITH daily AS (SELECT RegionID, EventDate, COUNT(*) AS c FROM hits WHERE RegionID IN (SELECT RegionID FROM (SELECT RegionID, COUNT(*) AS rc FROM hits GROUP BY RegionID ORDER BY rc DESC, RegionID LIMIT 50) tr) GROUP BY RegionID, EventDate), per_region AS (SELECT RegionID, COUNT(*) AS active_days, MAX(c) AS peak_day_hits, SUM(c) AS total_hits FROM daily GROUP BY RegionID) SELECT RegionID, active_days, peak_day_hits, total_hits, CAST(peak_day_hits AS DOUBLE) * active_days / total_hits AS peakiness, RANK() OVER (ORDER BY CAST(peak_day_hits AS DOUBLE) * active_days / total_hits DESC) AS peak_rank FROM per_region ORDER BY peakiness DESC, RegionID LIMIT 20",
+    "q036": "SELECT a.CounterID, a.hits_cnt AS first_half_hits, b.hits_cnt AS second_half_hits, CAST(b.hits_cnt AS DOUBLE) / NULLIF(a.hits_cnt, 0) AS growth_ratio FROM (SELECT CounterID, COUNT(*) AS hits_cnt FROM hits WHERE EventDate <= '2013-07-15' GROUP BY CounterID HAVING COUNT(*) >= 1000) AS a JOIN (SELECT CounterID, COUNT(*) AS hits_cnt FROM hits WHERE EventDate >= '2013-07-16' GROUP BY CounterID HAVING COUNT(*) >= 1000) AS b ON a.CounterID = b.CounterID ORDER BY growth_ratio DESC, a.CounterID LIMIT 20",
+    "q037": "SELECT LOWER(PageCharset) AS page_charset, CASE WHEN URL LIKE 'https://%' THEN 'https' WHEN URL LIKE 'http://%' THEN 'http' ELSE 'other' END AS proto, COUNT(*) AS hits_cnt, ROUND_BANKERS(AVG(CHAR_LENGTH(URL)), 1) AS avg_url_len, SUM(CASE WHEN URL LIKE '%?%' THEN 1 ELSE 0 END) AS with_query, SUM(CASE WHEN URL LIKE '%.html%' THEN 1 ELSE 0 END) AS html_hits FROM hits WHERE PageCharset <> '' GROUP BY LOWER(PageCharset), CASE WHEN URL LIKE 'https://%' THEN 'https' WHEN URL LIKE 'http://%' THEN 'http' ELSE 'other' END HAVING COUNT(*) >= 100 ORDER BY hits_cnt DESC, page_charset, proto LIMIT 30",
+    "q038": "SELECT x.search_only_users, y.search_users FROM (SELECT COUNT(*) AS search_only_users FROM (SELECT UserID FROM hits WHERE SearchPhrase <> '' GROUP BY UserID EXCEPT SELECT UserID FROM hits WHERE AdvEngineID <> 0 GROUP BY UserID) e) x CROSS JOIN (SELECT COUNT(DISTINCT UserID) AS search_users FROM hits WHERE SearchPhrase <> '') y ORDER BY x.search_only_users",
+    "q039": "SELECT TraficSourceID, COUNT(*) AS days, SUM(CASE WHEN rnk = 1 THEN 1 ELSE 0 END) AS days_on_top, AVG(rnk) AS avg_rank, MIN(rnk) AS best_rank FROM (SELECT d, TraficSourceID, DENSE_RANK() OVER (PARTITION BY d ORDER BY users DESC) AS rnk FROM (SELECT EventDate AS d, TraficSourceID, COUNT(DISTINCT UserID) AS users FROM hits GROUP BY EventDate, TraficSourceID) t) r GROUP BY TraficSourceID ORDER BY avg_rank, TraficSourceID",
+    "q040": "SELECT dom, hr AS peak_hour, c AS peak_hits FROM (SELECT dom, hr, c, ROW_NUMBER() OVER (PARTITION BY dom ORDER BY c DESC, hr) AS rn FROM (SELECT DAY(EventTime) AS dom, HOUR(EventTime) AS hr, COUNT(*) AS c FROM hits GROUP BY DAY(EventTime), HOUR(EventTime)) AS a) AS b WHERE rn = 1 ORDER BY dom",
+    "q041": "SELECT h.AdvEngineID, COUNT(DISTINCT h.UserID) AS never_engaged_users, COUNT(*) AS ad_hits FROM hits h WHERE h.AdvEngineID <> 0 AND h.UserID NOT IN (SELECT e.UserID FROM hits e WHERE e.IsNotBounce = 1) GROUP BY h.AdvEngineID ORDER BY h.AdvEngineID",
+    "q042": "SELECT URL, COUNT(*) AS views, COUNT(DISTINCT UserID) AS visitors FROM hits WHERE URL <> '' AND CounterID = (SELECT CounterID FROM hits GROUP BY CounterID ORDER BY COUNT(*) DESC, CounterID LIMIT 1) AND URL NOT IN (SELECT URL FROM hits WHERE SocialNetwork <> '') GROUP BY URL ORDER BY views DESC, visitors DESC, URL LIMIT 15",
+    "q043": "WITH d AS (SELECT EventDate, IsMobile, COUNT(*) AS c, COUNT(DISTINCT UserID) AS u FROM hits WHERE EventDate >= '2013-07-01' AND EventDate <= '2013-07-28' GROUP BY EventDate, IsMobile) SELECT CASE WHEN MOD(CAST(EXTRACT(DAY FROM EventDate) AS INT) - 1, 7) >= 5 THEN 'weekend' ELSE 'weekday' END AS day_type, IsMobile AS is_mobile, COUNT(*) AS days, AVG(c) AS avg_hits, AVG(u) AS avg_users FROM d GROUP BY CASE WHEN MOD(CAST(EXTRACT(DAY FROM EventDate) AS INT) - 1, 7) >= 5 THEN 'weekend' ELSE 'weekday' END, IsMobile ORDER BY day_type, is_mobile",
+    "q044": "WITH desk_only AS (SELECT CounterID FROM hits WHERE IsMobile = 0 GROUP BY CounterID EXCEPT SELECT CounterID FROM hits WHERE IsMobile = 1 GROUP BY CounterID) SELECT h.CounterID, COUNT(*) AS pv, COUNT(DISTINCT h.UserID) AS users, ROUND_BANKERS(AVG(h.ResolutionWidth), 1) AS avg_width FROM hits h JOIN desk_only d ON h.CounterID = d.CounterID GROUP BY h.CounterID ORDER BY pv DESC, h.CounterID LIMIT 15",
+    "q045": "SELECT SearchPhrase, total_hits, peak_day, peak_hits, CAST(peak_hits AS DOUBLE) / total_hits AS peak_share FROM (SELECT SearchPhrase, d AS peak_day, c AS peak_hits, SUM(c) OVER (PARTITION BY SearchPhrase) AS total_hits, ROW_NUMBER() OVER (PARTITION BY SearchPhrase ORDER BY c DESC, d) AS rn FROM (SELECT SearchPhrase, EXTRACT(DAY FROM EventDate) AS d, COUNT(*) AS c FROM hits WHERE SearchPhrase <> '' GROUP BY SearchPhrase, EXTRACT(DAY FROM EventDate)) t) r WHERE rn = 1 AND total_hits >= 100 ORDER BY peak_share DESC, total_hits DESC, SearchPhrase LIMIT 25",
+    "q046": "SELECT TraficSourceID, COUNT(*) AS n_hits, COUNT(DISTINCT FUniqID) AS cookies, COUNT(DISTINCT UserID) AS users FROM hits WHERE FUniqID <> 0 AND FUniqID IN (SELECT FUniqID FROM hits WHERE FUniqID <> 0 GROUP BY FUniqID HAVING SUM(CASE WHEN AdvEngineID <> 0 THEN 1 ELSE 0 END) > 0 AND SUM(CASE WHEN AdvEngineID = 0 THEN 1 ELSE 0 END) > 0) GROUP BY TraficSourceID ORDER BY n_hits DESC, TraficSourceID",
+    "q047": "WITH user_day AS (SELECT UserID, EventDate AS d, COUNT(*) AS c, MAX(IsNotBounce) AS any_nb FROM hits GROUP BY UserID, EventDate), st AS (SELECT d, COUNT(*) AS still_users, SUM(c) AS still_hits FROM user_day WHERE any_nb = 0 AND c >= 5 GROUP BY d), tt AS (SELECT d, COUNT(*) AS users FROM user_day GROUP BY d) SELECT EXTRACT(DAY FROM tt.d) AS dom, tt.users AS users, st.still_users AS still_users, st.still_hits AS still_hits, CAST(st.still_users AS DOUBLE) / tt.users AS still_share FROM tt JOIN st ON tt.d = st.d ORDER BY dom",
+    "q048": "SELECT scheme, IsDownload, COUNT(*) AS c, AVG(ref_len) AS avg_len, SUM(IsNotBounce) AS not_bounced FROM (SELECT CASE WHEN Referer = '' THEN 'none' WHEN Referer LIKE 'https://%' THEN 'https' WHEN Referer LIKE 'http://%' THEN 'http' ELSE 'other' END AS scheme, IsDownload, IsNotBounce, CHAR_LENGTH(Referer) AS ref_len FROM hits) t GROUP BY scheme, IsDownload ORDER BY scheme, IsDownload",
+    "q049": "WITH d AS (SELECT EventDate, CounterID, COUNT(*) AS hits_cnt, SUM(IsRefresh) AS refreshes FROM hits GROUP BY EventDate, CounterID HAVING COUNT(*) >= 1000), r AS (SELECT EventDate, CounterID, hits_cnt, refreshes, CAST(refreshes AS DOUBLE) / NULLIF(hits_cnt, 0) AS refresh_rate, ROW_NUMBER() OVER (PARTITION BY EventDate ORDER BY CAST(refreshes AS DOUBLE) / NULLIF(hits_cnt, 0) DESC, hits_cnt DESC, CounterID) AS rn FROM d) SELECT EventDate, CounterID, hits_cnt, refreshes, refresh_rate, rn FROM r WHERE rn <= 3 ORDER BY EventDate, rn",
+    "q050": "WITH ch AS (SELECT UserID, 'openstat' AS channel FROM hits WHERE OpenstatCampaignID <> '' GROUP BY UserID UNION ALL SELECT UserID, 'utm' AS channel FROM hits WHERE UTMSource <> '' GROUP BY UserID UNION ALL SELECT UserID, 'gclid' AS channel FROM hits WHERE HasGCLID = 1 GROUP BY UserID), uf AS (SELECT UserID, MAX(CASE WHEN channel = 'openstat' THEN 1 ELSE 0 END) AS via_openstat, MAX(CASE WHEN channel = 'utm' THEN 1 ELSE 0 END) AS via_utm, MAX(CASE WHEN channel = 'gclid' THEN 1 ELSE 0 END) AS via_gclid FROM ch GROUP BY UserID) SELECT via_openstat, via_utm, via_gclid, COUNT(*) AS users FROM uf GROUP BY via_openstat, via_utm, via_gclid ORDER BY via_openstat, via_utm, via_gclid",
+    "q051": "WITH h AS (SELECT EventDate, DATE_TRUNC(EventTime, 'hour') AS hr, COUNT(*) AS pv FROM hits WHERE IsMobile = 1 GROUP BY EventDate, DATE_TRUNC(EventTime, 'hour')), r AS (SELECT EventDate, hr, pv, ROW_NUMBER() OVER (PARTITION BY EventDate ORDER BY pv DESC, hr) AS rn FROM h) SELECT EventDate, CAST(HOUR(hr) AS INT) AS peak_hour, pv FROM r WHERE rn = 1 ORDER BY EventDate",
+    "q052": "SELECT FLOOR(CAST(ResolutionWidth AS DOUBLE) / 320) * 320 AS width_band, COUNT(*) AS n_hits, CAST(SUM(CASE WHEN AdvEngineID <> 0 THEN 1 ELSE 0 END) AS DOUBLE) / COUNT(*) AS ad_share FROM hits GROUP BY FLOOR(CAST(ResolutionWidth AS DOUBLE) / 320) * 320 HAVING CAST(SUM(CASE WHEN AdvEngineID <> 0 THEN 1 ELSE 0 END) AS DOUBLE) / COUNT(*) > (SELECT CAST(SUM(CASE WHEN AdvEngineID <> 0 THEN 1 ELSE 0 END) AS DOUBLE) / COUNT(*) FROM hits) ORDER BY width_band",
+    "q053": "WITH w1 AS (SELECT URL, COUNT(*) AS v1 FROM hits WHERE URL <> '' AND EventDate BETWEEN '2013-07-01' AND '2013-07-07' GROUP BY URL), w4 AS (SELECT URL, COUNT(*) AS v4 FROM hits WHERE URL <> '' AND EventDate BETWEEN '2013-07-22' AND '2013-07-28' GROUP BY URL), r1 AS (SELECT URL, v1, ROW_NUMBER() OVER (ORDER BY v1 DESC, URL) AS rank1 FROM w1), r4 AS (SELECT URL, v4, ROW_NUMBER() OVER (ORDER BY v4 DESC, URL) AS rank4 FROM w4) SELECT r1.URL AS page, r1.v1 AS first_week_views, r4.v4 AS last_week_views, CAST(r1.rank1 AS INT) AS rank_first, CAST(r4.rank4 AS INT) AS rank_last, CAST(r1.rank1 AS INT) - CAST(r4.rank4 AS INT) AS climb FROM r1 JOIN r4 ON r1.URL = r4.URL WHERE r1.rank1 <= 200 AND r4.rank4 <= 200 ORDER BY climb DESC, page LIMIT 20",
+    "q054": "SELECT segment, COUNT(*) AS hits_cnt, COUNT(DISTINCT UserID) AS users, CAST(SUM(CASE WHEN IsMobile = 1 THEN 1 ELSE 0 END) AS DOUBLE) / COUNT(*) AS mobile_share, AVG(ResponseEndTiming) AS avg_resp FROM (SELECT CASE WHEN b.UserID IS NOT NULL THEN 'buyer' ELSE 'non_buyer' END AS segment, h.UserID AS UserID, h.IsMobile AS IsMobile, h.ResponseEndTiming AS ResponseEndTiming FROM hits h LEFT JOIN (SELECT DISTINCT UserID FROM hits WHERE ParamPrice <> 0) b ON h.UserID = b.UserID) t GROUP BY segment ORDER BY segment",
+    "q055": "SELECT words, COUNT(*) AS c, COUNT(DISTINCT SearchPhrase) AS phrases FROM (SELECT SearchPhrase, CHAR_LENGTH(SearchPhrase) - CHAR_LENGTH(REPLACE(SearchPhrase, ' ', '')) + 1 AS words FROM hits WHERE SearchPhrase <> '') t GROUP BY words ORDER BY words LIMIT 100",
+    "q056": "WITH tl AS (SELECT TraficSourceID, BrowserLanguage, COUNT(*) AS c FROM hits WHERE BrowserLanguage <> '' GROUP BY TraficSourceID, BrowserLanguage) SELECT a.TraficSourceID, a.BrowserLanguage, a.c FROM tl a JOIN (SELECT TraficSourceID, MAX(c) AS mc FROM tl GROUP BY TraficSourceID) b ON a.TraficSourceID = b.TraficSourceID AND a.c = b.mc ORDER BY a.TraficSourceID, a.BrowserLanguage LIMIT 100",
+    "q057": "SELECT hit_bucket, COUNT(*) AS users FROM (SELECT UserID, CASE WHEN COUNT(*) = 1 THEN 1 WHEN COUNT(*) <= 10 THEN 10 WHEN COUNT(*) <= 100 THEN 100 ELSE 1000 END AS hit_bucket FROM hits GROUP BY UserID HAVING MIN(IsRefresh) = 1) t GROUP BY hit_bucket ORDER BY hit_bucket",
+    "q058": "WITH daily AS (SELECT CAST(EXTRACT(DAY FROM EventDate) AS INT) AS d, CAST(SUM(CASE WHEN IsMobile = 1 THEN 1 ELSE 0 END) AS BIGINT) AS mob, CAST(SUM(CASE WHEN IsMobile = 0 THEN 1 ELSE 0 END) AS BIGINT) AS desk FROM hits GROUP BY CAST(EXTRACT(DAY FROM EventDate) AS INT)), deltas AS (SELECT cur.d AS day_num, cur.mob AS mob_pv, cur.desk AS desk_pv, cur.mob - prev.mob AS mob_delta, cur.desk - prev.desk AS desk_delta FROM daily cur JOIN daily prev ON cur.d = prev.d + 1) SELECT day_num, mob_pv, desk_pv, mob_delta, desk_delta, CASE WHEN mob_delta > 0 AND desk_delta < 0 THEN 'mobile_up_desktop_down' WHEN mob_delta < 0 AND desk_delta > 0 THEN 'mobile_down_desktop_up' WHEN mob_delta >= 0 AND desk_delta >= 0 THEN 'both_up' ELSE 'both_down' END AS trend FROM deltas ORDER BY day_num",
+    "q059": "SELECT MobilePhoneModel, COUNT(*) AS pv, COUNT(DISTINCT UserID) AS users, ROUND_BANKERS(AVG(ResolutionHeight), 1) AS avg_height FROM hits WHERE MobilePhoneModel <> '' GROUP BY MobilePhoneModel HAVING COUNT(*) >= 100 AND AVG(ResolutionHeight) > (SELECT AVG(ResolutionHeight) FROM hits WHERE MobilePhoneModel <> '') ORDER BY avg_height DESC, pv DESC, MobilePhoneModel LIMIT 20",
+    "q060": "SELECT ClientTimeZone, TraficSourceID, u, rk FROM (SELECT ClientTimeZone, TraficSourceID, u, ROW_NUMBER() OVER (PARTITION BY ClientTimeZone ORDER BY u DESC, TraficSourceID) AS rk FROM (SELECT ClientTimeZone, TraficSourceID, COUNT(DISTINCT UserID) AS u FROM hits GROUP BY ClientTimeZone, TraficSourceID) g) t WHERE rk <= 2 ORDER BY ClientTimeZone, rk LIMIT 100",
+    "q061": "SELECT CASE WHEN SocialNetwork = '' THEN '(none)' ELSE CONCAT('social:', SocialNetwork) END AS network, COUNT(*) AS hits_cnt, COUNT(DISTINCT UserID) AS users, SUM(CASE WHEN SocialAction <> '' THEN 1 ELSE 0 END) AS with_action, AVG(HistoryLength) AS avg_history, MAX(CHAR_LENGTH(SocialSourcePage)) AS longest_source_page FROM hits GROUP BY CASE WHEN SocialNetwork = '' THEN '(none)' ELSE CONCAT('social:', SocialNetwork) END ORDER BY hits_cnt DESC, network LIMIT 10",
+    "q062": "WITH pv AS (SELECT URL AS page, COUNT(*) AS views FROM hits WHERE URL <> '' GROUP BY URL ORDER BY views DESC, page LIMIT 1000), outflow AS (SELECT Referer AS page, COUNT(*) AS clicks_out FROM hits WHERE Referer <> '' AND Referer IN (SELECT page FROM pv) GROUP BY Referer) SELECT pv.page AS page, pv.views AS views, o.clicks_out AS clicks_out, CAST(o.clicks_out AS DOUBLE) / pv.views AS onward_ratio FROM pv JOIN outflow o ON pv.page = o.page ORDER BY onward_ratio DESC, views DESC, page LIMIT 25",
+    "q063": "SELECT IsMobile, COUNT(*) AS counters, SUM(CASE WHEN avg_resp > 1000 THEN 1 ELSE 0 END) AS slow_counters, MAX(avg_resp) AS worst_counter_avg, AVG(hits_cnt) AS mean_hits_per_counter, MAX(hits_cnt) AS max_hits FROM (SELECT IsMobile, CounterID, AVG(ResponseEndTiming) AS avg_resp, COUNT(*) AS hits_cnt FROM hits GROUP BY IsMobile, CounterID HAVING COUNT(*) >= 50) t GROUP BY IsMobile ORDER BY IsMobile",
+    "q064": "WITH days AS (SELECT SearchEngineID AS se, DAY(EventDate) AS dom FROM hits WHERE IsMobile = 1 AND SearchEngineID <> 0 GROUP BY SearchEngineID, DAY(EventDate)), islands AS (SELECT se, dom, dom - ROW_NUMBER() OVER (PARTITION BY se ORDER BY dom) AS grp FROM days), streaks AS (SELECT se, grp, COUNT(*) AS len FROM islands GROUP BY se, grp) SELECT se, MAX(len) AS longest_streak, COUNT(*) AS streaks FROM streaks GROUP BY se ORDER BY longest_streak DESC, se LIMIT 20",
+    "q065": "SELECT IsMobile, BrowserLanguage, users, drk FROM (SELECT IsMobile, BrowserLanguage, users, DENSE_RANK() OVER (PARTITION BY IsMobile ORDER BY users DESC) AS drk FROM (SELECT IsMobile, BrowserLanguage, COUNT(DISTINCT UserID) AS users FROM hits WHERE BrowserLanguage <> '' GROUP BY IsMobile, BrowserLanguage) t) r WHERE drk <= 5 ORDER BY IsMobile, drk, BrowserLanguage LIMIT 100",
+    "q066": "SELECT * FROM (SELECT 1 AS k, COUNT(*) AS regions FROM (SELECT RefererRegionID AS rid FROM hits WHERE RefererRegionID <> 0 GROUP BY RefererRegionID HAVING COUNT(*) >= 500 EXCEPT SELECT RegionID AS rid FROM hits GROUP BY RegionID HAVING COUNT(*) >= 500) AS a UNION ALL SELECT 2 AS k, COUNT(*) AS regions FROM (SELECT RegionID AS rid FROM hits GROUP BY RegionID HAVING COUNT(*) >= 500 EXCEPT SELECT RefererRegionID AS rid FROM hits WHERE RefererRegionID <> 0 GROUP BY RefererRegionID HAVING COUNT(*) >= 500) AS b) AS t ORDER BY k",
+    "q067": "WITH t AS (SELECT TraficSourceID, EXTRACT(HOUR FROM EventTime) AS hr, COUNT(*) AS hits_cnt FROM hits GROUP BY TraficSourceID, EXTRACT(HOUR FROM EventTime)) SELECT t.TraficSourceID, t.hr, t.hits_cnt FROM t JOIN (SELECT TraficSourceID AS tsid, MAX(hits_cnt) AS mx FROM t GROUP BY TraficSourceID) m ON t.TraficSourceID = m.tsid AND t.hits_cnt = m.mx ORDER BY t.TraficSourceID, t.hr",
+    "q068": "WITH top_counter AS (SELECT CounterID FROM hits GROUP BY CounterID ORDER BY COUNT(*) DESC, CounterID LIMIT 1) SELECT EXTRACT(HOUR FROM EventTime) AS hr, COUNT(*) AS c, AVG(IsNotBounce) AS nb_rate, SUM(IsDownload) AS downloads FROM hits WHERE CounterID = (SELECT CounterID FROM top_counter) GROUP BY EXTRACT(HOUR FROM EventTime) ORDER BY hr",
+    "q069": "SELECT CASE WHEN ParamCurrency = '' THEN '(none)' ELSE UPPER(ParamCurrency) END AS currency, CASE WHEN IsMobile = 1 THEN 'mobile' ELSE 'desktop' END AS device, COUNT(*) AS pv, SUM(CASE WHEN ParamOrderID <> '' THEN 1 ELSE 0 END) AS orders, COUNT(DISTINCT UserID) AS users FROM hits GROUP BY CASE WHEN ParamCurrency = '' THEN '(none)' ELSE UPPER(ParamCurrency) END, CASE WHEN IsMobile = 1 THEN 'mobile' ELSE 'desktop' END ORDER BY pv DESC, currency, device LIMIT 20",
+    "q070": "SELECT TraficSourceID, ResolutionWidth, users, rn FROM (SELECT TraficSourceID, ResolutionWidth, users, ROW_NUMBER() OVER (PARTITION BY TraficSourceID ORDER BY users DESC, ResolutionWidth) AS rn FROM (SELECT TraficSourceID, ResolutionWidth, COUNT(DISTINCT UserID) AS users FROM hits WHERE ResolutionWidth > 0 GROUP BY TraficSourceID, ResolutionWidth) t) r WHERE rn <= 3 ORDER BY TraficSourceID, rn",
+    "q071": "WITH firsts AS (SELECT UserID, MIN(EventTime) AS first_time FROM hits WHERE EventDate = '2013-07-15' GROUP BY UserID) SELECT h.URL AS entry_url, COUNT(*) AS entries, COUNT(DISTINCT h.UserID) AS users FROM hits h JOIN firsts f ON h.UserID = f.UserID AND h.EventTime = f.first_time WHERE h.EventDate = '2013-07-15' AND h.URL <> '' GROUP BY h.URL ORDER BY users DESC, entries DESC, entry_url LIMIT 25",
+    "q072": "SELECT UserAgentMajor, TraficSourceID FROM (SELECT UserAgentMajor, TraficSourceID FROM hits WHERE IsMobile = 0 GROUP BY UserAgentMajor, TraficSourceID HAVING COUNT(*) >= 100 EXCEPT SELECT UserAgentMajor, TraficSourceID FROM hits WHERE IsMobile = 1 GROUP BY UserAgentMajor, TraficSourceID) t ORDER BY UserAgentMajor, TraficSourceID LIMIT 50",
+    "q073": "WITH per_counter AS (SELECT CounterID, COUNT(*) AS total, SUM(CASE WHEN IsMobile = 1 THEN 1 ELSE 0 END) AS mob FROM hits GROUP BY CounterID HAVING COUNT(*) >= 100), banded AS (SELECT CounterID, total, CASE WHEN mob = total THEN CAST(9 AS DOUBLE) ELSE CAST(FLOOR(CAST(10 * mob AS DOUBLE) / total) AS DOUBLE) END AS share_decile FROM per_counter) SELECT share_decile, COUNT(*) AS counters, SUM(total) AS hits_total FROM banded GROUP BY share_decile ORDER BY share_decile",
+    "q074": "WITH first_half AS (SELECT UTMCampaign, COUNT(*) AS c, COUNT(DISTINCT UserID) AS u FROM hits WHERE UTMCampaign <> '' AND DAY(EventDate) <= 15 GROUP BY UTMCampaign), second_half AS (SELECT UTMCampaign, COUNT(*) AS c, COUNT(DISTINCT UserID) AS u FROM hits WHERE UTMCampaign <> '' AND DAY(EventDate) > 15 GROUP BY UTMCampaign) SELECT f.UTMCampaign AS campaign, f.c AS first_hits, s.c AS second_hits, f.u AS first_users, s.u AS second_users, CAST(s.c AS DOUBLE) / f.c AS momentum FROM first_half AS f INNER JOIN second_half AS s ON f.UTMCampaign = s.UTMCampaign WHERE f.c >= 20 ORDER BY momentum DESC, campaign LIMIT 20",
+    "q075": "SELECT IsMobile, CASE WHEN CHAR_LENGTH(SearchPhrase) <= 10 THEN 1 WHEN CHAR_LENGTH(SearchPhrase) <= 20 THEN 2 WHEN CHAR_LENGTH(SearchPhrase) <= 40 THEN 3 ELSE 4 END AS len_band, COUNT(*) AS searches, COUNT(DISTINCT SearchPhrase) AS distinct_phrases, COUNT(DISTINCT UserID) AS users FROM hits WHERE SearchPhrase <> '' GROUP BY IsMobile, CASE WHEN CHAR_LENGTH(SearchPhrase) <= 10 THEN 1 WHEN CHAR_LENGTH(SearchPhrase) <= 20 THEN 2 WHEN CHAR_LENGTH(SearchPhrase) <= 40 THEN 3 ELSE 4 END ORDER BY IsMobile, len_band",
+    "q076": "WITH eh AS (SELECT SearchEngineID, EXTRACT(HOUR FROM EventTime) AS hr, COUNT(*) AS c FROM hits WHERE SearchEngineID <> 0 GROUP BY SearchEngineID, EXTRACT(HOUR FROM EventTime)) SELECT a.SearchEngineID, a.hr, a.c FROM eh a JOIN (SELECT SearchEngineID AS seid, MAX(c) AS mx FROM eh GROUP BY SearchEngineID) m ON a.SearchEngineID = m.seid AND a.c = m.mx ORDER BY a.SearchEngineID, a.hr LIMIT 100",
+    "q077": "SELECT EXTRACT(HOUR FROM EventTime) AS hr, COUNT(*) AS hits_cnt, SUM(IsMobile) AS mobile_hits, COUNT(DISTINCT UserID) AS users, ROUND(AVG(ResponseStartTiming), 1) AS avg_rst FROM hits WHERE CounterID = (SELECT CounterID FROM hits GROUP BY CounterID ORDER BY COUNT(*) DESC, CounterID LIMIT 1) AND EventDate = (SELECT EventDate FROM hits WHERE CounterID = (SELECT CounterID FROM hits GROUP BY CounterID ORDER BY COUNT(*) DESC, CounterID LIMIT 1) GROUP BY EventDate ORDER BY COUNT(*) DESC, EventDate LIMIT 1) GROUP BY EXTRACT(HOUR FROM EventTime) ORDER BY hr",
+    "q078": "WITH t AS (SELECT SearchEngineID, Title, COUNT(DISTINCT UserID) AS u, COUNT(*) AS c FROM hits WHERE SearchEngineID <> 0 AND Title <> '' GROUP BY SearchEngineID, Title), r AS (SELECT SearchEngineID, Title, u, c, ROW_NUMBER() OVER (PARTITION BY SearchEngineID ORDER BY u DESC, c DESC, Title) AS rn FROM t) SELECT SearchEngineID, rn, Title, u, c FROM r WHERE rn <= 3 ORDER BY SearchEngineID, rn LIMIT 100",
+    "q079": "WITH social AS (SELECT UserID, MIN(EventTime) AS first_social FROM hits WHERE SocialSourceNetworkID <> 0 GROUP BY UserID), srch AS (SELECT UserID, MIN(EventTime) AS first_search FROM hits WHERE SearchPhrase <> '' GROUP BY UserID) SELECT path, COUNT(*) AS users FROM (SELECT CASE WHEN s.first_social < q.first_search THEN 'social_first' WHEN s.first_social > q.first_search THEN 'search_first' ELSE 'same_moment' END AS path FROM social s JOIN srch q ON s.UserID = q.UserID) t GROUP BY path ORDER BY users DESC, path",
+    "q080": "SELECT AdvEngineID, COUNT(*) AS n_hits, COUNT(DISTINCT UserID) AS users, COUNT(DISTINCT RemoteIP) AS shared_ips FROM hits WHERE RemoteIP IN (SELECT RemoteIP FROM hits GROUP BY RemoteIP HAVING COUNT(DISTINCT UserID) >= 20) GROUP BY AdvEngineID ORDER BY n_hits DESC, AdvEngineID",
+    "q081": "SELECT models, users, CAST(users AS DOUBLE) / CAST(SUM(users) OVER () AS DOUBLE) AS user_share FROM (SELECT models, COUNT(*) AS users FROM (SELECT UserID, COUNT(DISTINCT MobilePhoneModel) AS models FROM hits WHERE IsMobile = 1 AND MobilePhoneModel <> '' GROUP BY UserID) u GROUP BY models) x ORDER BY models LIMIT 50",
+    "q082": "SELECT COUNT(*) AS night_only_phrases FROM (SELECT DISTINCT SearchPhrase FROM hits WHERE SearchPhrase <> '' AND HOUR(EventTime) < 5 EXCEPT SELECT DISTINCT SearchPhrase FROM hits WHERE SearchPhrase <> '' AND HOUR(EventTime) >= 5) t ORDER BY night_only_phrases",
+    "q083": "SELECT CONCAT(CAST(TraficSourceID AS STRING), '/', CAST(AdvEngineID AS STRING), '/', CASE WHEN IsMobile = 1 THEN 'mob' ELSE 'desk' END) AS channel_key, COUNT(*) AS n_hits, COUNT(DISTINCT UserID) AS users, AVG(ResponseEndTiming) AS avg_resp_end FROM hits WHERE DontCountHits = 0 GROUP BY channel_key ORDER BY n_hits DESC, channel_key LIMIT 25",
+    "q084": "SELECT BrowserCountry, COUNT(*) AS hits_total, COUNT(DISTINCT UserID) AS users, SUM(IsMobile) AS mobile_hits FROM hits WHERE BrowserCountry <> '' AND UserID IN (SELECT UserID FROM hits GROUP BY UserID HAVING COUNT(DISTINCT RegionID) >= 3) GROUP BY BrowserCountry ORDER BY hits_total DESC, BrowserCountry LIMIT 20",
+    "q085": "SELECT TraficSourceID, COUNT(*) AS recent_hits, SUM(IsDownload) AS recent_downloads, COUNT(DISTINCT UserID) AS recent_users FROM hits WHERE DAY(EventDate) >= (SELECT MAX(DAY(EventDate)) FROM hits) - 2 GROUP BY TraficSourceID ORDER BY recent_hits DESC, TraficSourceID",
+    "q086": "SELECT days_active, users, SUM(users) OVER (ORDER BY days_active DESC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS users_at_least FROM (SELECT days_active, COUNT(*) AS users FROM (SELECT UserID, COUNT(DISTINCT EventDate) AS days_active FROM hits GROUP BY UserID) u GROUP BY days_active) h ORDER BY days_active",
+    "q087": "WITH w AS (SELECT DAY(DATE_SUB(DATE(EventTime), INTERVAL WEEKDAY(EventTime) DAY)) AS wk, COUNT(*) AS hits_total, COUNT(DISTINCT UserID) AS users FROM hits WHERE IsRefresh = 0 GROUP BY DAY(DATE_SUB(DATE(EventTime), INTERVAL WEEKDAY(EventTime) DAY))) SELECT cur.wk AS week_start_day, cur.hits_total, cur.users, COALESCE(prev.users, 0) AS prev_week_users, CAST(cur.users AS DOUBLE) / NULLIF(prev.users, 0) AS user_growth FROM w AS cur LEFT JOIN w AS prev ON prev.wk = cur.wk - 7 ORDER BY week_start_day",
+    "q088": "SELECT SearchPhrase FROM (SELECT SearchPhrase FROM (SELECT SearchPhrase FROM hits WHERE SearchPhrase <> '' AND EventDate >= '2013-07-01' AND EventDate <= '2013-07-07' GROUP BY SearchPhrase ORDER BY COUNT(*) DESC, SearchPhrase LIMIT 100) AS w1 EXCEPT SELECT SearchPhrase FROM (SELECT SearchPhrase FROM hits WHERE SearchPhrase <> '' AND EventDate >= '2013-07-22' AND EventDate <= '2013-07-28' GROUP BY SearchPhrase ORDER BY COUNT(*) DESC, SearchPhrase LIMIT 100) AS w4) AS dropped ORDER BY SearchPhrase",
+    "q089": "SELECT LOWER(TRIM(PageCharset)) AS charset, COUNT(*) AS pv, SUM(CASE WHEN IsMobile = 1 THEN 1 ELSE 0 END) AS mobile_pv, COUNT(DISTINCT CounterID) AS counters FROM hits WHERE PageCharset <> '' GROUP BY LOWER(TRIM(PageCharset)) ORDER BY pv DESC, charset LIMIT 15",
+    "q090": "WITH ud AS (SELECT UserID, EventDate, COUNT(*) AS hits_cnt, MIN(HOUR(EventTime) * 60 + MINUTE(EventTime)) AS first_min, MAX(HOUR(EventTime) * 60 + MINUTE(EventTime)) AS last_min FROM hits GROUP BY UserID, EventDate), sb AS (SELECT CASE WHEN last_min - first_min = 0 THEN 0 WHEN last_min - first_min < 10 THEN 1 WHEN last_min - first_min < 60 THEN 2 WHEN last_min - first_min < 240 THEN 3 ELSE 4 END AS span_bucket, hits_cnt FROM ud) SELECT span_bucket, COUNT(*) AS user_days, SUM(hits_cnt) AS hits_total, ROUND_BANKERS(AVG(hits_cnt), 2) AS avg_hits_per_day FROM sb GROUP BY span_bucket ORDER BY span_bucket",
+    "q091": "SELECT MobilePhone, COUNT(*) AS pv, COUNT(DISTINCT MobilePhoneModel) AS models, COUNT(DISTINCT UserID) AS users FROM hits WHERE MobilePhoneModel <> '' AND MobilePhoneModel NOT IN (SELECT MobilePhoneModel FROM hits WHERE MobilePhoneModel <> '' GROUP BY MobilePhoneModel HAVING COUNT(DISTINCT UserID) < 10) GROUP BY MobilePhone ORDER BY pv DESC, MobilePhone LIMIT 20",
+    "q092": "SELECT EventDate, mobile_hits, total_hits, CAST(SUM(mobile_hits) OVER (ORDER BY EventDate ROWS BETWEEN 6 PRECEDING AND CURRENT ROW) AS DOUBLE) / NULLIF(SUM(total_hits) OVER (ORDER BY EventDate ROWS BETWEEN 6 PRECEDING AND CURRENT ROW), 0) AS rolling7_mobile_share, SUM(mobile_hits) OVER (ORDER BY EventDate ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS cum_mobile FROM (SELECT EventDate, SUM(CASE WHEN IsMobile = 1 THEN 1 ELSE 0 END) AS mobile_hits, COUNT(*) AS total_hits FROM hits WHERE EventDate >= '2013-07-01' AND EventDate <= '2013-07-31' GROUP BY EventDate) t ORDER BY EventDate",
+    "q093": "WITH ph AS (SELECT SearchPhrase, MIN(TraficSourceID) AS src, COUNT(*) AS c FROM hits WHERE SearchPhrase <> '' GROUP BY SearchPhrase HAVING COUNT(DISTINCT TraficSourceID) = 1) SELECT src, COUNT(*) AS exclusive_phrases, SUM(c) AS hits_cnt, MAX(c) AS max_phrase_hits FROM ph GROUP BY src ORDER BY src",
+    "q094": "SELECT TraficSourceID, COUNT(*) AS c, SUM(IsDownload) AS downloads, COUNT(DISTINCT UserID) AS users FROM hits WHERE EventDate = (SELECT EventDate FROM hits WHERE IsDownload = 1 GROUP BY EventDate ORDER BY COUNT(*) DESC, EventDate LIMIT 1) GROUP BY TraficSourceID ORDER BY c DESC, TraficSourceID",
+    "q095": "SELECT CASE WHEN Params = '' THEN 'empty' WHEN Params LIKE '%=%' THEN 'key_value' WHEN Params LIKE '%,%' THEN 'list' ELSE 'other' END AS params_shape, COUNT(*) AS hits_cnt, ROUND_BANKERS(AVG(CHAR_LENGTH(Params)), 2) AS avg_len, COUNT(DISTINCT URL) AS pages FROM hits GROUP BY params_shape ORDER BY hits_cnt DESC, params_shape",
+    "q096": "SELECT hr, pv, mobile_pv, SUM(mobile_pv) OVER (ORDER BY hr ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS mobile_cum, mobile_connect, desktop_connect FROM (SELECT CAST(HOUR(EventTime) AS INT) AS hr, COUNT(*) AS pv, SUM(CASE WHEN IsMobile = 1 THEN 1 ELSE 0 END) AS mobile_pv, ROUND_BANKERS(AVG(CASE WHEN IsMobile = 1 THEN ConnectTiming END), 2) AS mobile_connect, ROUND_BANKERS(AVG(CASE WHEN IsMobile = 0 THEN ConnectTiming END), 2) AS desktop_connect FROM hits GROUP BY CAST(HOUR(EventTime) AS INT)) t ORDER BY hr",
+    "q097": "WITH first_seen AS (SELECT UserID, MIN(CASE WHEN IsMobile = 1 THEN EventTime END) AS first_mobile, MIN(CASE WHEN IsMobile = 0 THEN EventTime END) AS first_desktop FROM hits GROUP BY UserID), both_dev AS (SELECT UserID, first_mobile, first_desktop FROM first_seen WHERE first_mobile IS NOT NULL AND first_desktop IS NOT NULL) SELECT CASE WHEN first_mobile < first_desktop THEN 'mobile_first' WHEN first_mobile > first_desktop THEN 'desktop_first' ELSE 'same_second' END AS onboarding, COUNT(*) AS users FROM both_dev GROUP BY onboarding ORDER BY onboarding",
+    "q098": "SELECT segment, pv, avg_connect, max_connect, zero_connect FROM (SELECT 'mobile' AS segment, COUNT(*) AS pv, ROUND_BANKERS(AVG(ConnectTiming), 2) AS avg_connect, MAX(ConnectTiming) AS max_connect, SUM(CASE WHEN ConnectTiming = 0 THEN 1 ELSE 0 END) AS zero_connect FROM hits WHERE IsMobile = 1 UNION ALL SELECT 'desktop' AS segment, COUNT(*) AS pv, ROUND_BANKERS(AVG(ConnectTiming), 2) AS avg_connect, MAX(ConnectTiming) AS max_connect, SUM(CASE WHEN ConnectTiming = 0 THEN 1 ELSE 0 END) AS zero_connect FROM hits WHERE IsMobile = 0 UNION ALL SELECT 'all' AS segment, COUNT(*) AS pv, ROUND_BANKERS(AVG(ConnectTiming), 2) AS avg_connect, MAX(ConnectTiming) AS max_connect, SUM(CASE WHEN ConnectTiming = 0 THEN 1 ELSE 0 END) AS zero_connect FROM hits) u ORDER BY segment",
+    "q099": "SELECT grp, COUNT(*) AS c, AVG(IsNotBounce) AS nb_rate, AVG(IsMobile) AS mobile_rate, SUM(IsDownload) AS downloads FROM (SELECT CASE WHEN cu.UserID IS NOT NULL THEN 'currency_user' ELSE 'other_user' END AS grp, h.IsNotBounce, h.IsMobile, h.IsDownload FROM hits h LEFT JOIN (SELECT DISTINCT UserID FROM hits WHERE ParamCurrencyID <> 0) cu ON h.UserID = cu.UserID) t GROUP BY grp ORDER BY grp",
+    "q100": "SELECT FlashMajor, WindowClientWidth, c FROM (SELECT FlashMajor, WindowClientWidth, c, ROW_NUMBER() OVER (PARTITION BY FlashMajor ORDER BY c DESC, WindowClientWidth) AS rn FROM (SELECT FlashMajor, WindowClientWidth, COUNT(*) AS c FROM hits WHERE WindowClientWidth > 0 GROUP BY FlashMajor, WindowClientWidth) a) t WHERE rn <= 3 ORDER BY FlashMajor, rn LIMIT 100"
+   },
+   "load_time": 1805.668,
+   "data_size": 140768882050,
+   "data_size_after": 140546234137,
+   "total_time": 2808.739,
+   "penalized_time": 21108.739,
+   "geomean": 5.8937,
+   "counts": {
+    "ok": 178,
+    "error": 122
+   },
+   "revalidated": true,
+   "error_rate": 0.4067,
+   "restarts": 29,
+   "reference": {
+    "q001": {
+     "status": "ok",
+     "time": 4.964
+    },
+    "q002": {
+     "status": "ok",
+     "time": 107.974
+    },
+    "q003": {
+     "status": "ok",
+     "time": 7.46
+    },
+    "q004": {
+     "status": "ok",
+     "time": 0.753
+    },
+    "q005": {
+     "status": "ok",
+     "time": 5.76
+    },
+    "q006": {
+     "status": "ok",
+     "time": 5.836
+    },
+    "q007": {
+     "status": "ok",
+     "time": 8.293
+    },
+    "q008": {
+     "status": "ok",
+     "time": 4.503
+    },
+    "q009": {
+     "status": "ok",
+     "time": 9.039
+    },
+    "q010": {
+     "status": "ok",
+     "time": 180.665
+    },
+    "q011": {
+     "status": "error",
+     "time": 16.791
+    },
+    "q012": {
+     "status": "ok",
+     "time": 2.453
+    },
+    "q013": {
+     "status": "ok",
+     "time": 35.956
+    },
+    "q014": {
+     "status": "ok",
+     "time": 1.577
+    },
+    "q015": {
+     "status": "ok",
+     "time": 2.087
+    },
+    "q016": {
+     "status": "ok",
+     "time": 8.155
+    },
+    "q017": {
+     "status": "ok",
+     "time": 40.299
+    },
+    "q018": {
+     "status": "ok",
+     "time": 7.56
+    },
+    "q019": {
+     "status": "ok",
+     "time": 5.001
+    },
+    "q020": {
+     "status": "ok",
+     "time": 3.182
+    },
+    "q021": {
+     "status": "ok",
+     "time": 8.766
+    },
+    "q022": {
+     "status": "ok",
+     "time": 2.14
+    },
+    "q023": {
+     "status": "ok",
+     "time": 7.402
+    },
+    "q024": {
+     "status": "ok",
+     "time": 19.11
+    },
+    "q025": {
+     "status": "error",
+     "time": 35.115
+    },
+    "q026": {
+     "status": "ok",
+     "time": 69.443
+    },
+    "q027": {
+     "status": "ok",
+     "time": 2.311
+    },
+    "q028": {
+     "status": "ok",
+     "time": 1.344
+    },
+    "q029": {
+     "status": "ok",
+     "time": 56.96
+    },
+    "q030": {
+     "status": "ok",
+     "time": 1.163
+    },
+    "q031": {
+     "status": "ok",
+     "time": 15.466
+    },
+    "q032": {
+     "status": "ok",
+     "time": 13.158
+    },
+    "q033": {
+     "status": "ok",
+     "time": 54.117
+    },
+    "q034": {
+     "status": "ok",
+     "time": 1.047
+    },
+    "q035": {
+     "status": "ok",
+     "time": 2.014
+    },
+    "q036": {
+     "status": "ok",
+     "time": 0.532
+    },
+    "q037": {
+     "status": "ok",
+     "time": 20.516
+    },
+    "q038": {
+     "status": "ok",
+     "time": 10.139
+    },
+    "q039": {
+     "status": "ok",
+     "time": 9.108
+    },
+    "q040": {
+     "status": "ok",
+     "time": 1.702
+    },
+    "q041": {
+     "status": "ok",
+     "time": 1.342
+    },
+    "q042": {
+     "status": "ok",
+     "time": 1.083
+    },
+    "q043": {
+     "status": "ok",
+     "time": 6.242
+    },
+    "q044": {
+     "status": "ok",
+     "time": 1.804
+    },
+    "q045": {
+     "status": "ok",
+     "time": 13.847
+    },
+    "q046": {
+     "status": "ok",
+     "time": 40.566
+    },
+    "q047": {
+     "status": "ok",
+     "time": 77.383
+    },
+    "q048": {
+     "status": "ok",
+     "time": 17.002
+    },
+    "q049": {
+     "status": "ok",
+     "time": 1.213
+    },
+    "q050": {
+     "status": "ok",
+     "time": 1.113
+    },
+    "q051": {
+     "status": "ok",
+     "time": 1.464
+    },
+    "q052": {
+     "status": "ok",
+     "time": 1.689
+    },
+    "q053": {
+     "status": "ok",
+     "time": 63.161
+    },
+    "q054": {
+     "status": "ok",
+     "time": 12.919
+    },
+    "q055": {
+     "status": "ok",
+     "time": 9.137
+    },
+    "q056": {
+     "status": "ok",
+     "time": 6.455
+    },
+    "q057": {
+     "status": "ok",
+     "time": 39.825
+    },
+    "q058": {
+     "status": "ok",
+     "time": 1.32
+    },
+    "q059": {
+     "status": "ok",
+     "time": 1.978
+    },
+    "q060": {
+     "status": "ok",
+     "time": 9.304
+    },
+    "q061": {
+     "status": "ok",
+     "time": 12.785
+    },
+    "q062": {
+     "status": "ok",
+     "time": 173.473
+    },
+    "q063": {
+     "status": "ok",
+     "time": 1.649
+    },
+    "q064": {
+     "status": "ok",
+     "time": 0.741
+    },
+    "q065": {
+     "status": "ok",
+     "time": 9.15
+    },
+    "q066": {
+     "status": "ok",
+     "time": 3.203
+    },
+    "q067": {
+     "status": "ok",
+     "time": 3.283
+    },
+    "q068": {
+     "status": "ok",
+     "time": 0.535
+    },
+    "q069": {
+     "status": "ok",
+     "time": 14.748
+    },
+    "q070": {
+     "status": "ok",
+     "time": 9.228
+    },
+    "q071": {
+     "status": "ok",
+     "time": 105.507
+    },
+    "q072": {
+     "status": "ok",
+     "time": 2.025
+    },
+    "q073": {
+     "status": "ok",
+     "time": 0.626
+    },
+    "q074": {
+     "status": "ok",
+     "time": 1.039
+    },
+    "q075": {
+     "status": "ok",
+     "time": 9.738
+    },
+    "q076": {
+     "status": "ok",
+     "time": 2.473
+    },
+    "q077": {
+     "status": "ok",
+     "time": 0.561
+    },
+    "q078": {
+     "status": "ok",
+     "time": 76.911
+    },
+    "q079": {
+     "status": "ok",
+     "time": 6.994
+    },
+    "q080": {
+     "status": "ok",
+     "time": 59.582
+    },
+    "q081": {
+     "status": "ok",
+     "time": 2.069
+    },
+    "q082": {
+     "status": "ok",
+     "time": 72.975
+    },
+    "q083": {
+     "status": "ok",
+     "time": 12.593
+    },
+    "q084": {
+     "status": "ok",
+     "time": 55.714
+    },
+    "q085": {
+     "status": "ok",
+     "time": 1.345
+    },
+    "q086": {
+     "status": "ok",
+     "time": 50.295
+    },
+    "q087": {
+     "status": "ok",
+     "time": 13.426
+    },
+    "q088": {
+     "status": "ok",
+     "time": 3.274
+    },
+    "q089": {
+     "status": "ok",
+     "time": 3.15
+    },
+    "q090": {
+     "status": "ok",
+     "time": 53.419
+    },
+    "q091": {
+     "status": "ok",
+     "time": 2.572
+    },
+    "q092": {
+     "status": "ok",
+     "time": 0.826
+    },
+    "q093": {
+     "status": "ok",
+     "time": 8.105
+    },
+    "q094": {
+     "status": "ok",
+     "time": 1.01
+    },
+    "q095": {
+     "status": "ok",
+     "time": 42.741
+    },
+    "q096": {
+     "status": "ok",
+     "time": 2.954
+    },
+    "q097": {
+     "status": "ok",
+     "time": 50.049
+    },
+    "q098": {
+     "status": "ok",
+     "time": 1.55
+    },
+    "q099": {
+     "status": "ok",
+     "time": 2.925
+    },
+    "q100": {
+     "status": "ok",
+     "time": 1.273
+    }
+   },
+   "runs": [
+    {
+     "id": "q063",
+     "repeat": 2,
+     "status": "ok",
+     "start": 0.0,
+     "time": 23.663,
+     "reported_time": 23.62
+    },
+    {
+     "id": "q008",
+     "repeat": 1,
+     "status": "ok",
+     "start": 0.001,
+     "time": 26.577,
+     "reported_time": 26.53
+    },
+    {
+     "id": "q032",
+     "repeat": 3,
+     "status": "ok",
+     "start": 0.001,
+     "time": 28.399,
+     "reported_time": 28.36
+    },
+    {
+     "id": "q093",
+     "repeat": 3,
+     "status": "ok",
+     "start": 0.001,
+     "time": 40.782,
+     "reported_time": 40.75
+    },
+    {
+     "id": "q031",
+     "repeat": 3,
+     "status": "ok",
+     "start": 23.665,
+     "time": 102.153,
+     "reported_time": 102.1
+    },
+    {
+     "id": "q076",
+     "repeat": 2,
+     "status": "ok",
+     "start": 26.577,
+     "time": 17.93,
+     "reported_time": 17.87
+    },
+    {
+     "id": "q080",
+     "repeat": 2,
+     "status": "ok",
+     "start": 28.401,
+     "time": 106.989,
+     "reported_time": 106.92
+    },
+    {
+     "id": "q043",
+     "repeat": 3,
+     "status": "ok",
+     "start": 40.783,
+     "time": 52.402,
+     "reported_time": 52.33
+    },
+    {
+     "id": "q074",
+     "repeat": 1,
+     "status": "ok",
+     "start": 44.507,
+     "time": 13.226,
+     "reported_time": 13.17
+    },
+    {
+     "id": "q059",
+     "repeat": 1,
+     "status": "ok",
+     "start": 57.734,
+     "time": 8.48,
+     "reported_time": 8.43
+    },
+    {
+     "id": "q031",
+     "repeat": 1,
+     "status": "ok",
+     "start": 66.214,
+     "time": 53.463,
+     "reported_time": 53.41
+    },
+    {
+     "id": "q015",
+     "repeat": 3,
+     "status": "ok",
+     "start": 93.185,
+     "time": 11.904,
+     "reported_time": 11.86
+    },
+    {
+     "id": "q099",
+     "repeat": 1,
+     "status": "ok",
+     "start": 105.091,
+     "time": 18.239,
+     "reported_time": 18.19
+    },
+    {
+     "id": "q055",
+     "repeat": 1,
+     "status": "ok",
+     "start": 119.677,
+     "time": 41.725,
+     "reported_time": 41.68
+    },
+    {
+     "id": "q048",
+     "repeat": 1,
+     "status": "ok",
+     "start": 123.33,
+     "time": 64.857,
+     "reported_time": 64.78
+    },
+    {
+     "id": "q017",
+     "repeat": 3,
+     "status": "ok",
+     "start": 125.818,
+     "time": 36.209,
+     "reported_time": 36.13
+    },
+    {
+     "id": "q012",
+     "repeat": 2,
+     "status": "ok",
+     "start": 135.39,
+     "time": 13.781,
+     "reported_time": 13.72
+    },
+    {
+     "id": "q046",
+     "repeat": 3,
+     "status": "error",
+     "start": 149.171,
+     "time": 47.622,
+     "reported_time": null,
+     "detail": "--------------\nSELECT TraficSourceID, COUNT(*) AS n_hits, COUNT(DISTINCT FUniqID) AS cookies, COUNT(DISTINCT UserID) AS users FROM hits WHERE FUniqID <> 0 AND FUniqID IN (SELECT FUniqID FROM hits WHERE FUniqID <> 0 GROUP BY FUniqID HAVING SUM(CASE WHEN AdvEngineID <> 0 THEN 1 ELSE 0 END) > 0 AND SUM"
+    },
+    {
+     "id": "q058",
+     "repeat": 3,
+     "status": "ok",
+     "start": 161.402,
+     "time": 11.523,
+     "reported_time": 11.47
+    },
+    {
+     "id": "q083",
+     "repeat": 1,
+     "status": "error",
+     "start": 162.027,
+     "time": 34.766,
+     "reported_time": null,
+     "detail": "--------------\nSELECT CONCAT(CAST(TraficSourceID AS STRING), '/', CAST(AdvEngineID AS STRING), '/', CASE WHEN IsMobile = 1 THEN 'mob' ELSE 'desk' END) AS channel_key, COUNT(*) AS n_hits, COUNT(DISTINCT UserID) AS users, AVG(ResponseEndTiming) AS avg_resp_end FROM hits WHERE DontCountHits = 0 GROUP B"
+    },
+    {
+     "id": "q024",
+     "repeat": 1,
+     "status": "error",
+     "start": 172.925,
+     "time": 23.867,
+     "reported_time": null,
+     "detail": "--------------\nSELECT CASE WHEN LOWER(URL) LIKE '%.html%' THEN 'html' WHEN LOWER(URL) LIKE '%.php%' THEN 'php' WHEN URL LIKE '%?%' THEN 'dynamic' ELSE 'other' END AS page_type, COUNT(*) AS ad_hits, AVG(IsNotBounce) AS engaged_rate, AVG(ResponseEndTiming) AS avg_resp_end, AVG(CHAR_LENGTH(Title)) AS a"
+    },
+    {
+     "id": "q044",
+     "repeat": 3,
+     "status": "error",
+     "start": 188.187,
+     "time": 8.605,
+     "reported_time": null,
+     "detail": "--------------\nWITH desk_only AS (SELECT CounterID FROM hits WHERE IsMobile = 0 GROUP BY CounterID EXCEPT SELECT CounterID FROM hits WHERE IsMobile = 1 GROUP BY CounterID) SELECT h.CounterID, COUNT(*) AS pv, COUNT(DISTINCT h.UserID) AS users, ROUND_BANKERS(AVG(h.ResolutionWidth), 1) AS avg_width FRO"
+    },
+    {
+     "id": "q067",
+     "repeat": 2,
+     "status": "ok",
+     "start": 214.139,
+     "time": 11.251,
+     "reported_time": 11.21
+    },
+    {
+     "id": "q014",
+     "repeat": 3,
+     "status": "ok",
+     "start": 214.139,
+     "time": 11.547,
+     "reported_time": 11.51
+    },
+    {
+     "id": "q046",
+     "repeat": 2,
+     "status": "error",
+     "start": 214.139,
+     "time": 35.933,
+     "reported_time": null,
+     "detail": "--------------\nSELECT TraficSourceID, COUNT(*) AS n_hits, COUNT(DISTINCT FUniqID) AS cookies, COUNT(DISTINCT UserID) AS users FROM hits WHERE FUniqID <> 0 AND FUniqID IN (SELECT FUniqID FROM hits WHERE FUniqID <> 0 GROUP BY FUniqID HAVING SUM(CASE WHEN AdvEngineID <> 0 THEN 1 ELSE 0 END) > 0 AND SUM"
+    },
+    {
+     "id": "q015",
+     "repeat": 1,
+     "status": "ok",
+     "start": 214.14,
+     "time": 17.36,
+     "reported_time": 17.31
+    },
+    {
+     "id": "q030",
+     "repeat": 1,
+     "status": "ok",
+     "start": 225.39,
+     "time": 13.178,
+     "reported_time": 13.1
+    },
+    {
+     "id": "q083",
+     "repeat": 2,
+     "status": "error",
+     "start": 225.687,
+     "time": 24.386,
+     "reported_time": null,
+     "detail": "--------------\nSELECT CONCAT(CAST(TraficSourceID AS STRING), '/', CAST(AdvEngineID AS STRING), '/', CASE WHEN IsMobile = 1 THEN 'mob' ELSE 'desk' END) AS channel_key, COUNT(*) AS n_hits, COUNT(DISTINCT UserID) AS users, AVG(ResponseEndTiming) AS avg_resp_end FROM hits WHERE DontCountHits = 0 GROUP B"
+    },
+    {
+     "id": "q022",
+     "repeat": 1,
+     "status": "error",
+     "start": 231.5,
+     "time": 18.572,
+     "reported_time": null,
+     "detail": "--------------\nSELECT h.CounterID, COUNT(*) AS n_hits, COUNT(DISTINCT h.UserID) AS users FROM hits h WHERE h.CounterID NOT IN (SELECT a.CounterID FROM hits a WHERE a.AdvEngineID <> 0) GROUP BY h.CounterID ORDER BY n_hits DESC, h.CounterID LIMIT 15\n--------------\n\nERROR 2013 (HY000) at line 1: Lost c"
+    },
+    {
+     "id": "q086",
+     "repeat": 2,
+     "status": "error",
+     "start": 238.568,
+     "time": 11.504,
+     "reported_time": null,
+     "detail": "--------------\nSELECT days_active, users, SUM(users) OVER (ORDER BY days_active DESC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS users_at_least FROM (SELECT days_active, COUNT(*) AS users FROM (SELECT UserID, COUNT(DISTINCT EventDate) AS days_active FROM hits GROUP BY UserID) u GROUP BY day"
+    },
+    {
+     "id": "q081",
+     "repeat": 2,
+     "status": "ok",
+     "start": 265.764,
+     "time": 20.032,
+     "reported_time": 19.98
+    },
+    {
+     "id": "q001",
+     "repeat": 1,
+     "status": "ok",
+     "start": 265.764,
+     "time": 21.339,
+     "reported_time": 21.3
+    },
+    {
+     "id": "q022",
+     "repeat": 3,
+     "status": "ok",
+     "start": 265.764,
+     "time": 24.59,
+     "reported_time": 24.56
+    },
+    {
+     "id": "q082",
+     "repeat": 2,
+     "status": "error",
+     "start": 265.764,
+     "time": 76.074,
+     "reported_time": null,
+     "detail": "--------------\nSELECT COUNT(*) AS night_only_phrases FROM (SELECT DISTINCT SearchPhrase FROM hits WHERE SearchPhrase <> '' AND HOUR(EventTime) < 5 EXCEPT SELECT DISTINCT SearchPhrase FROM hits WHERE SearchPhrase <> '' AND HOUR(EventTime) >= 5) t ORDER BY night_only_phrases\n--------------\n\nERROR 1105"
+    },
+    {
+     "id": "q094",
+     "repeat": 2,
+     "status": "ok",
+     "start": 285.796,
+     "time": 15.579,
+     "reported_time": 15.48
+    },
+    {
+     "id": "q073",
+     "repeat": 2,
+     "status": "ok",
+     "start": 287.103,
+     "time": 7.186,
+     "reported_time": 7.1
+    },
+    {
+     "id": "q005",
+     "repeat": 1,
+     "status": "ok",
+     "start": 290.354,
+     "time": 40.914,
+     "reported_time": 40.81
+    },
+    {
+     "id": "q053",
+     "repeat": 2,
+     "status": "error",
+     "start": 294.292,
+     "time": 47.549,
+     "reported_time": null,
+     "detail": "--------------\nWITH w1 AS (SELECT URL, COUNT(*) AS v1 FROM hits WHERE URL <> '' AND EventDate BETWEEN '2013-07-01' AND '2013-07-07' GROUP BY URL), w4 AS (SELECT URL, COUNT(*) AS v4 FROM hits WHERE URL <> '' AND EventDate BETWEEN '2013-07-22' AND '2013-07-28' GROUP BY URL), r1 AS (SELECT URL, v1, ROW"
+    },
+    {
+     "id": "q007",
+     "repeat": 1,
+     "status": "error",
+     "start": 301.375,
+     "time": 40.466,
+     "reported_time": null,
+     "detail": "--------------\nWITH nets AS (SELECT IPNetworkID, COUNT(*) AS c, COUNT(DISTINCT UserID) AS u FROM hits GROUP BY IPNetworkID HAVING COUNT(*) >= 500), g AS (SELECT IPNetworkID FROM hits WHERE HasGCLID = 1 GROUP BY IPNetworkID) SELECT n.IPNetworkID, n.c, n.u FROM nets n WHERE NOT EXISTS (SELECT 1 FROM g"
+    },
+    {
+     "id": "q099",
+     "repeat": 3,
+     "status": "error",
+     "start": 331.269,
+     "time": 10.571,
+     "reported_time": null,
+     "detail": "--------------\nSELECT grp, COUNT(*) AS c, AVG(IsNotBounce) AS nb_rate, AVG(IsMobile) AS mobile_rate, SUM(IsDownload) AS downloads FROM (SELECT CASE WHEN cu.UserID IS NOT NULL THEN 'currency_user' ELSE 'other_user' END AS grp, h.IsNotBounce, h.IsMobile, h.IsDownload FROM hits h LEFT JOIN (SELECT DIST"
+    },
+    {
+     "id": "q052",
+     "repeat": 2,
+     "status": "ok",
+     "start": 356.272,
+     "time": 17.165,
+     "reported_time": 17.13
+    },
+    {
+     "id": "q029",
+     "repeat": 3,
+     "status": "error",
+     "start": 356.272,
+     "time": 36.82,
+     "reported_time": null,
+     "detail": "--------------\nWITH f AS (SELECT UserID, MIN(EventDate) AS first_day FROM hits GROUP BY UserID) SELECT CASE WHEN h.EventDate = f.first_day THEN 'first_day' ELSE 'returning' END AS phase, h.IsMobile AS is_mobile, COUNT(*) AS c, COUNT(DISTINCT h.UserID) AS users, AVG(h.IsNotBounce) AS engage_rate FROM"
+    },
+    {
+     "id": "q087",
+     "repeat": 3,
+     "status": "error",
+     "start": 356.272,
+     "time": 36.819,
+     "reported_time": null,
+     "detail": "--------------\nWITH w AS (SELECT DAY(DATE_SUB(DATE(EventTime), INTERVAL WEEKDAY(EventTime) DAY)) AS wk, COUNT(*) AS hits_total, COUNT(DISTINCT UserID) AS users FROM hits WHERE IsRefresh = 0 GROUP BY DAY(DATE_SUB(DATE(EventTime), INTERVAL WEEKDAY(EventTime) DAY))) SELECT cur.wk AS week_start_day, cur"
+    },
+    {
+     "id": "q065",
+     "repeat": 1,
+     "status": "error",
+     "start": 356.272,
+     "time": 36.821,
+     "reported_time": null,
+     "detail": "--------------\nSELECT IsMobile, BrowserLanguage, users, drk FROM (SELECT IsMobile, BrowserLanguage, users, DENSE_RANK() OVER (PARTITION BY IsMobile ORDER BY users DESC) AS drk FROM (SELECT IsMobile, BrowserLanguage, COUNT(DISTINCT UserID) AS users FROM hits WHERE BrowserLanguage <> '' GROUP BY IsMob"
+    },
+    {
+     "id": "q039",
+     "repeat": 2,
+     "status": "error",
+     "start": 373.437,
+     "time": 19.656,
+     "reported_time": null,
+     "detail": "--------------\nSELECT TraficSourceID, COUNT(*) AS days, SUM(CASE WHEN rnk = 1 THEN 1 ELSE 0 END) AS days_on_top, AVG(rnk) AS avg_rank, MIN(rnk) AS best_rank FROM (SELECT d, TraficSourceID, DENSE_RANK() OVER (PARTITION BY d ORDER BY users DESC) AS rnk FROM (SELECT EventDate AS d, TraficSourceID, COUN"
+    },
+    {
+     "id": "q052",
+     "repeat": 3,
+     "status": "ok",
+     "start": 413.396,
+     "time": 18.218,
+     "reported_time": 18.17
+    },
+    {
+     "id": "q011",
+     "repeat": 2,
+     "status": "error",
+     "start": 413.396,
+     "time": 32.578,
+     "reported_time": null,
+     "detail": "--------------\nWITH firsts AS (SELECT UserID, AdvEngineID, TraficSourceID FROM (SELECT UserID, AdvEngineID, TraficSourceID, ROW_NUMBER() OVER (PARTITION BY UserID ORDER BY EventTime, WatchID) AS rn FROM hits) t WHERE rn = 1), activity AS (SELECT UserID, COUNT(DISTINCT EventDate) AS active_days FROM "
+    },
+    {
+     "id": "q070",
+     "repeat": 2,
+     "status": "error",
+     "start": 413.396,
+     "time": 32.578,
+     "reported_time": null,
+     "detail": "--------------\nSELECT TraficSourceID, ResolutionWidth, users, rn FROM (SELECT TraficSourceID, ResolutionWidth, users, ROW_NUMBER() OVER (PARTITION BY TraficSourceID ORDER BY users DESC, ResolutionWidth) AS rn FROM (SELECT TraficSourceID, ResolutionWidth, COUNT(DISTINCT UserID) AS users FROM hits WHE"
+    },
+    {
+     "id": "q034",
+     "repeat": 2,
+     "status": "error",
+     "start": 413.396,
+     "time": 32.579,
+     "reported_time": null,
+     "detail": "--------------\nSELECT c.CounterClass, COUNT(*) AS counters, SUM(c.hits_cnt) AS hits_total FROM (SELECT CounterID, CounterClass, COUNT(*) AS hits_cnt FROM hits GROUP BY CounterID, CounterClass) c WHERE c.CounterID IN (SELECT h.CounterID FROM hits h WHERE h.UTMCampaign <> '' OR h.UTMSource <> '' OR h."
+    },
+    {
+     "id": "q030",
+     "repeat": 3,
+     "status": "error",
+     "start": 431.616,
+     "time": 14.358,
+     "reported_time": null,
+     "detail": "--------------\nWITH x AS (SELECT MobilePhoneModel FROM hits WHERE MobilePhoneModel <> '' AND SearchEngineID <> 0 GROUP BY MobilePhoneModel EXCEPT SELECT MobilePhoneModel FROM hits WHERE MobilePhoneModel <> '' AND AdvEngineID <> 0 GROUP BY MobilePhoneModel) SELECT h.MobilePhoneModel, COUNT(*) AS sear"
+    },
+    {
+     "id": "q066",
+     "repeat": 1,
+     "status": "ok",
+     "start": 465.298,
+     "time": 12.609,
+     "reported_time": 12.57
+    },
+    {
+     "id": "q004",
+     "repeat": 3,
+     "status": "ok",
+     "start": 465.298,
+     "time": 13.154,
+     "reported_time": 13.11
+    },
+    {
+     "id": "q041",
+     "repeat": 1,
+     "status": "ok",
+     "start": 465.298,
+     "time": 22.342,
+     "reported_time": 22.29
+    },
+    {
+     "id": "q019",
+     "repeat": 2,
+     "status": "ok",
+     "start": 465.298,
+     "time": 25.225,
+     "reported_time": 25.18
+    },
+    {
+     "id": "q041",
+     "repeat": 3,
+     "status": "ok",
+     "start": 477.907,
+     "time": 11.267,
+     "reported_time": 11.22
+    },
+    {
+     "id": "q047",
+     "repeat": 3,
+     "status": "ok",
+     "start": 478.452,
+     "time": 35.916,
+     "reported_time": 35.83
+    },
+    {
+     "id": "q094",
+     "repeat": 1,
+     "status": "ok",
+     "start": 487.64,
+     "time": 10.43,
+     "reported_time": 10.36
+    },
+    {
+     "id": "q082",
+     "repeat": 1,
+     "status": "error",
+     "start": 489.175,
+     "time": 59.052,
+     "reported_time": null,
+     "detail": "--------------\nSELECT COUNT(*) AS night_only_phrases FROM (SELECT DISTINCT SearchPhrase FROM hits WHERE SearchPhrase <> '' AND HOUR(EventTime) < 5 EXCEPT SELECT DISTINCT SearchPhrase FROM hits WHERE SearchPhrase <> '' AND HOUR(EventTime) >= 5) t ORDER BY night_only_phrases\n--------------\n\nERROR 1105"
+    },
+    {
+     "id": "q015",
+     "repeat": 2,
+     "status": "ok",
+     "start": 490.523,
+     "time": 18.274,
+     "reported_time": 18.17
+    },
+    {
+     "id": "q043",
+     "repeat": 2,
+     "status": "ok",
+     "start": 498.07,
+     "time": 37.671,
+     "reported_time": 37.6
+    },
+    {
+     "id": "q088",
+     "repeat": 3,
+     "status": "ok",
+     "start": 508.797,
+     "time": 16.648,
+     "reported_time": 16.56
+    },
+    {
+     "id": "q100",
+     "repeat": 3,
+     "status": "error",
+     "start": 514.367,
+     "time": 33.859,
+     "reported_time": null,
+     "detail": "--------------\nSELECT FlashMajor, WindowClientWidth, c FROM (SELECT FlashMajor, WindowClientWidth, c, ROW_NUMBER() OVER (PARTITION BY FlashMajor ORDER BY c DESC, WindowClientWidth) AS rn FROM (SELECT FlashMajor, WindowClientWidth, COUNT(*) AS c FROM hits WHERE WindowClientWidth > 0 GROUP BY FlashMaj"
+    },
+    {
+     "id": "q047",
+     "repeat": 1,
+     "status": "error",
+     "start": 525.446,
+     "time": 22.778,
+     "reported_time": null,
+     "detail": "--------------\nWITH user_day AS (SELECT UserID, EventDate AS d, COUNT(*) AS c, MAX(IsNotBounce) AS any_nb FROM hits GROUP BY UserID, EventDate), st AS (SELECT d, COUNT(*) AS still_users, SUM(c) AS still_hits FROM user_day WHERE any_nb = 0 AND c >= 5 GROUP BY d), tt AS (SELECT d, COUNT(*) AS users FR"
+    },
+    {
+     "id": "q011",
+     "repeat": 1,
+     "status": "error",
+     "start": 535.743,
+     "time": 12.483,
+     "reported_time": null,
+     "detail": "--------------\nWITH firsts AS (SELECT UserID, AdvEngineID, TraficSourceID FROM (SELECT UserID, AdvEngineID, TraficSourceID, ROW_NUMBER() OVER (PARTITION BY UserID ORDER BY EventTime, WatchID) AS rn FROM hits) t WHERE rn = 1), activity AS (SELECT UserID, COUNT(DISTINCT EventDate) AS active_days FROM "
+    },
+    {
+     "id": "q059",
+     "repeat": 3,
+     "status": "error",
+     "start": 548.241,
+     "time": 0.097,
+     "reported_time": null,
+     "detail": "--------------\nSELECT MobilePhoneModel, COUNT(*) AS pv, COUNT(DISTINCT UserID) AS users, ROUND_BANKERS(AVG(ResolutionHeight), 1) AS avg_height FROM hits WHERE MobilePhoneModel <> '' GROUP BY MobilePhoneModel HAVING COUNT(*) >= 100 AND AVG(ResolutionHeight) > (SELECT AVG(ResolutionHeight) FROM hits W"
+    },
+    {
+     "id": "q077",
+     "repeat": 2,
+     "status": "error",
+     "start": 548.242,
+     "time": 0.113,
+     "reported_time": null,
+     "detail": "--------------\nSELECT EXTRACT(HOUR FROM EventTime) AS hr, COUNT(*) AS hits_cnt, SUM(IsMobile) AS mobile_hits, COUNT(DISTINCT UserID) AS users, ROUND(AVG(ResponseStartTiming), 1) AS avg_rst FROM hits WHERE CounterID = (SELECT CounterID FROM hits GROUP BY CounterID ORDER BY COUNT(*) DESC, CounterID LI"
+    },
+    {
+     "id": "q006",
+     "repeat": 3,
+     "status": "error",
+     "start": 548.243,
+     "time": 0.088,
+     "reported_time": null,
+     "detail": "--------------\nWITH bign AS (SELECT IPNetworkID FROM hits GROUP BY IPNetworkID ORDER BY COUNT(*) DESC, IPNetworkID LIMIT 10), ipstat AS (SELECT IPNetworkID, ClientIP, COUNT(*) AS c, COUNT(DISTINCT HID) AS hids FROM hits WHERE IPNetworkID IN (SELECT IPNetworkID FROM bign) GROUP BY IPNetworkID, Client"
+    },
+    {
+     "id": "q088",
+     "repeat": 1,
+     "status": "error",
+     "start": 548.245,
+     "time": 0.092,
+     "reported_time": null,
+     "detail": "--------------\nSELECT SearchPhrase FROM (SELECT SearchPhrase FROM (SELECT SearchPhrase FROM hits WHERE SearchPhrase <> '' AND EventDate >= '2013-07-01' AND EventDate <= '2013-07-07' GROUP BY SearchPhrase ORDER BY COUNT(*) DESC, SearchPhrase LIMIT 100) AS w1 EXCEPT SELECT SearchPhrase FROM (SELECT Se"
+    },
+    {
+     "id": "q030",
+     "repeat": 2,
+     "status": "ok",
+     "start": 567.946,
+     "time": 16.225,
+     "reported_time": 16.18
+    },
+    {
+     "id": "q091",
+     "repeat": 1,
+     "status": "ok",
+     "start": 567.946,
+     "time": 22.667,
+     "reported_time": 22.62
+    },
+    {
+     "id": "q057",
+     "repeat": 1,
+     "status": "ok",
+     "start": 567.946,
+     "time": 26.314,
+     "reported_time": 26.26
+    },
+    {
+     "id": "q078",
+     "repeat": 3,
+     "status": "error",
+     "start": 567.946,
+     "time": 67.398,
+     "reported_time": null,
+     "detail": "--------------\nWITH t AS (SELECT SearchEngineID, Title, COUNT(DISTINCT UserID) AS u, COUNT(*) AS c FROM hits WHERE SearchEngineID <> 0 AND Title <> '' GROUP BY SearchEngineID, Title), r AS (SELECT SearchEngineID, Title, u, c, ROW_NUMBER() OVER (PARTITION BY SearchEngineID ORDER BY u DESC, c DESC, Ti"
+    },
+    {
+     "id": "q008",
+     "repeat": 3,
+     "status": "ok",
+     "start": 584.171,
+     "time": 21.298,
+     "reported_time": 21.21
+    },
+    {
+     "id": "q013",
+     "repeat": 3,
+     "status": "ok",
+     "start": 590.612,
+     "time": 14.965,
+     "reported_time": 14.89
+    },
+    {
+     "id": "q023",
+     "repeat": 1,
+     "status": "ok",
+     "start": 594.26,
+     "time": 31.983,
+     "reported_time": 31.86
+    },
+    {
+     "id": "q061",
+     "repeat": 1,
+     "status": "error",
+     "start": 605.469,
+     "time": 29.875,
+     "reported_time": null,
+     "detail": "--------------\nSELECT CASE WHEN SocialNetwork = '' THEN '(none)' ELSE CONCAT('social:', SocialNetwork) END AS network, COUNT(*) AS hits_cnt, COUNT(DISTINCT UserID) AS users, SUM(CASE WHEN SocialAction <> '' THEN 1 ELSE 0 END) AS with_action, AVG(HistoryLength) AS avg_history, MAX(CHAR_LENGTH(SocialS"
+    },
+    {
+     "id": "q075",
+     "repeat": 1,
+     "status": "error",
+     "start": 605.577,
+     "time": 29.767,
+     "reported_time": null,
+     "detail": "--------------\nSELECT IsMobile, CASE WHEN CHAR_LENGTH(SearchPhrase) <= 10 THEN 1 WHEN CHAR_LENGTH(SearchPhrase) <= 20 THEN 2 WHEN CHAR_LENGTH(SearchPhrase) <= 40 THEN 3 ELSE 4 END AS len_band, COUNT(*) AS searches, COUNT(DISTINCT SearchPhrase) AS distinct_phrases, COUNT(DISTINCT UserID) AS users FRO"
+    },
+    {
+     "id": "q006",
+     "repeat": 1,
+     "status": "error",
+     "start": 626.245,
+     "time": 9.099,
+     "reported_time": null,
+     "detail": "--------------\nWITH bign AS (SELECT IPNetworkID FROM hits GROUP BY IPNetworkID ORDER BY COUNT(*) DESC, IPNetworkID LIMIT 10), ipstat AS (SELECT IPNetworkID, ClientIP, COUNT(*) AS c, COUNT(DISTINCT HID) AS hids FROM hits WHERE IPNetworkID IN (SELECT IPNetworkID FROM bign) GROUP BY IPNetworkID, Client"
+    },
+    {
+     "id": "q052",
+     "repeat": 1,
+     "status": "ok",
+     "start": 653.093,
+     "time": 13.353,
+     "reported_time": 13.32
+    },
+    {
+     "id": "q082",
+     "repeat": 3,
+     "status": "error",
+     "start": 653.093,
+     "time": 47.811,
+     "reported_time": null,
+     "detail": "--------------\nSELECT COUNT(*) AS night_only_phrases FROM (SELECT DISTINCT SearchPhrase FROM hits WHERE SearchPhrase <> '' AND HOUR(EventTime) < 5 EXCEPT SELECT DISTINCT SearchPhrase FROM hits WHERE SearchPhrase <> '' AND HOUR(EventTime) >= 5) t ORDER BY night_only_phrases\n--------------\n\nERROR 2013"
+    },
+    {
+     "id": "q087",
+     "repeat": 2,
+     "status": "error",
+     "start": 653.093,
+     "time": 47.812,
+     "reported_time": null,
+     "detail": "--------------\nWITH w AS (SELECT DAY(DATE_SUB(DATE(EventTime), INTERVAL WEEKDAY(EventTime) DAY)) AS wk, COUNT(*) AS hits_total, COUNT(DISTINCT UserID) AS users FROM hits WHERE IsRefresh = 0 GROUP BY DAY(DATE_SUB(DATE(EventTime), INTERVAL WEEKDAY(EventTime) DAY))) SELECT cur.wk AS week_start_day, cur"
+    },
+    {
+     "id": "q087",
+     "repeat": 1,
+     "status": "error",
+     "start": 653.093,
+     "time": 47.816,
+     "reported_time": null,
+     "detail": "--------------\nWITH w AS (SELECT DAY(DATE_SUB(DATE(EventTime), INTERVAL WEEKDAY(EventTime) DAY)) AS wk, COUNT(*) AS hits_total, COUNT(DISTINCT UserID) AS users FROM hits WHERE IsRefresh = 0 GROUP BY DAY(DATE_SUB(DATE(EventTime), INTERVAL WEEKDAY(EventTime) DAY))) SELECT cur.wk AS week_start_day, cur"
+    },
+    {
+     "id": "q091",
+     "repeat": 3,
+     "status": "error",
+     "start": 666.447,
+     "time": 34.464,
+     "reported_time": null,
+     "detail": "--------------\nSELECT MobilePhone, COUNT(*) AS pv, COUNT(DISTINCT MobilePhoneModel) AS models, COUNT(DISTINCT UserID) AS users FROM hits WHERE MobilePhoneModel <> '' AND MobilePhoneModel NOT IN (SELECT MobilePhoneModel FROM hits WHERE MobilePhoneModel <> '' GROUP BY MobilePhoneModel HAVING COUNT(DIS"
+    },
+    {
+     "id": "q012",
+     "repeat": 1,
+     "status": "ok",
+     "start": 721.304,
+     "time": 13.967,
+     "reported_time": 13.92
+    },
+    {
+     "id": "q042",
+     "repeat": 1,
+     "status": "ok",
+     "start": 721.304,
+     "time": 19.493,
+     "reported_time": 19.44
+    },
+    {
+     "id": "q018",
+     "repeat": 3,
+     "status": "error",
+     "start": 721.304,
+     "time": 36.813,
+     "reported_time": null,
+     "detail": "--------------\nWITH s AS (SELECT SearchPhrase, COUNT(*) AS hits_cnt FROM hits WHERE SearchPhrase <> '' GROUP BY SearchPhrase ORDER BY hits_cnt DESC, SearchPhrase LIMIT 500) SELECT s.SearchPhrase, s.hits_cnt FROM s WHERE EXISTS (SELECT 1 FROM hits AS h WHERE h.SearchPhrase = s.SearchPhrase AND h.IsMo"
+    },
+    {
+     "id": "q089",
+     "repeat": 2,
+     "status": "error",
+     "start": 721.304,
+     "time": 36.812,
+     "reported_time": null,
+     "detail": "--------------\nSELECT LOWER(TRIM(PageCharset)) AS charset, COUNT(*) AS pv, SUM(CASE WHEN IsMobile = 1 THEN 1 ELSE 0 END) AS mobile_pv, COUNT(DISTINCT CounterID) AS counters FROM hits WHERE PageCharset <> '' GROUP BY LOWER(TRIM(PageCharset)) ORDER BY pv DESC, charset LIMIT 15\n--------------\n\nERROR 20"
+    },
+    {
+     "id": "q026",
+     "repeat": 3,
+     "status": "error",
+     "start": 735.271,
+     "time": 22.845,
+     "reported_time": null,
+     "detail": "--------------\nWITH us AS (SELECT UserID, TraficSourceID, COUNT(*) AS c, SUM(CASE WHEN IsMobile = 1 THEN 1 ELSE 0 END) AS mob FROM hits GROUP BY UserID, TraficSourceID), seg AS (SELECT TraficSourceID, c, CASE WHEN SUM(mob) OVER (PARTITION BY UserID) = 0 THEN 'desktop_only' WHEN SUM(mob) OVER (PARTIT"
+    },
+    {
+     "id": "q007",
+     "repeat": 3,
+     "status": "error",
+     "start": 740.797,
+     "time": 17.318,
+     "reported_time": null,
+     "detail": "--------------\nWITH nets AS (SELECT IPNetworkID, COUNT(*) AS c, COUNT(DISTINCT UserID) AS u FROM hits GROUP BY IPNetworkID HAVING COUNT(*) >= 500), g AS (SELECT IPNetworkID FROM hits WHERE HasGCLID = 1 GROUP BY IPNetworkID) SELECT n.IPNetworkID, n.c, n.u FROM nets n WHERE NOT EXISTS (SELECT 1 FROM g"
+    },
+    {
+     "id": "q098",
+     "repeat": 2,
+     "status": "ok",
+     "start": 778.216,
+     "time": 9.25,
+     "reported_time": 9.21
+    },
+    {
+     "id": "q051",
+     "repeat": 2,
+     "status": "ok",
+     "start": 778.216,
+     "time": 12.71,
+     "reported_time": 12.66
+    },
+    {
+     "id": "q100",
+     "repeat": 1,
+     "status": "ok",
+     "start": 778.216,
+     "time": 13.331,
+     "reported_time": 13.28
+    },
+    {
+     "id": "q090",
+     "repeat": 2,
+     "status": "ok",
+     "start": 778.216,
+     "time": 39.768,
+     "reported_time": 39.73
+    },
+    {
+     "id": "q094",
+     "repeat": 3,
+     "status": "ok",
+     "start": 787.466,
+     "time": 14.039,
+     "reported_time": 13.97
+    },
+    {
+     "id": "q074",
+     "repeat": 3,
+     "status": "ok",
+     "start": 790.927,
+     "time": 11.679,
+     "reported_time": 11.62
+    },
+    {
+     "id": "q080",
+     "repeat": 1,
+     "status": "error",
+     "start": 791.547,
+     "time": 53.156,
+     "reported_time": null,
+     "detail": "--------------\nSELECT AdvEngineID, COUNT(*) AS n_hits, COUNT(DISTINCT UserID) AS users, COUNT(DISTINCT RemoteIP) AS shared_ips FROM hits WHERE RemoteIP IN (SELECT RemoteIP FROM hits GROUP BY RemoteIP HAVING COUNT(DISTINCT UserID) >= 20) GROUP BY AdvEngineID ORDER BY n_hits DESC, AdvEngineID\n--------"
+    },
+    {
+     "id": "q076",
+     "repeat": 1,
+     "status": "ok",
+     "start": 801.505,
+     "time": 10.164,
+     "reported_time": 10.1
+    },
+    {
+     "id": "q016",
+     "repeat": 2,
+     "status": "error",
+     "start": 802.606,
+     "time": 42.097,
+     "reported_time": null,
+     "detail": "--------------\nSELECT CASE WHEN gap_s < 0 THEN 'ad_first' WHEN gap_s < 3600 THEN 'lt_1h' WHEN gap_s < 86400 THEN 'lt_1d' ELSE 'ge_1d' END AS gap_bucket, COUNT(*) AS users FROM (SELECT UserID, MIN(CASE WHEN AdvEngineID <> 0 THEN ts END) - MIN(CASE WHEN SearchPhrase <> '' THEN ts END) AS gap_s FROM (S"
+    },
+    {
+     "id": "q090",
+     "repeat": 3,
+     "status": "error",
+     "start": 811.669,
+     "time": 33.034,
+     "reported_time": null,
+     "detail": "--------------\nWITH ud AS (SELECT UserID, EventDate, COUNT(*) AS hits_cnt, MIN(HOUR(EventTime) * 60 + MINUTE(EventTime)) AS first_min, MAX(HOUR(EventTime) * 60 + MINUTE(EventTime)) AS last_min FROM hits GROUP BY UserID, EventDate), sb AS (SELECT CASE WHEN last_min - first_min = 0 THEN 0 WHEN last_mi"
+    },
+    {
+     "id": "q070",
+     "repeat": 3,
+     "status": "error",
+     "start": 817.985,
+     "time": 26.719,
+     "reported_time": null,
+     "detail": "--------------\nSELECT TraficSourceID, ResolutionWidth, users, rn FROM (SELECT TraficSourceID, ResolutionWidth, users, ROW_NUMBER() OVER (PARTITION BY TraficSourceID ORDER BY users DESC, ResolutionWidth) AS rn FROM (SELECT TraficSourceID, ResolutionWidth, COUNT(DISTINCT UserID) AS users FROM hits WHE"
+    },
+    {
+     "id": "q075",
+     "repeat": 2,
+     "status": "ok",
+     "start": 862.47,
+     "time": 36.401,
+     "reported_time": 36.37
+    },
+    {
+     "id": "q018",
+     "repeat": 1,
+     "status": "error",
+     "start": 862.47,
+     "time": 57.837,
+     "reported_time": null,
+     "detail": "--------------\nWITH s AS (SELECT SearchPhrase, COUNT(*) AS hits_cnt FROM hits WHERE SearchPhrase <> '' GROUP BY SearchPhrase ORDER BY hits_cnt DESC, SearchPhrase LIMIT 500) SELECT s.SearchPhrase, s.hits_cnt FROM s WHERE EXISTS (SELECT 1 FROM hits AS h WHERE h.SearchPhrase = s.SearchPhrase AND h.IsMo"
+    },
+    {
+     "id": "q089",
+     "repeat": 1,
+     "status": "ok",
+     "start": 862.471,
+     "time": 35.997,
+     "reported_time": 35.94
+    },
+    {
+     "id": "q043",
+     "repeat": 1,
+     "status": "ok",
+     "start": 862.471,
+     "time": 43.041,
+     "reported_time": 43.0
+    },
+    {
+     "id": "q010",
+     "repeat": 3,
+     "status": "error",
+     "start": 898.469,
+     "time": 21.84,
+     "reported_time": null,
+     "detail": "--------------\nSELECT URL, CHAR_LENGTH(URL) AS url_len FROM (SELECT URL FROM (SELECT URL FROM hits WHERE URL <> '' GROUP BY URL ORDER BY COUNT(DISTINCT UserID) DESC, URL LIMIT 30) a EXCEPT SELECT URL FROM (SELECT URL FROM hits WHERE URL <> '' GROUP BY URL ORDER BY COUNT(*) DESC, URL LIMIT 30) b) t O"
+    },
+    {
+     "id": "q016",
+     "repeat": 1,
+     "status": "error",
+     "start": 898.871,
+     "time": 21.43,
+     "reported_time": null,
+     "detail": "--------------\nSELECT CASE WHEN gap_s < 0 THEN 'ad_first' WHEN gap_s < 3600 THEN 'lt_1h' WHEN gap_s < 86400 THEN 'lt_1d' ELSE 'ge_1d' END AS gap_bucket, COUNT(*) AS users FROM (SELECT UserID, MIN(CASE WHEN AdvEngineID <> 0 THEN ts END) - MIN(CASE WHEN SearchPhrase <> '' THEN ts END) AS gap_s FROM (S"
+    },
+    {
+     "id": "q042",
+     "repeat": 3,
+     "status": "error",
+     "start": 905.511,
+     "time": 14.795,
+     "reported_time": null,
+     "detail": "--------------\nSELECT URL, COUNT(*) AS views, COUNT(DISTINCT UserID) AS visitors FROM hits WHERE URL <> '' AND CounterID = (SELECT CounterID FROM hits GROUP BY CounterID ORDER BY COUNT(*) DESC, CounterID LIMIT 1) AND URL NOT IN (SELECT URL FROM hits WHERE SocialNetwork <> '') GROUP BY URL ORDER BY v"
+    },
+    {
+     "id": "q059",
+     "repeat": 2,
+     "status": "ok",
+     "start": 939.678,
+     "time": 29.45,
+     "reported_time": 29.41
+    },
+    {
+     "id": "q021",
+     "repeat": 3,
+     "status": "ok",
+     "start": 939.678,
+     "time": 29.786,
+     "reported_time": 29.74
+    },
+    {
+     "id": "q017",
+     "repeat": 2,
+     "status": "ok",
+     "start": 939.678,
+     "time": 34.154,
+     "reported_time": 34.12
+    },
+    {
+     "id": "q037",
+     "repeat": 1,
+     "status": "ok",
+     "start": 939.678,
+     "time": 122.104,
+     "reported_time": 122.06
+    },
+    {
+     "id": "q040",
+     "repeat": 3,
+     "status": "ok",
+     "start": 969.128,
+     "time": 9.461,
+     "reported_time": 9.38
+    },
+    {
+     "id": "q006",
+     "repeat": 2,
+     "status": "ok",
+     "start": 969.464,
+     "time": 40.682,
+     "reported_time": 40.59
+    },
+    {
+     "id": "q001",
+     "repeat": 3,
+     "status": "ok",
+     "start": 973.832,
+     "time": 18.701,
+     "reported_time": 18.62
+    },
+    {
+     "id": "q017",
+     "repeat": 1,
+     "status": "ok",
+     "start": 978.59,
+     "time": 32.425,
+     "reported_time": 32.35
+    },
+    {
+     "id": "q034",
+     "repeat": 3,
+     "status": "ok",
+     "start": 992.533,
+     "time": 28.837,
+     "reported_time": 28.79
+    },
+    {
+     "id": "q032",
+     "repeat": 1,
+     "status": "ok",
+     "start": 1010.146,
+     "time": 25.754,
+     "reported_time": 25.69
+    },
+    {
+     "id": "q080",
+     "repeat": 3,
+     "status": "ok",
+     "start": 1011.014,
+     "time": 54.675,
+     "reported_time": 54.61
+    },
+    {
+     "id": "q042",
+     "repeat": 2,
+     "status": "ok",
+     "start": 1021.37,
+     "time": 14.515,
+     "reported_time": 14.43
+    },
+    {
+     "id": "q050",
+     "repeat": 2,
+     "status": "ok",
+     "start": 1035.886,
+     "time": 12.407,
+     "reported_time": 12.34
+    },
+    {
+     "id": "q007",
+     "repeat": 2,
+     "status": "ok",
+     "start": 1035.901,
+     "time": 31.226,
+     "reported_time": 31.16
+    },
+    {
+     "id": "q056",
+     "repeat": 2,
+     "status": "ok",
+     "start": 1048.293,
+     "time": 12.675,
+     "reported_time": 12.62
+    },
+    {
+     "id": "q020",
+     "repeat": 3,
+     "status": "ok",
+     "start": 1060.969,
+     "time": 36.114,
+     "reported_time": 36.07
+    },
+    {
+     "id": "q066",
+     "repeat": 2,
+     "status": "ok",
+     "start": 1061.782,
+     "time": 10.716,
+     "reported_time": 10.65
+    },
+    {
+     "id": "q086",
+     "repeat": 3,
+     "status": "ok",
+     "start": 1065.689,
+     "time": 50.886,
+     "reported_time": 50.79
+    },
+    {
+     "id": "q027",
+     "repeat": 3,
+     "status": "ok",
+     "start": 1067.127,
+     "time": 22.926,
+     "reported_time": 22.86
+    },
+    {
+     "id": "q089",
+     "repeat": 3,
+     "status": "ok",
+     "start": 1072.498,
+     "time": 21.085,
+     "reported_time": 21.03
+    },
+    {
+     "id": "q014",
+     "repeat": 2,
+     "status": "ok",
+     "start": 1090.053,
+     "time": 5.616,
+     "reported_time": 5.53
+    },
+    {
+     "id": "q021",
+     "repeat": 2,
+     "status": "error",
+     "start": 1093.583,
+     "time": 25.581,
+     "reported_time": null,
+     "detail": "--------------\nWITH d AS (SELECT DAY(EventDate) AS dom, COUNT(DISTINCT UserID) AS search_users FROM hits WHERE SearchPhrase <> '' GROUP BY DAY(EventDate)) SELECT cur.dom, cur.search_users, prev.search_users AS prev_users, cur.search_users - prev.search_users AS users_change, RANK() OVER (ORDER BY cu"
+    },
+    {
+     "id": "q097",
+     "repeat": 1,
+     "status": "error",
+     "start": 1095.669,
+     "time": 17.936,
+     "reported_time": null,
+     "detail": "--------------\nWITH first_seen AS (SELECT UserID, MIN(CASE WHEN IsMobile = 1 THEN EventTime END) AS first_mobile, MIN(CASE WHEN IsMobile = 0 THEN EventTime END) AS first_desktop FROM hits GROUP BY UserID), both_dev AS (SELECT UserID, first_mobile, first_desktop FROM first_seen WHERE first_mobile IS "
+    },
+    {
+     "id": "q066",
+     "repeat": 3,
+     "status": "error",
+     "start": 1097.083,
+     "time": 22.078,
+     "reported_time": null,
+     "detail": "--------------\nSELECT * FROM (SELECT 1 AS k, COUNT(*) AS regions FROM (SELECT RefererRegionID AS rid FROM hits WHERE RefererRegionID <> 0 GROUP BY RefererRegionID HAVING COUNT(*) >= 500 EXCEPT SELECT RegionID AS rid FROM hits GROUP BY RegionID HAVING COUNT(*) >= 500) AS a UNION ALL SELECT 2 AS k, CO"
+    },
+    {
+     "id": "q092",
+     "repeat": 2,
+     "status": "error",
+     "start": 1113.644,
+     "time": 5.517,
+     "reported_time": null,
+     "detail": "--------------\nSELECT EventDate, mobile_hits, total_hits, CAST(SUM(mobile_hits) OVER (ORDER BY EventDate ROWS BETWEEN 6 PRECEDING AND CURRENT ROW) AS DOUBLE) / NULLIF(SUM(total_hits) OVER (ORDER BY EventDate ROWS BETWEEN 6 PRECEDING AND CURRENT ROW), 0) AS rolling7_mobile_share, SUM(mobile_hits) OVE"
+    },
+    {
+     "id": "q093",
+     "repeat": 1,
+     "status": "error",
+     "start": 1116.576,
+     "time": 2.588,
+     "reported_time": null,
+     "detail": "--------------\nWITH ph AS (SELECT SearchPhrase, MIN(TraficSourceID) AS src, COUNT(*) AS c FROM hits WHERE SearchPhrase <> '' GROUP BY SearchPhrase HAVING COUNT(DISTINCT TraficSourceID) = 1) SELECT src, COUNT(*) AS exclusive_phrases, SUM(c) AS hits_cnt, MAX(c) AS max_phrase_hits FROM ph GROUP BY src "
+    },
+    {
+     "id": "q028",
+     "repeat": 2,
+     "status": "ok",
+     "start": 1139.657,
+     "time": 9.034,
+     "reported_time": 8.99
+    },
+    {
+     "id": "q076",
+     "repeat": 3,
+     "status": "ok",
+     "start": 1139.657,
+     "time": 12.233,
+     "reported_time": 12.19
+    },
+    {
+     "id": "q099",
+     "repeat": 2,
+     "status": "ok",
+     "start": 1139.657,
+     "time": 22.783,
+     "reported_time": 22.74
+    },
+    {
+     "id": "q027",
+     "repeat": 1,
+     "status": "ok",
+     "start": 1139.657,
+     "time": 31.456,
+     "reported_time": 31.41
+    },
+    {
+     "id": "q034",
+     "repeat": 1,
+     "status": "ok",
+     "start": 1148.698,
+     "time": 27.553,
+     "reported_time": 27.5
+    },
+    {
+     "id": "q051",
+     "repeat": 3,
+     "status": "ok",
+     "start": 1151.89,
+     "time": 7.311,
+     "reported_time": 7.24
+    },
+    {
+     "id": "q048",
+     "repeat": 3,
+     "status": "error",
+     "start": 1159.201,
+     "time": 53.276,
+     "reported_time": null,
+     "detail": "--------------\nSELECT scheme, IsDownload, COUNT(*) AS c, AVG(ref_len) AS avg_len, SUM(IsNotBounce) AS not_bounced FROM (SELECT CASE WHEN Referer = '' THEN 'none' WHEN Referer LIKE 'https://%' THEN 'https' WHEN Referer LIKE 'http://%' THEN 'http' ELSE 'other' END AS scheme, IsDownload, IsNotBounce, C"
+    },
+    {
+     "id": "q061",
+     "repeat": 2,
+     "status": "error",
+     "start": 1162.44,
+     "time": 50.037,
+     "reported_time": null,
+     "detail": "--------------\nSELECT CASE WHEN SocialNetwork = '' THEN '(none)' ELSE CONCAT('social:', SocialNetwork) END AS network, COUNT(*) AS hits_cnt, COUNT(DISTINCT UserID) AS users, SUM(CASE WHEN SocialAction <> '' THEN 1 ELSE 0 END) AS with_action, AVG(HistoryLength) AS avg_history, MAX(CHAR_LENGTH(SocialS"
+    },
+    {
+     "id": "q002",
+     "repeat": 3,
+     "status": "error",
+     "start": 1171.113,
+     "time": 41.362,
+     "reported_time": null,
+     "detail": "--------------\nSELECT CounterID, COUNT(*) AS pages, SUM(CASE WHEN visitors = 1 THEN 1 ELSE 0 END) AS lonely_pages, CAST(SUM(CASE WHEN visitors = 1 THEN 1 ELSE 0 END) AS DOUBLE) / COUNT(*) AS lonely_share FROM (SELECT CounterID, URL, COUNT(DISTINCT UserID) AS visitors FROM hits WHERE URL <> '' GROUP "
+    },
+    {
+     "id": "q071",
+     "repeat": 1,
+     "status": "error",
+     "start": 1176.252,
+     "time": 36.226,
+     "reported_time": null,
+     "detail": "--------------\nWITH firsts AS (SELECT UserID, MIN(EventTime) AS first_time FROM hits WHERE EventDate = '2013-07-15' GROUP BY UserID) SELECT h.URL AS entry_url, COUNT(*) AS entries, COUNT(DISTINCT h.UserID) AS users FROM hits h JOIN firsts f ON h.UserID = f.UserID AND h.EventTime = f.first_time WHERE"
+    },
+    {
+     "id": "q056",
+     "repeat": 1,
+     "status": "ok",
+     "start": 1232.49,
+     "time": 20.809,
+     "reported_time": 20.75
+    },
+    {
+     "id": "q055",
+     "repeat": 3,
+     "status": "ok",
+     "start": 1232.49,
+     "time": 25.968,
+     "reported_time": 25.92
+    },
+    {
+     "id": "q033",
+     "repeat": 1,
+     "status": "error",
+     "start": 1232.49,
+     "time": 37.662,
+     "reported_time": null,
+     "detail": "--------------\nWITH ud AS (SELECT UserID, DAY(EventDate) AS dom FROM hits GROUP BY UserID, EventDate), isl AS (SELECT UserID, dom - ROW_NUMBER() OVER (PARTITION BY UserID ORDER BY dom) AS grp FROM ud), streaks AS (SELECT UserID, grp, COUNT(*) AS len FROM isl GROUP BY UserID, grp) SELECT len, COUNT(*"
+    },
+    {
+     "id": "q093",
+     "repeat": 2,
+     "status": "error",
+     "start": 1232.49,
+     "time": 47.114,
+     "reported_time": null,
+     "detail": "--------------\nWITH ph AS (SELECT SearchPhrase, MIN(TraficSourceID) AS src, COUNT(*) AS c FROM hits WHERE SearchPhrase <> '' GROUP BY SearchPhrase HAVING COUNT(DISTINCT TraficSourceID) = 1) SELECT src, COUNT(*) AS exclusive_phrases, SUM(c) AS hits_cnt, MAX(c) AS max_phrase_hits FROM ph GROUP BY src "
+    },
+    {
+     "id": "q014",
+     "repeat": 1,
+     "status": "ok",
+     "start": 1253.299,
+     "time": 5.337,
+     "reported_time": 5.25
+    },
+    {
+     "id": "q096",
+     "repeat": 2,
+     "status": "error",
+     "start": 1258.458,
+     "time": 21.147,
+     "reported_time": null,
+     "detail": "--------------\nSELECT hr, pv, mobile_pv, SUM(mobile_pv) OVER (ORDER BY hr ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS mobile_cum, mobile_connect, desktop_connect FROM (SELECT CAST(HOUR(EventTime) AS INT) AS hr, COUNT(*) AS pv, SUM(CASE WHEN IsMobile = 1 THEN 1 ELSE 0 END) AS mobile_pv, ROUN"
+    },
+    {
+     "id": "q057",
+     "repeat": 3,
+     "status": "error",
+     "start": 1258.636,
+     "time": 20.968,
+     "reported_time": null,
+     "detail": "--------------\nSELECT hit_bucket, COUNT(*) AS users FROM (SELECT UserID, CASE WHEN COUNT(*) = 1 THEN 1 WHEN COUNT(*) <= 10 THEN 10 WHEN COUNT(*) <= 100 THEN 100 ELSE 1000 END AS hit_bucket FROM hits GROUP BY UserID HAVING MIN(IsRefresh) = 1) t GROUP BY hit_bucket ORDER BY hit_bucket\n--------------\n\n"
+    },
+    {
+     "id": "q044",
+     "repeat": 2,
+     "status": "error",
+     "start": 1270.223,
+     "time": 9.381,
+     "reported_time": null,
+     "detail": "--------------\nWITH desk_only AS (SELECT CounterID FROM hits WHERE IsMobile = 0 GROUP BY CounterID EXCEPT SELECT CounterID FROM hits WHERE IsMobile = 1 GROUP BY CounterID) SELECT h.CounterID, COUNT(*) AS pv, COUNT(DISTINCT h.UserID) AS users, ROUND_BANKERS(AVG(h.ResolutionWidth), 1) AS avg_width FRO"
+    },
+    {
+     "id": "q028",
+     "repeat": 1,
+     "status": "ok",
+     "start": 1300.052,
+     "time": 12.382,
+     "reported_time": 12.34
+    },
+    {
+     "id": "q062",
+     "repeat": 2,
+     "status": "error",
+     "start": 1300.052,
+     "time": 26.598,
+     "reported_time": null,
+     "detail": "--------------\nWITH pv AS (SELECT URL AS page, COUNT(*) AS views FROM hits WHERE URL <> '' GROUP BY URL ORDER BY views DESC, page LIMIT 1000), outflow AS (SELECT Referer AS page, COUNT(*) AS clicks_out FROM hits WHERE Referer <> '' AND Referer IN (SELECT page FROM pv) GROUP BY Referer) SELECT pv.pag"
+    },
+    {
+     "id": "q011",
+     "repeat": 3,
+     "status": "error",
+     "start": 1300.052,
+     "time": 26.598,
+     "reported_time": null,
+     "detail": "--------------\nWITH firsts AS (SELECT UserID, AdvEngineID, TraficSourceID FROM (SELECT UserID, AdvEngineID, TraficSourceID, ROW_NUMBER() OVER (PARTITION BY UserID ORDER BY EventTime, WatchID) AS rn FROM hits) t WHERE rn = 1), activity AS (SELECT UserID, COUNT(DISTINCT EventDate) AS active_days FROM "
+    },
+    {
+     "id": "q001",
+     "repeat": 2,
+     "status": "error",
+     "start": 1300.052,
+     "time": 26.598,
+     "reported_time": null,
+     "detail": "--------------\nWITH top_regions AS (SELECT RegionID AS rid FROM hits GROUP BY RegionID ORDER BY COUNT(*) DESC, RegionID LIMIT 20), daily AS (SELECT RegionID AS rid, EventDate AS d, COUNT(*) AS c FROM hits WHERE RegionID IN (SELECT rid FROM top_regions) GROUP BY RegionID, EventDate), ranked AS (SELEC"
+    },
+    {
+     "id": "q072",
+     "repeat": 1,
+     "status": "error",
+     "start": 1312.434,
+     "time": 14.215,
+     "reported_time": null,
+     "detail": "--------------\nSELECT UserAgentMajor, TraficSourceID FROM (SELECT UserAgentMajor, TraficSourceID FROM hits WHERE IsMobile = 0 GROUP BY UserAgentMajor, TraficSourceID HAVING COUNT(*) >= 100 EXCEPT SELECT UserAgentMajor, TraficSourceID FROM hits WHERE IsMobile = 1 GROUP BY UserAgentMajor, TraficSource"
+    },
+    {
+     "id": "q077",
+     "repeat": 3,
+     "status": "ok",
+     "start": 1344.745,
+     "time": 13.236,
+     "reported_time": 13.19
+    },
+    {
+     "id": "q096",
+     "repeat": 1,
+     "status": "ok",
+     "start": 1344.746,
+     "time": 18.504,
+     "reported_time": 18.46
+    },
+    {
+     "id": "q097",
+     "repeat": 3,
+     "status": "error",
+     "start": 1344.746,
+     "time": 34.941,
+     "reported_time": null,
+     "detail": "--------------\nWITH first_seen AS (SELECT UserID, MIN(CASE WHEN IsMobile = 1 THEN EventTime END) AS first_mobile, MIN(CASE WHEN IsMobile = 0 THEN EventTime END) AS first_desktop FROM hits GROUP BY UserID), both_dev AS (SELECT UserID, first_mobile, first_desktop FROM first_seen WHERE first_mobile IS "
+    },
+    {
+     "id": "q078",
+     "repeat": 1,
+     "status": "error",
+     "start": 1344.746,
+     "time": 34.941,
+     "reported_time": null,
+     "detail": "--------------\nWITH t AS (SELECT SearchEngineID, Title, COUNT(DISTINCT UserID) AS u, COUNT(*) AS c FROM hits WHERE SearchEngineID <> 0 AND Title <> '' GROUP BY SearchEngineID, Title), r AS (SELECT SearchEngineID, Title, u, c, ROW_NUMBER() OVER (PARTITION BY SearchEngineID ORDER BY u DESC, c DESC, Ti"
+    },
+    {
+     "id": "q045",
+     "repeat": 3,
+     "status": "error",
+     "start": 1357.982,
+     "time": 21.701,
+     "reported_time": null,
+     "detail": "--------------\nSELECT SearchPhrase, total_hits, peak_day, peak_hits, CAST(peak_hits AS DOUBLE) / total_hits AS peak_share FROM (SELECT SearchPhrase, d AS peak_day, c AS peak_hits, SUM(c) OVER (PARTITION BY SearchPhrase) AS total_hits, ROW_NUMBER() OVER (PARTITION BY SearchPhrase ORDER BY c DESC, d) "
+    },
+    {
+     "id": "q067",
+     "repeat": 3,
+     "status": "error",
+     "start": 1363.25,
+     "time": 16.437,
+     "reported_time": null,
+     "detail": "--------------\nWITH t AS (SELECT TraficSourceID, EXTRACT(HOUR FROM EventTime) AS hr, COUNT(*) AS hits_cnt FROM hits GROUP BY TraficSourceID, EXTRACT(HOUR FROM EventTime)) SELECT t.TraficSourceID, t.hr, t.hits_cnt FROM t JOIN (SELECT TraficSourceID AS tsid, MAX(hits_cnt) AS mx FROM t GROUP BY TraficS"
+    },
+    {
+     "id": "q036",
+     "repeat": 3,
+     "status": "ok",
+     "start": 1396.59,
+     "time": 16.33,
+     "reported_time": 16.29
+    },
+    {
+     "id": "q050",
+     "repeat": 1,
+     "status": "ok",
+     "start": 1396.59,
+     "time": 16.447,
+     "reported_time": 16.41
+    },
+    {
+     "id": "q072",
+     "repeat": 3,
+     "status": "ok",
+     "start": 1396.59,
+     "time": 18.118,
+     "reported_time": 18.08
+    },
+    {
+     "id": "q008",
+     "repeat": 2,
+     "status": "ok",
+     "start": 1396.59,
+     "time": 28.44,
+     "reported_time": 28.39
+    },
+    {
+     "id": "q085",
+     "repeat": 1,
+     "status": "ok",
+     "start": 1412.92,
+     "time": 105.334,
+     "reported_time": 105.23
+    },
+    {
+     "id": "q003",
+     "repeat": 2,
+     "status": "ok",
+     "start": 1413.038,
+     "time": 36.714,
+     "reported_time": 36.63
+    },
+    {
+     "id": "q013",
+     "repeat": 1,
+     "status": "ok",
+     "start": 1414.708,
+     "time": 12.685,
+     "reported_time": 12.62
+    },
+    {
+     "id": "q024",
+     "repeat": 3,
+     "status": "ok",
+     "start": 1425.032,
+     "time": 73.664,
+     "reported_time": 73.55
+    },
+    {
+     "id": "q065",
+     "repeat": 3,
+     "status": "ok",
+     "start": 1427.393,
+     "time": 44.292,
+     "reported_time": 44.24
+    },
+    {
+     "id": "q038",
+     "repeat": 2,
+     "status": "ok",
+     "start": 1449.752,
+     "time": 28.908,
+     "reported_time": 28.86
+    },
+    {
+     "id": "q100",
+     "repeat": 2,
+     "status": "ok",
+     "start": 1471.685,
+     "time": 9.73,
+     "reported_time": 9.66
+    },
+    {
+     "id": "q057",
+     "repeat": 2,
+     "status": "ok",
+     "start": 1478.661,
+     "time": 26.899,
+     "reported_time": 26.84
+    },
+    {
+     "id": "q061",
+     "repeat": 3,
+     "status": "error",
+     "start": 1481.415,
+     "time": 43.582,
+     "reported_time": null,
+     "detail": "--------------\nSELECT CASE WHEN SocialNetwork = '' THEN '(none)' ELSE CONCAT('social:', SocialNetwork) END AS network, COUNT(*) AS hits_cnt, COUNT(DISTINCT UserID) AS users, SUM(CASE WHEN SocialAction <> '' THEN 1 ELSE 0 END) AS with_action, AVG(HistoryLength) AS avg_history, MAX(CHAR_LENGTH(SocialS"
+    },
+    {
+     "id": "q049",
+     "repeat": 2,
+     "status": "ok",
+     "start": 1498.707,
+     "time": 10.24,
+     "reported_time": 10.17
+    },
+    {
+     "id": "q022",
+     "repeat": 2,
+     "status": "error",
+     "start": 1505.56,
+     "time": 19.438,
+     "reported_time": null,
+     "detail": "--------------\nSELECT h.CounterID, COUNT(*) AS n_hits, COUNT(DISTINCT h.UserID) AS users FROM hits h WHERE h.CounterID NOT IN (SELECT a.CounterID FROM hits a WHERE a.AdvEngineID <> 0) GROUP BY h.CounterID ORDER BY n_hits DESC, h.CounterID LIMIT 15\n--------------\n\nERROR 2013 (HY000) at line 1: Lost c"
+    },
+    {
+     "id": "q090",
+     "repeat": 1,
+     "status": "error",
+     "start": 1508.947,
+     "time": 16.051,
+     "reported_time": null,
+     "detail": "--------------\nWITH ud AS (SELECT UserID, EventDate, COUNT(*) AS hits_cnt, MIN(HOUR(EventTime) * 60 + MINUTE(EventTime)) AS first_min, MAX(HOUR(EventTime) * 60 + MINUTE(EventTime)) AS last_min FROM hits GROUP BY UserID, EventDate), sb AS (SELECT CASE WHEN last_min - first_min = 0 THEN 0 WHEN last_mi"
+    },
+    {
+     "id": "q063",
+     "repeat": 3,
+     "status": "error",
+     "start": 1518.258,
+     "time": 6.74,
+     "reported_time": null,
+     "detail": "--------------\nSELECT IsMobile, COUNT(*) AS counters, SUM(CASE WHEN avg_resp > 1000 THEN 1 ELSE 0 END) AS slow_counters, MAX(avg_resp) AS worst_counter_avg, AVG(hits_cnt) AS mean_hits_per_counter, MAX(hits_cnt) AS max_hits FROM (SELECT IsMobile, CounterID, AVG(ResponseEndTiming) AS avg_resp, COUNT(*"
+    },
+    {
+     "id": "q051",
+     "repeat": 1,
+     "status": "ok",
+     "start": 1545.362,
+     "time": 11.15,
+     "reported_time": 11.11
+    },
+    {
+     "id": "q081",
+     "repeat": 3,
+     "status": "ok",
+     "start": 1545.362,
+     "time": 13.029,
+     "reported_time": 12.99
+    },
+    {
+     "id": "q035",
+     "repeat": 3,
+     "status": "ok",
+     "start": 1545.362,
+     "time": 19.568,
+     "reported_time": 19.53
+    },
+    {
+     "id": "q054",
+     "repeat": 1,
+     "status": "ok",
+     "start": 1545.362,
+     "time": 68.494,
+     "reported_time": 68.45
+    },
+    {
+     "id": "q028",
+     "repeat": 3,
+     "status": "ok",
+     "start": 1556.512,
+     "time": 12.694,
+     "reported_time": 12.64
+    },
+    {
+     "id": "q013",
+     "repeat": 2,
+     "status": "ok",
+     "start": 1558.393,
+     "time": 12.99,
+     "reported_time": 12.92
+    },
+    {
+     "id": "q039",
+     "repeat": 3,
+     "status": "ok",
+     "start": 1564.93,
+     "time": 32.946,
+     "reported_time": 32.87
+    },
+    {
+     "id": "q004",
+     "repeat": 1,
+     "status": "ok",
+     "start": 1569.206,
+     "time": 13.564,
+     "reported_time": 13.49
+    },
+    {
+     "id": "q012",
+     "repeat": 3,
+     "status": "ok",
+     "start": 1571.383,
+     "time": 12.076,
+     "reported_time": 12.01
+    },
+    {
+     "id": "q003",
+     "repeat": 1,
+     "status": "ok",
+     "start": 1582.77,
+     "time": 36.178,
+     "reported_time": 36.09
+    },
+    {
+     "id": "q010",
+     "repeat": 1,
+     "status": "error",
+     "start": 1583.46,
+     "time": 44.838,
+     "reported_time": null,
+     "detail": "--------------\nSELECT URL, CHAR_LENGTH(URL) AS url_len FROM (SELECT URL FROM (SELECT URL FROM hits WHERE URL <> '' GROUP BY URL ORDER BY COUNT(DISTINCT UserID) DESC, URL LIMIT 30) a EXCEPT SELECT URL FROM (SELECT URL FROM hits WHERE URL <> '' GROUP BY URL ORDER BY COUNT(*) DESC, URL LIMIT 30) b) t O"
+    },
+    {
+     "id": "q074",
+     "repeat": 2,
+     "status": "ok",
+     "start": 1597.877,
+     "time": 13.158,
+     "reported_time": 13.09
+    },
+    {
+     "id": "q003",
+     "repeat": 3,
+     "status": "error",
+     "start": 1611.035,
+     "time": 17.262,
+     "reported_time": null,
+     "detail": "--------------\nSELECT CASE WHEN CHAR_LENGTH(h.SearchPhrase) < 10 THEN 'short' WHEN CHAR_LENGTH(h.SearchPhrase) < 25 THEN 'medium' ELSE 'long' END AS phrase_len, COUNT(*) AS engaged_searches, COUNT(DISTINCT h.UserID) AS users FROM hits h WHERE h.SearchPhrase <> '' AND EXISTS (SELECT 1 FROM hits e WHE"
+    },
+    {
+     "id": "q047",
+     "repeat": 2,
+     "status": "error",
+     "start": 1613.856,
+     "time": 14.442,
+     "reported_time": null,
+     "detail": "--------------\nWITH user_day AS (SELECT UserID, EventDate AS d, COUNT(*) AS c, MAX(IsNotBounce) AS any_nb FROM hits GROUP BY UserID, EventDate), st AS (SELECT d, COUNT(*) AS still_users, SUM(c) AS still_hits FROM user_day WHERE any_nb = 0 AND c >= 5 GROUP BY d), tt AS (SELECT d, COUNT(*) AS users FR"
+    },
+    {
+     "id": "q002",
+     "repeat": 2,
+     "status": "error",
+     "start": 1618.948,
+     "time": 9.349,
+     "reported_time": null,
+     "detail": "--------------\nSELECT CounterID, COUNT(*) AS pages, SUM(CASE WHEN visitors = 1 THEN 1 ELSE 0 END) AS lonely_pages, CAST(SUM(CASE WHEN visitors = 1 THEN 1 ELSE 0 END) AS DOUBLE) / COUNT(*) AS lonely_share FROM (SELECT CounterID, URL, COUNT(DISTINCT UserID) AS visitors FROM hits WHERE URL <> '' GROUP "
+    },
+    {
+     "id": "q025",
+     "repeat": 2,
+     "status": "error",
+     "start": 1644.163,
+     "time": 46.683,
+     "reported_time": null,
+     "detail": "--------------\nWITH hourly AS (SELECT HOUR(EventTime) AS hr, COUNT(*) AS views, COUNT(DISTINCT URL) AS pages, SUM(IsLink) AS links FROM hits GROUP BY HOUR(EventTime)) SELECT * FROM (SELECT 'peak' AS kind, hr, views, pages, links FROM (SELECT hr, views, pages, links FROM hourly ORDER BY views DESC, h"
+    },
+    {
+     "id": "q002",
+     "repeat": 1,
+     "status": "error",
+     "start": 1644.164,
+     "time": 46.684,
+     "reported_time": null,
+     "detail": "--------------\nSELECT CounterID, COUNT(*) AS pages, SUM(CASE WHEN visitors = 1 THEN 1 ELSE 0 END) AS lonely_pages, CAST(SUM(CASE WHEN visitors = 1 THEN 1 ELSE 0 END) AS DOUBLE) / COUNT(*) AS lonely_share FROM (SELECT CounterID, URL, COUNT(DISTINCT UserID) AS visitors FROM hits WHERE URL <> '' GROUP "
+    },
+    {
+     "id": "q071",
+     "repeat": 2,
+     "status": "error",
+     "start": 1644.164,
+     "time": 46.684,
+     "reported_time": null,
+     "detail": "--------------\nWITH firsts AS (SELECT UserID, MIN(EventTime) AS first_time FROM hits WHERE EventDate = '2013-07-15' GROUP BY UserID) SELECT h.URL AS entry_url, COUNT(*) AS entries, COUNT(DISTINCT h.UserID) AS users FROM hits h JOIN firsts f ON h.UserID = f.UserID AND h.EventTime = f.first_time WHERE"
+    },
+    {
+     "id": "q033",
+     "repeat": 2,
+     "status": "error",
+     "start": 1644.164,
+     "time": 46.683,
+     "reported_time": null,
+     "detail": "--------------\nWITH ud AS (SELECT UserID, DAY(EventDate) AS dom FROM hits GROUP BY UserID, EventDate), isl AS (SELECT UserID, dom - ROW_NUMBER() OVER (PARTITION BY UserID ORDER BY dom) AS grp FROM ud), streaks AS (SELECT UserID, grp, COUNT(*) AS len FROM isl GROUP BY UserID, grp) SELECT len, COUNT(*"
+    },
+    {
+     "id": "q064",
+     "repeat": 3,
+     "status": "ok",
+     "start": 1709.307,
+     "time": 10.554,
+     "reported_time": 10.51
+    },
+    {
+     "id": "q049",
+     "repeat": 3,
+     "status": "ok",
+     "start": 1709.307,
+     "time": 13.835,
+     "reported_time": 13.79
+    },
+    {
+     "id": "q035",
+     "repeat": 1,
+     "status": "ok",
+     "start": 1709.307,
+     "time": 20.897,
+     "reported_time": 20.85
+    },
+    {
+     "id": "q010",
+     "repeat": 2,
+     "status": "error",
+     "start": 1709.307,
+     "time": 41.604,
+     "reported_time": null,
+     "detail": "--------------\nSELECT URL, CHAR_LENGTH(URL) AS url_len FROM (SELECT URL FROM (SELECT URL FROM hits WHERE URL <> '' GROUP BY URL ORDER BY COUNT(DISTINCT UserID) DESC, URL LIMIT 30) a EXCEPT SELECT URL FROM (SELECT URL FROM hits WHERE URL <> '' GROUP BY URL ORDER BY COUNT(*) DESC, URL LIMIT 30) b) t O"
+    },
+    {
+     "id": "q092",
+     "repeat": 3,
+     "status": "ok",
+     "start": 1719.862,
+     "time": 8.893,
+     "reported_time": 8.79
+    },
+    {
+     "id": "q031",
+     "repeat": 2,
+     "status": "error",
+     "start": 1723.143,
+     "time": 27.768,
+     "reported_time": null,
+     "detail": "--------------\nSELECT URLCategoryID, COUNT(*) AS hits_total, SUM(CASE WHEN URL LIKE '%?%' THEN 1 ELSE 0 END) AS with_query, SUM(CASE WHEN URL LIKE '%.html%' THEN 1 ELSE 0 END) AS html_pages, SUM(CASE WHEN URL LIKE 'https://%' THEN 1 ELSE 0 END) AS secure_pages, AVG(CHAR_LENGTH(URL)) AS avg_url_len F"
+    },
+    {
+     "id": "q019",
+     "repeat": 3,
+     "status": "error",
+     "start": 1728.756,
+     "time": 22.153,
+     "reported_time": null,
+     "detail": "--------------\nSELECT CASE WHEN span_min = 0 THEN 1 WHEN span_min <= 5 THEN 2 WHEN span_min <= 30 THEN 3 WHEN span_min <= 120 THEN 4 ELSE 5 END AS span_band, COUNT(*) AS user_days, AVG(hits_cnt) AS avg_hits, MIN(span_min) AS min_span_minutes, MAX(span_min) AS max_span_minutes FROM (SELECT UserID, Ev"
+    },
+    {
+     "id": "q025",
+     "repeat": 1,
+     "status": "error",
+     "start": 1730.205,
+     "time": 20.706,
+     "reported_time": null,
+     "detail": "--------------\nWITH hourly AS (SELECT HOUR(EventTime) AS hr, COUNT(*) AS views, COUNT(DISTINCT URL) AS pages, SUM(IsLink) AS links FROM hits GROUP BY HOUR(EventTime)) SELECT * FROM (SELECT 'peak' AS kind, hr, views, pages, links FROM (SELECT hr, views, pages, links FROM hourly ORDER BY views DESC, h"
+    },
+    {
+     "id": "q072",
+     "repeat": 2,
+     "status": "ok",
+     "start": 1771.31,
+     "time": 10.723,
+     "reported_time": 10.69
+    },
+    {
+     "id": "q077",
+     "repeat": 1,
+     "status": "ok",
+     "start": 1771.31,
+     "time": 11.898,
+     "reported_time": 11.85
+    },
+    {
+     "id": "q075",
+     "repeat": 3,
+     "status": "ok",
+     "start": 1771.31,
+     "time": 35.464,
+     "reported_time": 35.42
+    },
+    {
+     "id": "q083",
+     "repeat": 3,
+     "status": "error",
+     "start": 1771.31,
+     "time": 70.455,
+     "reported_time": null,
+     "detail": "--------------\nSELECT CONCAT(CAST(TraficSourceID AS STRING), '/', CAST(AdvEngineID AS STRING), '/', CASE WHEN IsMobile = 1 THEN 'mob' ELSE 'desk' END) AS channel_key, COUNT(*) AS n_hits, COUNT(DISTINCT UserID) AS users, AVG(ResponseEndTiming) AS avg_resp_end FROM hits WHERE DontCountHits = 0 GROUP B"
+    },
+    {
+     "id": "q064",
+     "repeat": 2,
+     "status": "ok",
+     "start": 1782.033,
+     "time": 4.359,
+     "reported_time": 4.3
+    },
+    {
+     "id": "q032",
+     "repeat": 2,
+     "status": "ok",
+     "start": 1783.208,
+     "time": 18.469,
+     "reported_time": 18.41
+    },
+    {
+     "id": "q091",
+     "repeat": 2,
+     "status": "ok",
+     "start": 1786.393,
+     "time": 14.498,
+     "reported_time": 14.42
+    },
+    {
+     "id": "q036",
+     "repeat": 2,
+     "status": "ok",
+     "start": 1800.892,
+     "time": 5.27,
+     "reported_time": 5.21
+    },
+    {
+     "id": "q079",
+     "repeat": 2,
+     "status": "ok",
+     "start": 1801.677,
+     "time": 41.723,
+     "reported_time": 41.64
+    },
+    {
+     "id": "q009",
+     "repeat": 3,
+     "status": "error",
+     "start": 1806.162,
+     "time": 42.584,
+     "reported_time": null,
+     "detail": "--------------\nWITH reg AS (SELECT RegionID, COUNT(*) AS hits_cnt, COUNT(DISTINCT UserID) AS users, AVG(DNSTiming) AS dns_mean, SUM(IsMobile) AS mob FROM hits GROUP BY RegionID HAVING COUNT(*) >= 1000), src AS (SELECT RegionID, TraficSourceID, COUNT(*) AS c, ROW_NUMBER() OVER (PARTITION BY RegionID "
+    },
+    {
+     "id": "q050",
+     "repeat": 3,
+     "status": "ok",
+     "start": 1806.774,
+     "time": 12.695,
+     "reported_time": 12.62
+    },
+    {
+     "id": "q084",
+     "repeat": 3,
+     "status": "error",
+     "start": 1819.469,
+     "time": 29.276,
+     "reported_time": null,
+     "detail": "--------------\nSELECT BrowserCountry, COUNT(*) AS hits_total, COUNT(DISTINCT UserID) AS users, SUM(IsMobile) AS mobile_hits FROM hits WHERE BrowserCountry <> '' AND UserID IN (SELECT UserID FROM hits GROUP BY UserID HAVING COUNT(DISTINCT RegionID) >= 3) GROUP BY BrowserCountry ORDER BY hits_total DE"
+    },
+    {
+     "id": "q040",
+     "repeat": 1,
+     "status": "error",
+     "start": 1841.808,
+     "time": 6.938,
+     "reported_time": null,
+     "detail": "--------------\nSELECT dom, hr AS peak_hour, c AS peak_hits FROM (SELECT dom, hr, c, ROW_NUMBER() OVER (PARTITION BY dom ORDER BY c DESC, hr) AS rn FROM (SELECT DAY(EventTime) AS dom, HOUR(EventTime) AS hr, COUNT(*) AS c FROM hits GROUP BY DAY(EventTime), HOUR(EventTime)) AS a) AS b WHERE rn = 1 ORDE"
+    },
+    {
+     "id": "q026",
+     "repeat": 1,
+     "status": "error",
+     "start": 1843.4,
+     "time": 5.344,
+     "reported_time": null,
+     "detail": "--------------\nWITH us AS (SELECT UserID, TraficSourceID, COUNT(*) AS c, SUM(CASE WHEN IsMobile = 1 THEN 1 ELSE 0 END) AS mob FROM hits GROUP BY UserID, TraficSourceID), seg AS (SELECT TraficSourceID, c, CASE WHEN SUM(mob) OVER (PARTITION BY UserID) = 0 THEN 'desktop_only' WHEN SUM(mob) OVER (PARTIT"
+    },
+    {
+     "id": "q068",
+     "repeat": 3,
+     "status": "ok",
+     "start": 1868.531,
+     "time": 11.577,
+     "reported_time": 11.54
+    },
+    {
+     "id": "q055",
+     "repeat": 2,
+     "status": "error",
+     "start": 1868.531,
+     "time": 30.456,
+     "reported_time": null,
+     "detail": "--------------\nSELECT words, COUNT(*) AS c, COUNT(DISTINCT SearchPhrase) AS phrases FROM (SELECT SearchPhrase, CHAR_LENGTH(SearchPhrase) - CHAR_LENGTH(REPLACE(SearchPhrase, ' ', '')) + 1 AS words FROM hits WHERE SearchPhrase <> '') t GROUP BY words ORDER BY words LIMIT 100\n--------------\n\nERROR 1105"
+    },
+    {
+     "id": "q084",
+     "repeat": 2,
+     "status": "error",
+     "start": 1868.531,
+     "time": 30.456,
+     "reported_time": null,
+     "detail": "--------------\nSELECT BrowserCountry, COUNT(*) AS hits_total, COUNT(DISTINCT UserID) AS users, SUM(IsMobile) AS mobile_hits FROM hits WHERE BrowserCountry <> '' AND UserID IN (SELECT UserID FROM hits GROUP BY UserID HAVING COUNT(DISTINCT RegionID) >= 3) GROUP BY BrowserCountry ORDER BY hits_total DE"
+    },
+    {
+     "id": "q016",
+     "repeat": 3,
+     "status": "error",
+     "start": 1868.532,
+     "time": 30.455,
+     "reported_time": null,
+     "detail": "--------------\nSELECT CASE WHEN gap_s < 0 THEN 'ad_first' WHEN gap_s < 3600 THEN 'lt_1h' WHEN gap_s < 86400 THEN 'lt_1d' ELSE 'ge_1d' END AS gap_bucket, COUNT(*) AS users FROM (SELECT UserID, MIN(CASE WHEN AdvEngineID <> 0 THEN ts END) - MIN(CASE WHEN SearchPhrase <> '' THEN ts END) AS gap_s FROM (S"
+    },
+    {
+     "id": "q097",
+     "repeat": 2,
+     "status": "error",
+     "start": 1880.109,
+     "time": 18.878,
+     "reported_time": null,
+     "detail": "--------------\nWITH first_seen AS (SELECT UserID, MIN(CASE WHEN IsMobile = 1 THEN EventTime END) AS first_mobile, MIN(CASE WHEN IsMobile = 0 THEN EventTime END) AS first_desktop FROM hits GROUP BY UserID), both_dev AS (SELECT UserID, first_mobile, first_desktop FROM first_seen WHERE first_mobile IS "
+    },
+    {
+     "id": "q098",
+     "repeat": 1,
+     "status": "ok",
+     "start": 1915.143,
+     "time": 8.474,
+     "reported_time": 8.43
+    },
+    {
+     "id": "q098",
+     "repeat": 3,
+     "status": "ok",
+     "start": 1915.143,
+     "time": 8.478,
+     "reported_time": 8.44
+    },
+    {
+     "id": "q092",
+     "repeat": 1,
+     "status": "ok",
+     "start": 1915.143,
+     "time": 10.831,
+     "reported_time": 10.79
+    },
+    {
+     "id": "q069",
+     "repeat": 1,
+     "status": "ok",
+     "start": 1915.143,
+     "time": 54.566,
+     "reported_time": 54.52
+    },
+    {
+     "id": "q073",
+     "repeat": 1,
+     "status": "ok",
+     "start": 1923.619,
+     "time": 7.948,
+     "reported_time": 7.86
+    },
+    {
+     "id": "q037",
+     "repeat": 3,
+     "status": "error",
+     "start": 1923.621,
+     "time": 81.987,
+     "reported_time": null,
+     "detail": "--------------\nSELECT LOWER(PageCharset) AS page_charset, CASE WHEN URL LIKE 'https://%' THEN 'https' WHEN URL LIKE 'http://%' THEN 'http' ELSE 'other' END AS proto, COUNT(*) AS hits_cnt, ROUND_BANKERS(AVG(CHAR_LENGTH(URL)), 1) AS avg_url_len, SUM(CASE WHEN URL LIKE '%?%' THEN 1 ELSE 0 END) AS with_"
+    },
+    {
+     "id": "q054",
+     "repeat": 3,
+     "status": "error",
+     "start": 1925.975,
+     "time": 79.634,
+     "reported_time": null,
+     "detail": "--------------\nSELECT segment, COUNT(*) AS hits_cnt, COUNT(DISTINCT UserID) AS users, CAST(SUM(CASE WHEN IsMobile = 1 THEN 1 ELSE 0 END) AS DOUBLE) / COUNT(*) AS mobile_share, AVG(ResponseEndTiming) AS avg_resp FROM (SELECT CASE WHEN b.UserID IS NOT NULL THEN 'buyer' ELSE 'non_buyer' END AS segment,"
+    },
+    {
+     "id": "q067",
+     "repeat": 1,
+     "status": "ok",
+     "start": 1931.567,
+     "time": 10.115,
+     "reported_time": 10.04
+    },
+    {
+     "id": "q005",
+     "repeat": 3,
+     "status": "error",
+     "start": 1941.682,
+     "time": 63.926,
+     "reported_time": null,
+     "detail": "--------------\nSELECT BrowserCountry, COUNT(*) AS hits_total, SUM(IsMobile) AS mobile_hits, SUM(CASE WHEN SilverlightVersion2 > 0 THEN 1 ELSE 0 END) AS silverlight_hits FROM hits WHERE BrowserCountry IN (SELECT BrowserCountry FROM (SELECT BrowserCountry FROM hits WHERE IsMobile = 1 AND BrowserCountr"
+    },
+    {
+     "id": "q058",
+     "repeat": 1,
+     "status": "ok",
+     "start": 1969.709,
+     "time": 4.641,
+     "reported_time": 4.59
+    },
+    {
+     "id": "q026",
+     "repeat": 2,
+     "status": "error",
+     "start": 1974.351,
+     "time": 31.258,
+     "reported_time": null,
+     "detail": "--------------\nWITH us AS (SELECT UserID, TraficSourceID, COUNT(*) AS c, SUM(CASE WHEN IsMobile = 1 THEN 1 ELSE 0 END) AS mob FROM hits GROUP BY UserID, TraficSourceID), seg AS (SELECT TraficSourceID, c, CASE WHEN SUM(mob) OVER (PARTITION BY UserID) = 0 THEN 'desktop_only' WHEN SUM(mob) OVER (PARTIT"
+    },
+    {
+     "id": "q096",
+     "repeat": 3,
+     "status": "ok",
+     "start": 2018.935,
+     "time": 22.309,
+     "reported_time": 22.27
+    },
+    {
+     "id": "q021",
+     "repeat": 1,
+     "status": "ok",
+     "start": 2018.935,
+     "time": 22.326,
+     "reported_time": 22.29
+    },
+    {
+     "id": "q088",
+     "repeat": 2,
+     "status": "ok",
+     "start": 2018.935,
+     "time": 22.399,
+     "reported_time": 22.35
+    },
+    {
+     "id": "q029",
+     "repeat": 1,
+     "status": "ok",
+     "start": 2018.935,
+     "time": 97.723,
+     "reported_time": 97.66
+    },
+    {
+     "id": "q048",
+     "repeat": 2,
+     "status": "ok",
+     "start": 2041.245,
+     "time": 39.566,
+     "reported_time": 39.49
+    },
+    {
+     "id": "q045",
+     "repeat": 2,
+     "status": "error",
+     "start": 2041.262,
+     "time": 75.881,
+     "reported_time": null,
+     "detail": "--------------\nSELECT SearchPhrase, total_hits, peak_day, peak_hits, CAST(peak_hits AS DOUBLE) / total_hits AS peak_share FROM (SELECT SearchPhrase, d AS peak_day, c AS peak_hits, SUM(c) OVER (PARTITION BY SearchPhrase) AS total_hits, ROW_NUMBER() OVER (PARTITION BY SearchPhrase ORDER BY c DESC, d) "
+    },
+    {
+     "id": "q009",
+     "repeat": 1,
+     "status": "error",
+     "start": 2041.335,
+     "time": 75.803,
+     "reported_time": null,
+     "detail": "--------------\nWITH reg AS (SELECT RegionID, COUNT(*) AS hits_cnt, COUNT(DISTINCT UserID) AS users, AVG(DNSTiming) AS dns_mean, SUM(IsMobile) AS mob FROM hits GROUP BY RegionID HAVING COUNT(*) >= 1000), src AS (SELECT RegionID, TraficSourceID, COUNT(*) AS c, ROW_NUMBER() OVER (PARTITION BY RegionID "
+    },
+    {
+     "id": "q095",
+     "repeat": 1,
+     "status": "error",
+     "start": 2080.817,
+     "time": 36.32,
+     "reported_time": null,
+     "detail": "--------------\nSELECT CASE WHEN Params = '' THEN 'empty' WHEN Params LIKE '%=%' THEN 'key_value' WHEN Params LIKE '%,%' THEN 'list' ELSE 'other' END AS params_shape, COUNT(*) AS hits_cnt, ROUND_BANKERS(AVG(CHAR_LENGTH(Params)), 2) AS avg_len, COUNT(DISTINCT URL) AS pages FROM hits GROUP BY params_sh"
+    },
+    {
+     "id": "q056",
+     "repeat": 3,
+     "status": "ok",
+     "start": 2137.59,
+     "time": 18.095,
+     "reported_time": 18.05
+    },
+    {
+     "id": "q020",
+     "repeat": 2,
+     "status": "ok",
+     "start": 2137.59,
+     "time": 18.436,
+     "reported_time": 18.39
+    },
+    {
+     "id": "q023",
+     "repeat": 2,
+     "status": "ok",
+     "start": 2137.59,
+     "time": 18.64,
+     "reported_time": 18.6
+    },
+    {
+     "id": "q020",
+     "repeat": 1,
+     "status": "ok",
+     "start": 2137.59,
+     "time": 20.189,
+     "reported_time": 20.14
+    },
+    {
+     "id": "q069",
+     "repeat": 2,
+     "status": "error",
+     "start": 2155.685,
+     "time": 24.322,
+     "reported_time": null,
+     "detail": "--------------\nSELECT CASE WHEN ParamCurrency = '' THEN '(none)' ELSE UPPER(ParamCurrency) END AS currency, CASE WHEN IsMobile = 1 THEN 'mobile' ELSE 'desktop' END AS device, COUNT(*) AS pv, SUM(CASE WHEN ParamOrderID <> '' THEN 1 ELSE 0 END) AS orders, COUNT(DISTINCT UserID) AS users FROM hits GROU"
+    },
+    {
+     "id": "q086",
+     "repeat": 1,
+     "status": "error",
+     "start": 2156.026,
+     "time": 23.987,
+     "reported_time": null,
+     "detail": "--------------\nSELECT days_active, users, SUM(users) OVER (ORDER BY days_active DESC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS users_at_least FROM (SELECT days_active, COUNT(*) AS users FROM (SELECT UserID, COUNT(DISTINCT EventDate) AS days_active FROM hits GROUP BY UserID) u GROUP BY day"
+    },
+    {
+     "id": "q045",
+     "repeat": 1,
+     "status": "error",
+     "start": 2156.23,
+     "time": 23.78,
+     "reported_time": null,
+     "detail": "--------------\nSELECT SearchPhrase, total_hits, peak_day, peak_hits, CAST(peak_hits AS DOUBLE) / total_hits AS peak_share FROM (SELECT SearchPhrase, d AS peak_day, c AS peak_hits, SUM(c) OVER (PARTITION BY SearchPhrase) AS total_hits, ROW_NUMBER() OVER (PARTITION BY SearchPhrase ORDER BY c DESC, d) "
+    },
+    {
+     "id": "q004",
+     "repeat": 2,
+     "status": "ok",
+     "start": 2157.779,
+     "time": 15.247,
+     "reported_time": 15.14
+    },
+    {
+     "id": "q079",
+     "repeat": 3,
+     "status": "error",
+     "start": 2173.034,
+     "time": 6.976,
+     "reported_time": null,
+     "detail": "--------------\nWITH social AS (SELECT UserID, MIN(EventTime) AS first_social FROM hits WHERE SocialSourceNetworkID <> 0 GROUP BY UserID), srch AS (SELECT UserID, MIN(EventTime) AS first_search FROM hits WHERE SearchPhrase <> '' GROUP BY UserID) SELECT path, COUNT(*) AS users FROM (SELECT CASE WHEN s"
+    },
+    {
+     "id": "q060",
+     "repeat": 3,
+     "status": "ok",
+     "start": 2197.38,
+     "time": 32.789,
+     "reported_time": 32.73
+    },
+    {
+     "id": "q054",
+     "repeat": 2,
+     "status": "ok",
+     "start": 2197.38,
+     "time": 58.329,
+     "reported_time": 58.29
+    },
+    {
+     "id": "q024",
+     "repeat": 2,
+     "status": "ok",
+     "start": 2197.38,
+     "time": 71.873,
+     "reported_time": 71.82
+    },
+    {
+     "id": "q009",
+     "repeat": 2,
+     "status": "ok",
+     "start": 2197.38,
+     "time": 75.329,
+     "reported_time": 75.28
+    },
+    {
+     "id": "q068",
+     "repeat": 2,
+     "status": "ok",
+     "start": 2230.173,
+     "time": 9.257,
+     "reported_time": 9.2
+    },
+    {
+     "id": "q085",
+     "repeat": 2,
+     "status": "ok",
+     "start": 2239.43,
+     "time": 90.634,
+     "reported_time": 90.59
+    },
+    {
+     "id": "q063",
+     "repeat": 1,
+     "status": "error",
+     "start": 2255.709,
+     "time": 149.967,
+     "reported_time": null,
+     "detail": "--------------\nSELECT IsMobile, COUNT(*) AS counters, SUM(CASE WHEN avg_resp > 1000 THEN 1 ELSE 0 END) AS slow_counters, MAX(avg_resp) AS worst_counter_avg, AVG(hits_cnt) AS mean_hits_per_counter, MAX(hits_cnt) AS max_hits FROM (SELECT IsMobile, CounterID, AVG(ResponseEndTiming) AS avg_resp, COUNT(*"
+    },
+    {
+     "id": "q085",
+     "repeat": 3,
+     "status": "ok",
+     "start": 2269.253,
+     "time": 107.642,
+     "reported_time": 107.58
+    },
+    {
+     "id": "q023",
+     "repeat": 3,
+     "status": "ok",
+     "start": 2272.71,
+     "time": 9.359,
+     "reported_time": 9.31
+    },
+    {
+     "id": "q073",
+     "repeat": 3,
+     "status": "ok",
+     "start": 2282.068,
+     "time": 4.279,
+     "reported_time": 4.24
+    },
+    {
+     "id": "q064",
+     "repeat": 1,
+     "status": "ok",
+     "start": 2286.348,
+     "time": 2.447,
+     "reported_time": 2.38
+    },
+    {
+     "id": "q084",
+     "repeat": 1,
+     "status": "ok",
+     "start": 2288.795,
+     "time": 32.466,
+     "reported_time": 32.41
+    },
+    {
+     "id": "q062",
+     "repeat": 3,
+     "status": "error",
+     "start": 2321.261,
+     "time": 84.415,
+     "reported_time": null,
+     "detail": "--------------\nWITH pv AS (SELECT URL AS page, COUNT(*) AS views FROM hits WHERE URL <> '' GROUP BY URL ORDER BY views DESC, page LIMIT 1000), outflow AS (SELECT Referer AS page, COUNT(*) AS clicks_out FROM hits WHERE Referer <> '' AND Referer IN (SELECT page FROM pv) GROUP BY Referer) SELECT pv.pag"
+    },
+    {
+     "id": "q025",
+     "repeat": 3,
+     "status": "error",
+     "start": 2330.064,
+     "time": 75.613,
+     "reported_time": null,
+     "detail": "--------------\nWITH hourly AS (SELECT HOUR(EventTime) AS hr, COUNT(*) AS views, COUNT(DISTINCT URL) AS pages, SUM(IsLink) AS links FROM hits GROUP BY HOUR(EventTime)) SELECT * FROM (SELECT 'peak' AS kind, hr, views, pages, links FROM (SELECT hr, views, pages, links FROM hourly ORDER BY views DESC, h"
+    },
+    {
+     "id": "q058",
+     "repeat": 2,
+     "status": "error",
+     "start": 2376.895,
+     "time": 28.781,
+     "reported_time": null,
+     "detail": "--------------\nWITH daily AS (SELECT CAST(EXTRACT(DAY FROM EventDate) AS INT) AS d, CAST(SUM(CASE WHEN IsMobile = 1 THEN 1 ELSE 0 END) AS BIGINT) AS mob, CAST(SUM(CASE WHEN IsMobile = 0 THEN 1 ELSE 0 END) AS BIGINT) AS desk FROM hits GROUP BY CAST(EXTRACT(DAY FROM EventDate) AS INT)), deltas AS (SEL"
+    },
+    {
+     "id": "q065",
+     "repeat": 2,
+     "status": "ok",
+     "start": 2421.405,
+     "time": 43.232,
+     "reported_time": 43.18
+    },
+    {
+     "id": "q005",
+     "repeat": 2,
+     "status": "ok",
+     "start": 2421.405,
+     "time": 60.992,
+     "reported_time": 60.96
+    },
+    {
+     "id": "q033",
+     "repeat": 3,
+     "status": "ok",
+     "start": 2421.405,
+     "time": 63.86,
+     "reported_time": 63.83
+    },
+    {
+     "id": "q037",
+     "repeat": 2,
+     "status": "ok",
+     "start": 2421.405,
+     "time": 114.068,
+     "reported_time": 114.03
+    },
+    {
+     "id": "q069",
+     "repeat": 3,
+     "status": "ok",
+     "start": 2464.638,
+     "time": 70.497,
+     "reported_time": 70.42
+    },
+    {
+     "id": "q038",
+     "repeat": 1,
+     "status": "ok",
+     "start": 2482.398,
+     "time": 28.422,
+     "reported_time": 28.35
+    },
+    {
+     "id": "q044",
+     "repeat": 1,
+     "status": "ok",
+     "start": 2485.266,
+     "time": 49.859,
+     "reported_time": 49.74
+    },
+    {
+     "id": "q062",
+     "repeat": 1,
+     "status": "error",
+     "start": 2510.82,
+     "time": 69.101,
+     "reported_time": null,
+     "detail": "--------------\nWITH pv AS (SELECT URL AS page, COUNT(*) AS views FROM hits WHERE URL <> '' GROUP BY URL ORDER BY views DESC, page LIMIT 1000), outflow AS (SELECT Referer AS page, COUNT(*) AS clicks_out FROM hits WHERE Referer <> '' AND Referer IN (SELECT page FROM pv) GROUP BY Referer) SELECT pv.pag"
+    },
+    {
+     "id": "q040",
+     "repeat": 2,
+     "status": "ok",
+     "start": 2535.136,
+     "time": 10.556,
+     "reported_time": 10.49
+    },
+    {
+     "id": "q019",
+     "repeat": 1,
+     "status": "ok",
+     "start": 2535.136,
+     "time": 24.848,
+     "reported_time": 24.77
+    },
+    {
+     "id": "q027",
+     "repeat": 2,
+     "status": "ok",
+     "start": 2535.473,
+     "time": 29.482,
+     "reported_time": 29.41
+    },
+    {
+     "id": "q078",
+     "repeat": 2,
+     "status": "error",
+     "start": 2545.692,
+     "time": 34.228,
+     "reported_time": null,
+     "detail": "--------------\nWITH t AS (SELECT SearchEngineID, Title, COUNT(DISTINCT UserID) AS u, COUNT(*) AS c FROM hits WHERE SearchEngineID <> 0 AND Title <> '' GROUP BY SearchEngineID, Title), r AS (SELECT SearchEngineID, Title, u, c, ROW_NUMBER() OVER (PARTITION BY SearchEngineID ORDER BY u DESC, c DESC, Ti"
+    },
+    {
+     "id": "q070",
+     "repeat": 1,
+     "status": "error",
+     "start": 2559.984,
+     "time": 19.935,
+     "reported_time": null,
+     "detail": "--------------\nSELECT TraficSourceID, ResolutionWidth, users, rn FROM (SELECT TraficSourceID, ResolutionWidth, users, ROW_NUMBER() OVER (PARTITION BY TraficSourceID ORDER BY users DESC, ResolutionWidth) AS rn FROM (SELECT TraficSourceID, ResolutionWidth, COUNT(DISTINCT UserID) AS users FROM hits WHE"
+    },
+    {
+     "id": "q095",
+     "repeat": 3,
+     "status": "error",
+     "start": 2564.956,
+     "time": 14.964,
+     "reported_time": null,
+     "detail": "--------------\nSELECT CASE WHEN Params = '' THEN 'empty' WHEN Params LIKE '%=%' THEN 'key_value' WHEN Params LIKE '%,%' THEN 'list' ELSE 'other' END AS params_shape, COUNT(*) AS hits_cnt, ROUND_BANKERS(AVG(CHAR_LENGTH(Params)), 2) AS avg_len, COUNT(DISTINCT URL) AS pages FROM hits GROUP BY params_sh"
+    },
+    {
+     "id": "q036",
+     "repeat": 1,
+     "status": "ok",
+     "start": 2595.675,
+     "time": 9.472,
+     "reported_time": 9.42
+    },
+    {
+     "id": "q049",
+     "repeat": 1,
+     "status": "ok",
+     "start": 2595.675,
+     "time": 11.837,
+     "reported_time": 11.79
+    },
+    {
+     "id": "q068",
+     "repeat": 1,
+     "status": "ok",
+     "start": 2595.675,
+     "time": 12.467,
+     "reported_time": 12.42
+    },
+    {
+     "id": "q038",
+     "repeat": 3,
+     "status": "ok",
+     "start": 2595.675,
+     "time": 36.759,
+     "reported_time": 36.71
+    },
+    {
+     "id": "q060",
+     "repeat": 1,
+     "status": "ok",
+     "start": 2605.148,
+     "time": 47.894,
+     "reported_time": 47.8
+    },
+    {
+     "id": "q035",
+     "repeat": 2,
+     "status": "ok",
+     "start": 2607.512,
+     "time": 26.475,
+     "reported_time": 26.41
+    },
+    {
+     "id": "q053",
+     "repeat": 3,
+     "status": "error",
+     "start": 2608.142,
+     "time": 66.023,
+     "reported_time": null,
+     "detail": "--------------\nWITH w1 AS (SELECT URL, COUNT(*) AS v1 FROM hits WHERE URL <> '' AND EventDate BETWEEN '2013-07-01' AND '2013-07-07' GROUP BY URL), w4 AS (SELECT URL, COUNT(*) AS v4 FROM hits WHERE URL <> '' AND EventDate BETWEEN '2013-07-22' AND '2013-07-28' GROUP BY URL), r1 AS (SELECT URL, v1, ROW"
+    },
+    {
+     "id": "q071",
+     "repeat": 3,
+     "status": "error",
+     "start": 2632.434,
+     "time": 41.735,
+     "reported_time": null,
+     "detail": "--------------\nWITH firsts AS (SELECT UserID, MIN(EventTime) AS first_time FROM hits WHERE EventDate = '2013-07-15' GROUP BY UserID) SELECT h.URL AS entry_url, COUNT(*) AS entries, COUNT(DISTINCT h.UserID) AS users FROM hits h JOIN firsts f ON h.UserID = f.UserID AND h.EventTime = f.first_time WHERE"
+    },
+    {
+     "id": "q039",
+     "repeat": 1,
+     "status": "error",
+     "start": 2633.988,
+     "time": 39.203,
+     "reported_time": null,
+     "detail": "--------------\nSELECT TraficSourceID, COUNT(*) AS days, SUM(CASE WHEN rnk = 1 THEN 1 ELSE 0 END) AS days_on_top, AVG(rnk) AS avg_rank, MIN(rnk) AS best_rank FROM (SELECT d, TraficSourceID, DENSE_RANK() OVER (PARTITION BY d ORDER BY users DESC) AS rnk FROM (SELECT EventDate AS d, TraficSourceID, COUN"
+    },
+    {
+     "id": "q046",
+     "repeat": 1,
+     "status": "error",
+     "start": 2653.042,
+     "time": 21.122,
+     "reported_time": null,
+     "detail": "--------------\nSELECT TraficSourceID, COUNT(*) AS n_hits, COUNT(DISTINCT FUniqID) AS cookies, COUNT(DISTINCT UserID) AS users FROM hits WHERE FUniqID <> 0 AND FUniqID IN (SELECT FUniqID FROM hits WHERE FUniqID <> 0 GROUP BY FUniqID HAVING SUM(CASE WHEN AdvEngineID <> 0 THEN 1 ELSE 0 END) > 0 AND SUM"
+    },
+    {
+     "id": "q041",
+     "repeat": 2,
+     "status": "ok",
+     "start": 2694.955,
+     "time": 35.894,
+     "reported_time": 35.85
+    },
+    {
+     "id": "q060",
+     "repeat": 2,
+     "status": "ok",
+     "start": 2694.955,
+     "time": 50.637,
+     "reported_time": 50.58
+    },
+    {
+     "id": "q053",
+     "repeat": 1,
+     "status": "error",
+     "start": 2694.955,
+     "time": 78.091,
+     "reported_time": null,
+     "detail": "--------------\nWITH w1 AS (SELECT URL, COUNT(*) AS v1 FROM hits WHERE URL <> '' AND EventDate BETWEEN '2013-07-01' AND '2013-07-07' GROUP BY URL), w4 AS (SELECT URL, COUNT(*) AS v4 FROM hits WHERE URL <> '' AND EventDate BETWEEN '2013-07-22' AND '2013-07-28' GROUP BY URL), r1 AS (SELECT URL, v1, ROW"
+    },
+    {
+     "id": "q095",
+     "repeat": 2,
+     "status": "error",
+     "start": 2694.955,
+     "time": 78.093,
+     "reported_time": null,
+     "detail": "--------------\nSELECT CASE WHEN Params = '' THEN 'empty' WHEN Params LIKE '%=%' THEN 'key_value' WHEN Params LIKE '%,%' THEN 'list' ELSE 'other' END AS params_shape, COUNT(*) AS hits_cnt, ROUND_BANKERS(AVG(CHAR_LENGTH(Params)), 2) AS avg_len, COUNT(DISTINCT URL) AS pages FROM hits GROUP BY params_sh"
+    },
+    {
+     "id": "q079",
+     "repeat": 1,
+     "status": "error",
+     "start": 2730.851,
+     "time": 42.205,
+     "reported_time": null,
+     "detail": "--------------\nWITH social AS (SELECT UserID, MIN(EventTime) AS first_social FROM hits WHERE SocialSourceNetworkID <> 0 GROUP BY UserID), srch AS (SELECT UserID, MIN(EventTime) AS first_search FROM hits WHERE SearchPhrase <> '' GROUP BY UserID) SELECT path, COUNT(*) AS users FROM (SELECT CASE WHEN s"
+    },
+    {
+     "id": "q029",
+     "repeat": 2,
+     "status": "error",
+     "start": 2745.592,
+     "time": 27.456,
+     "reported_time": null,
+     "detail": "--------------\nWITH f AS (SELECT UserID, MIN(EventDate) AS first_day FROM hits GROUP BY UserID) SELECT CASE WHEN h.EventDate = f.first_day THEN 'first_day' ELSE 'returning' END AS phase, h.IsMobile AS is_mobile, COUNT(*) AS c, COUNT(DISTINCT h.UserID) AS users, AVG(h.IsNotBounce) AS engage_rate FROM"
+    },
+    {
+     "id": "q081",
+     "repeat": 1,
+     "status": "ok",
+     "start": 2793.816,
+     "time": 13.093,
+     "reported_time": 13.05
+    },
+    {
+     "id": "q018",
+     "repeat": 2,
+     "status": "ok",
+     "start": 2793.816,
+     "time": 14.923,
+     "reported_time": 14.89
+    }
+   ]
+  },
+  {
    "directory": "starrocks",
    "system": "StarRocks",
    "machine": "c6a.4xlarge",
@@ -4192,7 +7250,7 @@
    "data_size_after": 2566871,
    "total_time": 2.721,
    "penalized_time": 44102.721,
-   "geomean": 5.6798,
+   "geomean": 14.2135,
    "counts": {
     "wrong": 294,
     "unverified": 6
@@ -7406,11 +10464,6 @@
  ],
  "missing": [
   {
-   "directory": "doris",
-   "machine": "c6a.4xlarge",
-   "error": "the run failed without a result"
-  },
-  {
    "directory": "duckdb",
    "machine": null,
    "error": "no result and no log yet"
@@ -7424,15 +10477,17 @@
    "restarts": 0,
    "crashed": 0,
    "timeouts": 0,
-   "random_gap": 5.508781058417709,
+   "random_gap": 13.462768139965323,
    "standard_gap": 5.399082611926516,
    "standard_date": "2026-11-12",
-   "widening": 1.020317978881981,
-   "passes": true,
-   "reasons": [],
+   "widening": 2.4935288284395227,
+   "passes": false,
+   "reasons": [
+    "the gap to ClickHouse widens 2.5 times"
+   ],
    "challenger_passes": true,
    "challenger_reasons": [],
-   "level": "production",
+   "level": "challenger",
    "demote": false
   },
   {
@@ -7459,20 +10514,20 @@
    "machine": "c6a.4xlarge",
    "directory": "doris",
    "category": "enthusiast",
-   "restarts": null,
-   "crashed": null,
-   "timeouts": null,
-   "random_gap": null,
-   "standard_gap": null,
-   "standard_date": null,
-   "widening": null,
+   "restarts": 29,
+   "crashed": 0,
+   "timeouts": 0,
+   "random_gap": 5.582413961501884,
+   "standard_gap": 5.880155211706727,
+   "standard_date": "2026-11-13",
+   "widening": 0.9493650695457709,
    "passes": false,
    "reasons": [
-    "no result: the run failed without a result"
+    "went down 29 times"
    ],
    "challenger_passes": false,
    "challenger_reasons": [
-    "no result"
+    "went down 29 times"
    ],
    "level": "enthusiast",
    "demote": false
