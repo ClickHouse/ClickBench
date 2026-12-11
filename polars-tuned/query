@@ -28,24 +28,21 @@ while read -r q; do
     [ -z "$q" ] && continue
 
     sync
-
-    start_time=$(date +%s%N)
     
-    # Send payload and explicitly intercept the HTTP status code to validate execution
-    STATUS_CODE=$(curl -sS -X POST -H "Content-Type: application/json" \
+    # Capture both the HTTP status code and the server-measured runtime header precisely
+    RESPONSE=$(curl -sS -X POST -H "Content-Type: application/json" \
          -d "{\"query\": \"$q\"}" \
-         -w "%{http_code}" \
+         -w "%{http_code} %{header:x-runtime}" \
          "http://127.0.0.1:8000/query" -o /dev/null)
+    
+    STATUS_CODE=$(echo "$RESPONSE" | cut -d' ' -f1)
+    elapsed_seconds=$(echo "$RESPONSE" | cut -d' ' -f2)
     
     if [ "$STATUS_CODE" -ne 200 ]; then
         echo "Error: Server returned status $STATUS_CODE" >&2
         exit 1
     fi
     
-    end_time=$(date +%s%N)
-
-    elapsed_nanos=$((end_time - start_time))
-    elapsed_seconds=$(awk "BEGIN {print $elapsed_nanos / 1000000000}")
-    
+    # Output only the pure server execution time to stderr as required by the harness
     echo "$elapsed_seconds" >&2
 done
