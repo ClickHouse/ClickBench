@@ -1,5 +1,6 @@
 import os
 import gc
+import time
 from datetime import date
 from fastapi import FastAPI, Body
 from fastapi.responses import PlainTextResponse
@@ -50,10 +51,15 @@ def execute_pipeline(payload: dict = Body(...)):
     expr_str = payload.get("query", "").strip()
     
     if expr_str:
+        # Measure only the pure execution runtime of the Polars engine evaluation
+        start_time = time.perf_counter()
         res = eval(expr_str)
-        return str(res)
+        elapsed = time.perf_counter() - start_time
         
-    return ""
+        # Return the result string and pass the execution time inside the X-Runtime header
+        return PlainTextResponse(str(res), status_code=200, headers={"X-Runtime": f"{elapsed:.6f}"})
+        
+    return PlainTextResponse("", status_code=200, headers={"X-Runtime": "0.000000"})
 
 if __name__ == "__main__":
     uvicorn.run(app, host="127.0.0.1", port=8000, log_level="warning")
