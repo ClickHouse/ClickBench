@@ -263,6 +263,7 @@ The "Combined" metric summarizes all the results as a weighted geometric mean wi
 
 Every system is assigned a category, set by the `category` field of its `template.json` and applied to all of its results.
 The dashboard has a "Category" selector; Enthusiast and Joke entries are hidden by default.
+Selecting Production in it selects Elite as well, because every Elite system meets the Production requirements.
 
 **Joke**:
 - cheating on benchmarks.
