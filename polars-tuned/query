@@ -4,10 +4,10 @@
 # ==============================================================================
 set -euo pipefail
 
-# 1. Inject performance-critical allocator and runtime environment variables
+# 1. Inject performance-critical allocator and hardware-exact threading maps
 export LD_BIND_NOW=1
-export POLARS_MAX_THREADS=95
-export RAYON_NUM_THREADS=95
+export POLARS_MAX_THREADS=96
+export RAYON_NUM_THREADS=96
 export POLARS_FORCE_IO_URING=1
 export POLARS_FORCE_SQPOLL=1
 
@@ -33,7 +33,7 @@ while read -r q; do
     RESPONSE=$(curl -sS -X POST -H "Content-Type: application/json" \
          -d "{\"query\": \"$q\"}" \
          -w "%{http_code} %{header:x-runtime}" \
-         "http://127.0.0.1:8000/query" -o /dev/null)
+         "http://127.0.0" -o /dev/null)
     
     STATUS_CODE=$(echo "$RESPONSE" | cut -d' ' -f1)
     elapsed_seconds=$(echo "$RESPONSE" | cut -d' ' -f2)
