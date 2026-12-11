@@ -59,13 +59,8 @@ fi
 read -r -a files <<< "${RANDOM_SOURCE_FILES}"
 nfiles=${#files[@]}
 
-if [ -z "${RANDOM_PARALLEL:-}" ]; then
-    # A generator takes about 1 GB with a model of 2M rows.
-    mem_gb=$(awk '/MemAvailable/ { print int($2 / 1024 / 1024) }' /proc/meminfo)
-    RANDOM_PARALLEL=$(( mem_gb / 2 ))
-    [ "${RANDOM_PARALLEL}" -gt "$(nproc)" ] && RANDOM_PARALLEL=$(nproc)
-    [ "${RANDOM_PARALLEL}" -lt 1 ] && RANDOM_PARALLEL=1
-fi
+# A generator takes about 1 GB with a model of 2M rows.
+: "${RANDOM_PARALLEL:=$(parallel_by_memory 2)}"
 echo "Generating ${RANDOM_ROWS} rows from ${nfiles} source files, ${RANDOM_PARALLEL} at once"
 
 source "${RANDOM_DIR}/../lib/dataset-bucket.sh"

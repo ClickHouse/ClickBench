@@ -29,6 +29,17 @@ logical_structure() {
     rm -f "${TMPDIR:-/tmp}/random-describe.$$.sql"
 }
 
+# How many processes that take <GiB> each to run at once: as many as fit into
+# the available memory, at most one per CPU, at least one.
+parallel_by_memory() {
+    local each_gb="$1" mem_gb n
+    mem_gb=$(awk '/MemAvailable/ { print int($2 / 1024 / 1024) }' /proc/meminfo)
+    n=$(( mem_gb / each_gb ))
+    [ "${n}" -gt "$(nproc)" ] && n=$(nproc)
+    [ "${n}" -lt 1 ] && n=1
+    echo "${n}"
+}
+
 # Downloads the pinned ClickHouse release for this architecture.
 install_random_clickhouse() {
     local version="$1"
