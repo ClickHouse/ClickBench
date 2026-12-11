@@ -1,0 +1,92 @@
+#!/bin/bash
+set -eu
+
+PGVERSION=${PGVERSION:-17}
+PG_LAMINA_VERSION=${PG_LAMINA_VERSION:-v0.2.0}
+PG_LAMINA_RELEASE_BASE_URL=${PG_LAMINA_RELEASE_BASE_URL:-https://github.com/justusepostgres/pg_lamina/releases/download/${PG_LAMINA_VERSION}}
+
+export DEBIAN_FRONTEND=noninteractive
+
+sudo apt-get update -y
+sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+    ca-certificates curl gnupg postgresql-common
+sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+
+sudo apt-get update -y
+sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+    "postgresql-${PGVERSION}"
+
+ARCH=$(dpkg --print-architecture)
+TARBALL="pg_lamina-${PG_LAMINA_VERSION}-pg${PGVERSION}-ubuntu24.04-${ARCH}.tar.gz"
+TMP_DIR=$(mktemp -d)
+trap 'rm -rf "$TMP_DIR"' EXIT
+
+curl -fsSL -o "${TMP_DIR}/${TARBALL}" "${PG_LAMINA_RELEASE_BASE_URL}/${TARBALL}"
+curl -fsSL -o "${TMP_DIR}/SHA256SUMS" "${PG_LAMINA_RELEASE_BASE_URL}/SHA256SUMS"
+(
+    cd "$TMP_DIR"
+    sha256sum --ignore-missing --check SHA256SUMS
+    tar -xzf "${TARBALL}"
+    sudo bash "pg_lamina-${PG_LAMINA_VERSION}-pg${PGVERSION}-ubuntu24.04-${ARCH}/install.sh"
+)
+
+memory=$(awk '/MemTotal/ {print $2}' /proc/meminfo)
+memory_mb=$((memory / 1024))
+threads=$(nproc)
+cpus=$((threads / 2))
+if [ "$cpus" -lt 1 ]; then
+    cpus=1
+fi
+shared_buffers=$((memory / 4))
+if [ "$shared_buffers" -gt 2097152 ]; then
+    shared_buffers=2097152
+fi
+effective_cache_size=$((memory - shared_buffers))
+max_worker_processes=$((threads + 15))
+
+# Per-query DataFusion execution pool: scale with host RAM while leaving
+# headroom for 10 concurrent sessions in ClickBench's QPS phase.
+lamina_memory_mb=$((memory_mb / 8))
+if [ "$lamina_memory_mb" -lt 1024 ]; then
+    lamina_memory_mb=1024
+elif [ "$lamina_memory_mb" -gt 4096 ]; then
+    lamina_memory_mb=4096
+fi
+
+sudo tee "/etc/postgresql/${PGVERSION}/main/conf.d/clickbench.conf" >/dev/null <<EOF
+shared_preload_libraries = 'pg_lamina'
+shared_buffers = ${shared_buffers}kB
+max_worker_processes = ${max_worker_processes}
+max_parallel_workers = ${threads}
+max_parallel_maintenance_workers = ${cpus}
+max_parallel_workers_per_gather = ${cpus}
+wal_level = minimal
+max_wal_senders = 0
+max_wal_size = 2GB
+min_wal_size = 80MB
+work_mem = 64MB
+effective_cache_size = ${effective_cache_size}kB
+
+# pg_lamina hardware sizing
+# (all cross-query result/filter caches remain disabled at their defaults).
+lamina.query_workers = ${threads}
+lamina.memory_limit_mb = ${lamina_memory_mb}
+
+# Tuning: the settings below differ from the defaults of pg_lamina
+# (larger caches, and ten execution features that are off by default).
+# They are the reason for "tuned": "yes" in template.json.
+lamina.metadata_cache_mb = 128
+lamina.statistics_cache_mb = 64
+lamina.fair_spill_pool = on
+lamina.packed_spill_sort = on
+lamina.dictionary_filter = on
+lamina.encoded_counts = on
+lamina.direct_statistics = on
+lamina.exact_top_count = on
+lamina.parent_bucket_topk = on
+lamina.integer_prepass = on
+lamina.late_materialization = on
+lamina.timestamp_window = on
+EOF
+
+sudo systemctl restart "postgresql@${PGVERSION}-main"
