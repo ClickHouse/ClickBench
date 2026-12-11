@@ -82,7 +82,13 @@ load_budget="${RAVEL_LOAD_MEMORY_BYTES-$tier_budget}"
 group_blocks="${RAVEL_GROUP_TARGET_BLOCKS-$tier_groups}"
 echo "load: MemTotal ${mem_kb} kB, pipeline depth ${RAVEL_PIPELINE_DEPTH:-$tier_depth}, read cursors ${RAVEL_READ_CURSORS:-$tier_cursors}, memory budget ${load_budget:-derived}, target ${RAVEL_TARGET_BYTES:-$tier_target}, group blocks ${group_blocks:-default}" >&2
 
+# --no-declared-stat-aggregates: since v0.37.0 the load would otherwise write
+# each typed integer column's sum and count of zero values into every commit
+# record, and q2, q3, q4 and q30 would be answered from them without reading a
+# data object. That is pre-aggregation under this benchmark's rules, so this
+# entry withholds them and those statements scan. ../ravel-tuned keeps them.
 "$RAVEL_CLI" --store s3 --s3-auth static load \
+    --no-declared-stat-aggregates \
     --parquet "$PARQUET" \
     --tenant "$RAVEL_TENANT" \
     --mapping "$MAPPING" \

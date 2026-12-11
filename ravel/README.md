@@ -277,6 +277,16 @@ The earlier reference, v0.16.1 with ~4 MB objects, measured a 483 s cold and
   instance that ran v0.32.0 just before it, as a check on an earlier
   v0.34.0 run on another instance whose hot total was 11% higher; on the
   same instance the two versions' hot totals are equal (16.1 s).
+- Since v0.37.0 Ravel writes by default, into each commit record, every typed
+  integer column's sum and its count of zero values, beside the min, max and
+  null count it held before, and answers q2
+  (`COUNT(*) WHERE "AdvEngineID" <> 0`), q3 (a `SUM`, `COUNT(*)` and `AVG`),
+  q4 (`AVG("UserID")`) and q30 (the 90 sums over `ResolutionWidth`) from them
+  without reading a data object. That is pre-aggregation under this
+  benchmark's rules, so this entry withholds them: `./load` and `./start` pass
+  `--no-declared-stat-aggregates`, the commit records carry neither figure,
+  and those four statements scan as before. The default behaviour is measured
+  separately in [`../ravel-tuned`](../ravel-tuned/README.md), marked tuned.
 - q28 averages `octet_length("URL")`. ClickHouse's `length()` counts bytes and
   DataFusion's counts characters, so `octet_length` is the faithful
   translation; q29 still uses `length("Referer")`.
