@@ -6,15 +6,10 @@ if curl -sSf -u admin:admin 'http://localhost:8000/api/v1/about' >/dev/null 2>&1
     exit 0
 fi
 
-# Tune batch size by hardware (matches original).
+# Match DataFusion's default of one execution partition per logical CPU.
 CPU_COUNT=$(nproc)
-if [ "$CPU_COUNT" -ge 190 ]; then
-    export P_EXECUTION_BATCH_SIZE=75000
-elif [ "$CPU_COUNT" -ge 15 ]; then
-    export P_EXECUTION_BATCH_SIZE=40000
-else
-    export P_EXECUTION_BATCH_SIZE=1000000
-fi
+export P_DATAFUSION_TARGET_PARTITIONS="$CPU_COUNT"
+
 export RUST_LOG=warn
 
 nohup ./parseable local-store > parseable.log 2>&1 &

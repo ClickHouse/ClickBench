@@ -7,7 +7,8 @@
 # sink.data (kind = "hardware-benchmark", see cloud-init.sh.in). This script:
 #
 #   1. takes the latest complete result of every instance type that sent one in the
-#      last SINCE_HOURS hours and writes it to results/aws_<instance type>.json,
+#      last SINCE_HOURS hours, checks it (check-results.py) and writes it to
+#      results/aws_<instance type>.json,
 #   2. if anything changed, commits the files to the branch auto-results/hardware,
 #      opens a pull request and merges it. The page (index.html) is rebuilt from
 #      the result files by the "Build the website" workflow.
@@ -34,36 +35,29 @@ note() {
     if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then echo "$@" >> "${GITHUB_STEP_SUMMARY}"; fi
 }
 
-# The latest complete result of every instance type: a result for every query, and
-# at least one of them not null.
+TMP="$(mktemp -d)"
+trap 'rm -rf "${TMP}"' EXIT
+
+# The sink accepts inserts from anyone on the Internet, so a row of it is only a
+# claim that a benchmark ran. Every row of the kind is checked field by field by
+# check-results.py, which builds the result files from the checked values:
+# nothing of a row is copied into the repository or into the page as it is.
+#
+# JSONEachRow, so that a row is one line whatever its content has inside. The
+# latest row first: check-results.py takes the latest valid one of every instance
+# type, so a later row that is not a result does not hide the result before it.
 CH --query "
-    SELECT argMax(content, time)
+    SELECT content
     FROM sink.data
     WHERE time >= now() - INTERVAL ${SINCE_HOURS} HOUR
       AND JSONExtractString(content, 'kind') = 'hardware-benchmark'
-      AND match(JSONExtractString(content, 'instance_type'), '^[a-z0-9-]+[.][a-z0-9-]+\$')
-      AND length(JSONExtractArrayRaw(content, 'result')) = ${NUM_QUERIES}
-      AND arrayExists(x -> x != '[null,null,null]', JSONExtractArrayRaw(content, 'result'))
-    GROUP BY JSONExtractString(content, 'instance_type')
-    FORMAT TSVRaw" > /tmp/hardware-results.jsonl
+      AND length(content) < 100000
+    ORDER BY time DESC
+    LIMIT 10000
+    FORMAT JSONEachRow" > "${TMP}/rows.jsonl"
 
-# Write the files in the format of the hand-made ones: one query per line.
-python3 - /tmp/hardware-results.jsonl <<'EOF'
-import json, sys
-
-for line in open(sys.argv[1]):
-    if not line.strip():
-        continue
-    r = json.loads(line)
-    out = {k: r[k] for k in ("machine", "comment", "time", "tags")}
-    rows = ",\n".join("    [" + ", ".join("null" if v is None else str(v) for v in q) + "]" for q in r["result"])
-    text = json.dumps(out, indent=2)[:-2] + ',\n  "result": [\n' + rows + "\n  ]\n}\n"
-    json.loads(text)  # sanity check
-    path = "results/aws_{}.json".format(r["instance_type"])
-    with open(path, "w") as f:
-        f.write(text)
-    print(path, file=sys.stderr)
-EOF
+# -I: no module is imported from the current directory or the environment.
+complete=$(python3 -I "${HERE}/check-results.py" "${TMP}/rows.jsonl" "${NUM_QUERIES}")
 
 # --- what arrived --------------------------------------------------------------------
 
@@ -75,7 +69,6 @@ started=$(CH --query "
     WHERE time >= now() - INTERVAL ${SINCE_HOURS} HOUR AND startsWith(content, 'Hardware benchmark') AND t != ''
     ORDER BY t
     FORMAT TSV")
-complete=$(python3 -c 'import json,sys; [print(json.loads(l)["instance_type"]) for l in open(sys.argv[1]) if l.strip()]' /tmp/hardware-results.jsonl)
 for t in ${started}; do
     if ! grep -qxF "${t}" <<<"${complete}"; then
         note "The run on \`${t}\` did not produce a complete result."
