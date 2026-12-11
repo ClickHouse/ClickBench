@@ -13,13 +13,16 @@ fi
 (
     sed '/^const data = \[$/q' index.html
 
+    # The data goes inside a <script> element of the page, and the result files
+    # contain text that was not written by us: see ../lib/json-for-html.sed.
+    # The file name is passed as an argument, not pasted into the jq program.
     FIRST=1
     ls -1 results/*.json | while read -r file
     do
         [ "${FIRST}" = "0" ] && echo -n ','
-        jq --compact-output ". += {\"source\": \"${file}\"}" "${file}"
+        jq --compact-output --arg src "${file}" '. += {"source": $src}' "${file}"
         FIRST=0
-    done
+    done | LC_ALL=C sed -f ../lib/json-for-html.sed
 
     echo ']; // end of data'
     sed '0,/^\]; \/\/ end of data$/d' index.html
