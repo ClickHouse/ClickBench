@@ -83,7 +83,9 @@
 #   BENCH_CONCURRENT_SWAP_WINDOW
 #                          Seconds the swap-in rate must stay above the limit
 #                          before the QPS test is terminated and recorded as
-#                          null. Default 30.
+#                          null. Default 30. The rate is sampled every 5 s,
+#                          so this is rounded up to a multiple of 5; 0 means
+#                          one sample above the limit is enough.
 #   BENCH_CONCURRENT_WORKER
 #                          Optional path to a per-connection worker for the
 #                          QPS test, used instead of forking ./query for every
@@ -145,6 +147,16 @@ if ! [[ "$BENCH_QUERY_TIMEOUT" =~ ^[0-9]+$ ]]; then
     echo "bench: got '${BENCH_QUERY_TIMEOUT}'" >&2
     exit 1
 fi
+
+# The same for the two settings of the swap guard: they are first used in the
+# concurrent QPS test, after the whole sweep.
+for bench_var in BENCH_CONCURRENT_SWAP_LIMIT BENCH_CONCURRENT_SWAP_WINDOW; do
+    if ! [[ "${!bench_var}" =~ ^[0-9]+$ ]]; then
+        echo "bench: $bench_var must be a non-negative integer, got '${!bench_var}'" >&2
+        exit 1
+    fi
+done
+unset bench_var
 
 # Command prefix for every ./query invocation; empty when uncapped, so the
 # default path is byte-for-byte the old one.
@@ -612,6 +624,47 @@ bench_startup_time() {
     echo "Startup time: $(bench_format_us "${sorted[$(((${#sorted[@]} - 1) / 2))]}")"
 }
 
+# Prints the process groups of the given processes and of all their
+# descendants, one per line, for bench_concurrent_qps to kill what its
+# workers have started. The given processes are expected to be the leaders
+# of their own groups (background jobs started under `set -m`), so their
+# groups are printed even if the leaders are already gone. The group of the
+# calling shell is never printed.
+bench_process_groups() {
+    local self
+    self=$(ps -o pgid= -p $$)
+    ps -e -o pid=,ppid=,pgid= | awk -v roots="$*" -v self="$self" '
+        BEGIN {
+            n = split(roots, r, " ")
+            for (i = 1; i <= n; i++) {
+                tree[r[i]] = 1
+                groups[r[i]] = 1
+            }
+        }
+        { parent[$1] = $2; group[$1] = $3 }
+        END {
+            do {
+                grown = 0
+                for (p in parent) {
+                    if (!(p in tree) && (parent[p] in tree)) {
+                        tree[p] = 1
+                        grown = 1
+                    }
+                }
+            } while (grown)
+            for (p in tree) {
+                if (p in group) {
+                    groups[group[p]] = 1
+                }
+            }
+            for (g in groups) {
+                if (g + 0 > 1 && g + 0 != self + 0) {
+                    print g
+                }
+            }
+        }'
+}
+
 # Concurrent-QPS sustained-throughput test. Runs after the cold/warm sweep
 # from a freshly-restarted server (we cold-cycle once more before counting
 # so the test doesn't inherit whatever caches the last bench_run_query
@@ -793,12 +846,18 @@ PY
     set +m
 
     local thrashing=0
-    if [ "$BENCH_CONCURRENT_SWAP_LIMIT" != "0" ]; then
+    if [ "$BENCH_CONCURRENT_SWAP_LIMIT" -gt 0 ]; then
         local page_size limit_pages_per_sec strikes=0 needed_strikes
         local prev_pages prev_time cur_pages cur_time p alive
         page_size=$(getconf PAGESIZE)
         limit_pages_per_sec=$((BENCH_CONCURRENT_SWAP_LIMIT * 1024 * 1024 / page_size))
         needed_strikes=$(( (BENCH_CONCURRENT_SWAP_WINDOW + 4) / 5 ))
+        # A window of 0 still needs one sample above the limit: with zero
+        # strikes needed, the first sample would end the test even on a
+        # machine that does not swap at all.
+        if [ "$needed_strikes" -lt 1 ]; then
+            needed_strikes=1
+        fi
         prev_pages=$(awk '$1 == "pswpin" { print $2 }' /proc/vmstat)
         prev_time=$(date +%s)
         while :; do
@@ -830,12 +889,28 @@ PY
 
     if [ "$thrashing" -eq 1 ]; then
         echo "Concurrent QPS test terminated: swap-in above ${BENCH_CONCURRENT_SWAP_LIMIT} MiB/s for ${BENCH_CONCURRENT_SWAP_WINDOW} s" >&2
+        # Killing the process group of every job is not enough: under
+        # BENCH_QUERY_TIMEOUT every ./query runs below timeout(1), which
+        # moves it into a process group of its own, and the query would
+        # outlive its worker and keep the machine paging. So kill the
+        # groups of all the descendants as well. The jobs are stopped
+        # first, so that no worker starts another query between the
+        # snapshot of the process tree and the kill.
+        local groups g
         for p in "${pids[@]}"; do
-            kill -TERM -- "-$p" 2>/dev/null || true
+            kill -STOP -- "-$p" 2>/dev/null || true
+        done
+        groups=$(bench_process_groups "${pids[@]}")
+        for g in $groups; do
+            kill -TERM -- "-$g" 2>/dev/null || true
+        done
+        # A stopped process acts on SIGTERM only after it is continued.
+        for g in $groups; do
+            kill -CONT -- "-$g" 2>/dev/null || true
         done
         sleep 5
-        for p in "${pids[@]}"; do
-            kill -KILL -- "-$p" 2>/dev/null || true
+        for g in $groups; do
+            kill -KILL -- "-$g" 2>/dev/null || true
         done
     fi
     wait
