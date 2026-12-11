@@ -10,5 +10,5 @@ nostromodb() {
     sudo docker run --rm --ulimit nofile=65535:65535 \
         -v "${BENCH_DATA_DIR:-/data/bluesky}":/data \
         -v "${NOSTROMODB_DB_DIR}":/db \
-        "${NOSTROMODB_IMAGE}" --db_path /db/catalog.json --c "$1"
+        "${NOSTROMODB_IMAGE}" --db_path /db/bluesky.db --c "$1"
 }
