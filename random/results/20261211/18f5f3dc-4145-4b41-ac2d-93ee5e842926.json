@@ -1275,7 +1275,7 @@
    "data_size_after": 91708274414,
    "total_time": 2201.24,
    "penalized_time": 4901.24,
-   "geomean": 1.0,
+   "geomean": 1.0246,
    "counts": {
     "ok": 282,
     "error": 12,
@@ -4108,14 +4108,3087 @@
      "reported_time": 29.515
     }
    ]
+  },
+  {
+   "directory": "byteverity-mdm",
+   "system": "ByteVerity MDM",
+   "machine": "c6a.4xlarge",
+   "proprietary": "yes",
+   "tuned": "no",
+   "tags": [
+    "C++",
+    "column-oriented"
+   ],
+   "repo": "ClickHouse/ClickBench",
+   "branch": "random-scrutiny-byteverity-mdm",
+   "commit": "aa81a6b0cbfe7c3d9c39484533c95707a0ea13d7",
+   "translator": "anthropic:claude-opus-5-5",
+   "translations": {
+    "q001": "WITH per_min AS (SELECT UserID, EventDate, EXTRACT(HOUR FROM EventTime) AS hr, EXTRACT(MINUTE FROM EventTime) AS mi, COUNT(*) AS c FROM hits WHERE EventDate BETWEEN DATE '2013-07-08' AND DATE '2013-07-14' GROUP BY UserID, EventDate, EXTRACT(HOUR FROM EventTime), EXTRACT(MINUTE FROM EventTime)), burst AS (SELECT UserID, MAX(c) AS max_per_min, COUNT(*) AS active_minutes FROM per_min GROUP BY UserID), sig AS (SELECT UserID, COUNT(*) AS hits_cnt, SUM(IsRefresh) AS refreshes, SUM(CASE WHEN WindowClientHeight = 0 THEN 1 ELSE 0 END) AS zero_h, SUM(IsArtifical) AS art, COUNT(DISTINCT ClientIP) AS ips FROM hits WHERE EventDate BETWEEN DATE '2013-07-08' AND DATE '2013-07-14' GROUP BY UserID HAVING COUNT(*) >= 50), scored AS (SELECT s.UserID, s.hits_cnt, b.max_per_min, b.active_minutes, (CASE WHEN b.max_per_min >= 30 THEN 3 ELSE 0 END) + (CASE WHEN 2 * s.refreshes >= s.hits_cnt THEN 2 ELSE 0 END) + (CASE WHEN 2 * s.zero_h >= s.hits_cnt THEN 2 ELSE 0 END) + (CASE WHEN s.art > 0 THEN 1 ELSE 0 END) + (CASE WHEN s.ips >= 10 THEN 1 ELSE 0 END) AS score FROM sig s JOIN burst b ON s.UserID = b.UserID) SELECT UserID, score, hits_cnt, max_per_min, active_minutes FROM scored ORDER BY score DESC, max_per_min DESC, hits_cnt DESC, UserID LIMIT 25",
+    "q002": "SELECT RegionID, hr, clicks FROM (SELECT RegionID, hr, clicks, ROW_NUMBER() OVER (PARTITION BY RegionID ORDER BY clicks DESC, hr) AS rn FROM (SELECT RegionID, EXTRACT(HOUR FROM EventTime) AS hr, COUNT(*) AS clicks FROM hits WHERE AdvEngineID <> 0 AND RegionID IN (SELECT RegionID FROM hits GROUP BY RegionID ORDER BY COUNT(*) DESC, RegionID LIMIT 10) GROUP BY RegionID, EXTRACT(HOUR FROM EventTime)) g) t WHERE rn <= 2 ORDER BY RegionID, rn",
+    "q003": "SELECT src, CASE WHEN term LIKE '% % %' THEN 'three_plus_words' WHEN term LIKE '% %' THEN 'two_words' ELSE 'one_word' END AS term_shape, COUNT(*) AS hits_cnt, COUNT(DISTINCT term) AS distinct_terms, ROUND(AVG(CHAR_LENGTH(term)), 2) AS avg_chars, MAX(CHAR_LENGTH(term)) AS max_chars FROM (SELECT 'search' AS src, SearchPhrase AS term FROM hits WHERE SearchPhrase <> '' UNION ALL SELECT 'utm' AS src, UTMTerm AS term FROM hits WHERE UTMTerm <> '') t GROUP BY src, term_shape ORDER BY src, term_shape",
+    "q004": "WITH s AS (SELECT UserID, WatchID, EXTRACT(DAY FROM EventTime) * 86400 + EXTRACT(HOUR FROM EventTime) * 3600 + EXTRACT(MINUTE FROM EventTime) * 60 + EXTRACT(SECOND FROM EventTime) AS ts FROM hits WHERE SearchPhrase <> '' AND CounterID = (SELECT CounterID FROM hits WHERE SearchPhrase <> '' GROUP BY CounterID ORDER BY COUNT(*) DESC, CounterID LIMIT 1)), g AS (SELECT UserID, ts - LAG(ts) OVER (PARTITION BY UserID ORDER BY ts, WatchID) AS gap, ROW_NUMBER() OVER (PARTITION BY UserID ORDER BY ts, WatchID) AS rn FROM s) SELECT CASE WHEN gap < 60 THEN '1_under_1m' WHEN gap < 600 THEN '2_1m_10m' WHEN gap < 3600 THEN '3_10m_1h' WHEN gap < 86400 THEN '4_1h_1d' ELSE '5_over_1d' END AS gap_bucket, COUNT(*) AS transitions, COUNT(DISTINCT UserID) AS users FROM g WHERE rn > 1 GROUP BY CASE WHEN gap < 60 THEN '1_under_1m' WHEN gap < 600 THEN '2_1m_10m' WHEN gap < 3600 THEN '3_10m_1h' WHEN gap < 86400 THEN '4_1h_1d' ELSE '5_over_1d' END ORDER BY gap_bucket",
+    "q005": "WITH daily AS (SELECT TraficSourceID, CAST(EXTRACT(DAY FROM EventDate) AS INTEGER) AS dom, COUNT(*) AS c FROM hits GROUP BY TraficSourceID, CAST(EXTRACT(DAY FROM EventDate) AS INTEGER)) SELECT d.TraficSourceID, d.dom, d.c FROM daily d WHERE d.dom > 1 AND NOT EXISTS (SELECT 1 FROM daily p WHERE p.TraficSourceID = d.TraficSourceID AND p.dom < d.dom AND p.c >= d.c) ORDER BY d.TraficSourceID, d.dom LIMIT 100",
+    "q006": "WITH nr AS (SELECT IPNetworkID, RegionID, COUNT(*) AS hits_cnt FROM hits GROUP BY IPNetworkID, RegionID), ranked AS (SELECT IPNetworkID, RegionID, hits_cnt, ROW_NUMBER() OVER (PARTITION BY IPNetworkID ORDER BY hits_cnt DESC, RegionID) AS rn, SUM(hits_cnt) OVER (PARTITION BY IPNetworkID) AS net_total, COUNT(*) OVER (PARTITION BY IPNetworkID) AS net_regions FROM nr) SELECT IPNetworkID, MAX(net_total) AS total_hits, MAX(net_regions) AS regions, MAX(CASE WHEN rn = 1 THEN RegionID END) AS top_region, ROUND(CAST(MAX(CASE WHEN rn = 1 THEN hits_cnt ELSE 0 END) AS DOUBLE PRECISION) / MAX(net_total), 4) AS top_share, MAX(CASE WHEN rn = 2 THEN RegionID END) AS second_region FROM ranked WHERE rn <= 2 GROUP BY IPNetworkID HAVING MAX(net_total) >= 1000 AND MAX(net_regions) >= 3 ORDER BY top_share, total_hits DESC, IPNetworkID LIMIT 20",
+    "q007": "SELECT COUNT(*) AS regions_both, (SELECT COUNT(DISTINCT RegionID) FROM hits WHERE SearchPhrase <> '') AS regions_any FROM (SELECT RegionID FROM hits WHERE SearchPhrase <> '' AND IsMobile = 1 GROUP BY RegionID HAVING COUNT(*) >= 10 INTERSECT SELECT RegionID FROM hits WHERE SearchPhrase <> '' AND IsMobile = 0 GROUP BY RegionID HAVING COUNT(*) >= 10) t ORDER BY regions_both, regions_any",
+    "q008": "WITH storms AS (SELECT UserID, DATE_TRUNC('minute', EventTime) AS minute_ts, COUNT(*) AS c, SUM(IsRefresh) AS refreshes FROM hits GROUP BY UserID, DATE_TRUNC('minute', EventTime) HAVING COUNT(*) >= 20), sh AS (SELECT CAST(EXTRACT(HOUR FROM minute_ts) AS INTEGER) AS hod, COUNT(*) AS storm_minutes, COUNT(DISTINCT UserID) AS storm_users, MAX(c) AS peak, SUM(refreshes) AS storm_refreshes FROM storms GROUP BY CAST(EXTRACT(HOUR FROM minute_ts) AS INTEGER)), th AS (SELECT CAST(EXTRACT(HOUR FROM EventTime) AS INTEGER) AS hod, COUNT(*) AS hits_total FROM hits GROUP BY CAST(EXTRACT(HOUR FROM EventTime) AS INTEGER)) SELECT th.hod, th.hits_total, COALESCE(sh.storm_minutes, 0) AS storm_minutes, COALESCE(sh.storm_users, 0) AS storm_users, COALESCE(sh.peak, 0) AS peak_hits_per_minute, COALESCE(sh.storm_refreshes, 0) AS storm_refreshes, RANK() OVER (ORDER BY COALESCE(sh.storm_minutes, 0) DESC) AS storm_rank FROM th LEFT JOIN sh ON th.hod = sh.hod ORDER BY th.hod",
+    "q009": "SELECT h.CounterID, COUNT(*) AS max_height_hits, COUNT(DISTINCT h.UserID) AS users, MAX(h.WindowClientHeight) AS max_height FROM hits h WHERE h.CounterID IN (SELECT CounterID FROM (SELECT CounterID, COUNT(*) AS c FROM hits GROUP BY CounterID ORDER BY c DESC, CounterID LIMIT 10) tc) AND h.WindowClientHeight = (SELECT MAX(h2.WindowClientHeight) FROM hits h2 WHERE h2.CounterID = h.CounterID) GROUP BY h.CounterID ORDER BY max_height_hits DESC, h.CounterID",
+    "q010": "WITH d AS (SELECT CAST(EXTRACT(DAY FROM EventDate) AS INTEGER) AS dom, RefererRegionID, COUNT(*) AS c FROM hits WHERE RefererRegionID <> 0 GROUP BY CAST(EXTRACT(DAY FROM EventDate) AS INTEGER), RefererRegionID), ranked AS (SELECT dom, RefererRegionID, c, ROW_NUMBER() OVER (PARTITION BY dom ORDER BY c DESC, RefererRegionID) AS rn, SUM(c) OVER (PARTITION BY dom) AS day_total FROM d), leaders AS (SELECT dom, RefererRegionID, c, day_total, LAG(RefererRegionID) OVER (ORDER BY dom) AS prev_region, ROW_NUMBER() OVER (ORDER BY dom) AS day_seq FROM ranked WHERE rn = 1) SELECT dom, RefererRegionID, c, CAST(c AS DOUBLE PRECISION) / CAST(day_total AS DOUBLE PRECISION) AS leader_share, CASE WHEN day_seq = 1 THEN 'first' WHEN prev_region <> RefererRegionID THEN 'changed' ELSE 'same' END AS leader_status FROM leaders ORDER BY dom",
+    "q011": "WITH ph AS (SELECT SearchEngineID, SearchPhrase, COUNT(DISTINCT UserID) AS u, COUNT(*) AS c FROM hits WHERE SearchPhrase <> '' AND SearchEngineID <> 0 AND CHAR_LENGTH(SearchPhrase) >= 25 GROUP BY SearchEngineID, SearchPhrase), ranked AS (SELECT SearchEngineID, SearchPhrase, u, c, ROW_NUMBER() OVER (PARTITION BY SearchEngineID ORDER BY u DESC, c DESC, SearchPhrase) AS rn FROM ph) SELECT SearchEngineID, rn, SearchPhrase, u, c FROM ranked WHERE rn <= 3 ORDER BY SearchEngineID, rn LIMIT 60",
+    "q012": "SELECT (SELECT COUNT(DISTINCT UserID) FROM hits WHERE EventDate >= '2013-07-01' AND EventDate <= '2013-07-07') AS first_week_users, (SELECT COUNT(DISTINCT UserID) FROM hits WHERE EventDate >= '2013-07-25' AND EventDate <= '2013-07-31') AS last_week_users, (SELECT COUNT(*) FROM (SELECT UserID FROM hits WHERE EventDate >= '2013-07-01' AND EventDate <= '2013-07-07' GROUP BY UserID INTERSECT SELECT UserID FROM hits WHERE EventDate >= '2013-07-25' AND EventDate <= '2013-07-31' GROUP BY UserID) k) AS retained_users ORDER BY first_week_users",
+    "q013": "WITH cs AS (SELECT CounterID, COUNT(*) AS search_hits, COUNT(DISTINCT SearchPhrase) AS phrases FROM hits WHERE SearchPhrase <> '' GROUP BY CounterID), ca AS (SELECT CounterID FROM hits WHERE AdvEngineID <> 0 GROUP BY CounterID) SELECT cs.CounterID, cs.search_hits, cs.phrases FROM cs WHERE NOT EXISTS (SELECT 1 FROM ca WHERE ca.CounterID = cs.CounterID) ORDER BY cs.search_hits DESC, cs.CounterID LIMIT 25",
+    "q014": "SELECT CounterID, users, sticky_users, sticky_rate, DENSE_RANK() OVER (ORDER BY sticky_rate DESC) AS stickiness_rank FROM (SELECT CounterID, COUNT(*) AS users, SUM(CASE WHEN days >= 2 THEN 1 ELSE 0 END) AS sticky_users, CAST(SUM(CASE WHEN days >= 2 THEN 1 ELSE 0 END) AS DOUBLE PRECISION) / COUNT(*) AS sticky_rate FROM (SELECT CounterID, UserID, COUNT(DISTINCT EventDate) AS days FROM hits GROUP BY CounterID, UserID) cu GROUP BY CounterID HAVING COUNT(*) >= 1000) s ORDER BY sticky_rate DESC, CounterID LIMIT 20",
+    "q015": "WITH early AS (SELECT SearchPhrase FROM hits WHERE SearchPhrase <> '' AND EventDate < '2013-07-16' GROUP BY SearchPhrase EXCEPT SELECT SearchPhrase FROM hits WHERE SearchPhrase <> '' AND EventDate >= '2013-07-16' GROUP BY SearchPhrase) SELECT SearchPhrase, COUNT(*) AS c, COUNT(DISTINCT UserID) AS users, MAX(EventDate) AS last_seen FROM hits WHERE SearchPhrase IN (SELECT SearchPhrase FROM early) GROUP BY SearchPhrase ORDER BY c DESC, users DESC, SearchPhrase LIMIT 20",
+    "q016": "WITH hc AS (SELECT CounterID, EventDate, EXTRACT(HOUR FROM EventTime) AS hr, COUNT(*) AS c FROM hits GROUP BY CounterID, EventDate, EXTRACT(HOUR FROM EventTime)), cs AS (SELECT CounterID, MAX(c) AS peak, SUM(c) AS total, COUNT(*) AS active_hours FROM hc GROUP BY CounterID HAVING SUM(c) >= 1000) SELECT profile, COUNT(*) AS counters, SUM(total) AS hits_total FROM (SELECT CASE WHEN peak * active_hours >= 20 * total THEN 'extreme' WHEN peak * active_hours >= 5 * total THEN 'spiky' WHEN peak * active_hours >= 2 * total THEN 'uneven' ELSE 'flat' END AS profile, total FROM cs) x GROUP BY profile ORDER BY counters DESC, profile",
+    "q017": "WITH ua AS (SELECT UserAgent FROM hits GROUP BY UserAgent ORDER BY COUNT(*) DESC, UserAgent LIMIT 10), sv AS (SELECT h.UserAgent, h.SilverlightVersion3, COUNT(*) AS c, COUNT(DISTINCT h.UserID) AS users FROM hits h JOIN ua ON h.UserAgent = ua.UserAgent WHERE h.SilverlightVersion3 <> 0 GROUP BY h.UserAgent, h.SilverlightVersion3), r AS (SELECT UserAgent, SilverlightVersion3, c, users, ROW_NUMBER() OVER (PARTITION BY UserAgent ORDER BY c DESC, SilverlightVersion3) AS rn FROM sv) SELECT UserAgent, SilverlightVersion3, c AS hits_cnt, users FROM r WHERE rn <= 3 ORDER BY UserAgent, rn",
+    "q018": "SELECT COUNT(*) AS power_users, COALESCE(SUM(c), 0) AS power_hits, (SELECT COUNT(*) FROM hits) AS total_hits, (SELECT COUNT(DISTINCT UserID) FROM hits) AS total_users FROM (SELECT UserID, COUNT(*) AS c FROM hits GROUP BY UserID HAVING COUNT(*) > 10 * (SELECT AVG(cnt) FROM (SELECT COUNT(*) AS cnt FROM hits GROUP BY UserID) x)) p ORDER BY power_users",
+    "q019": "SELECT h.EventDate, COUNT(DISTINCT h.UserID) AS ad_users_refreshing, COUNT(*) AS ad_hits FROM hits h WHERE h.AdvEngineID <> 0 AND EXISTS (SELECT 1 FROM hits r WHERE r.UserID = h.UserID AND r.EventDate = h.EventDate AND r.IsRefresh = 1) GROUP BY h.EventDate ORDER BY h.EventDate",
+    "q020": "WITH both_channels AS (SELECT CounterID FROM hits WHERE SearchEngineID <> 0 GROUP BY CounterID INTERSECT SELECT CounterID FROM hits WHERE AdvEngineID <> 0 GROUP BY CounterID) SELECT CounterID, COUNT(*) AS hits, SUM(CASE WHEN AdvEngineID <> 0 THEN 1 ELSE 0 END) AS ad_hits, SUM(CASE WHEN SearchEngineID <> 0 THEN 1 ELSE 0 END) AS search_hits, CAST(SUM(CASE WHEN AdvEngineID <> 0 THEN 1 ELSE 0 END) AS DOUBLE PRECISION) / NULLIF(SUM(CASE WHEN SearchEngineID <> 0 THEN 1 ELSE 0 END), 0) AS ad_to_search FROM hits WHERE CounterID IN (SELECT CounterID FROM both_channels) GROUP BY CounterID ORDER BY hits DESC, CounterID LIMIT 15",
+    "q021": "SELECT CHAR_LENGTH(CAST(hit_count AS VARCHAR)) AS digits, COUNT(*) AS counters, SUM(hit_count) AS total_hits, MAX(phrases) AS max_phrases, AVG(phrases) AS avg_phrases FROM (SELECT CounterID, COUNT(*) AS hit_count, COUNT(DISTINCT CASE WHEN SearchPhrase <> '' THEN SearchPhrase END) AS phrases FROM hits GROUP BY CounterID) t GROUP BY CHAR_LENGTH(CAST(hit_count AS VARCHAR)) ORDER BY digits",
+    "q022": "WITH ranked AS (SELECT UserID, HasGCLID, ROW_NUMBER() OVER (PARTITION BY UserID ORDER BY EventTime, WatchID) AS rn FROM hits), firsthit AS (SELECT UserID, HasGCLID AS first_gclid FROM ranked WHERE rn = 1), activity AS (SELECT UserID, COUNT(DISTINCT EventDate) AS days FROM hits GROUP BY UserID) SELECT f.first_gclid AS gclid_first_hit, COUNT(*) AS users, AVG(a.days) AS avg_active_days, SUM(CASE WHEN a.days >= 2 THEN 1 ELSE 0 END) AS returning_users FROM firsthit f JOIN activity a ON f.UserID = a.UserID GROUP BY f.first_gclid ORDER BY gclid_first_hit",
+    "q023": "SELECT h.EventDate, COUNT(DISTINCT h.UserID) AS flip_users, COUNT(*) AS cookieless_hits FROM hits h WHERE h.CookieEnable = 0 AND EXISTS (SELECT 1 FROM hits h2 WHERE h2.UserID = h.UserID AND h2.CookieEnable = 1) GROUP BY h.EventDate ORDER BY h.EventDate",
+    "q024": "WITH user_features AS (SELECT UserID, MIN(RegionID) AS region, COUNT(*) AS hit_count, COUNT(DISTINCT URLHash) AS urls, SUM(CASE WHEN JavascriptEnable = 0 OR CookieEnable = 0 THEN 1 ELSE 0 END) AS degraded FROM hits GROUP BY UserID), flagged AS (SELECT region, hit_count, CASE WHEN hit_count >= 100 AND urls <= 3 THEN 1 WHEN degraded = hit_count AND hit_count >= 20 THEN 1 ELSE 0 END AS is_bot FROM user_features), region_stats AS (SELECT region, COUNT(*) AS users, SUM(is_bot) AS bots, SUM(CASE WHEN is_bot = 1 THEN hit_count ELSE 0 END) AS bot_hits, SUM(hit_count) AS total_hits FROM flagged GROUP BY region HAVING COUNT(*) >= 1000) SELECT region, users, bots, bot_hits, total_hits, CAST(bot_hits AS DOUBLE PRECISION) / total_hits AS bot_hit_share, RANK() OVER (ORDER BY bots DESC) AS bots_rank FROM region_stats ORDER BY bot_hit_share DESC, region LIMIT 20",
+    "q025": "WITH m AS (SELECT SearchPhrase FROM hits WHERE SearchPhrase <> '' AND IsMobile <> 0 GROUP BY SearchPhrase HAVING COUNT(*) >= 3), dk AS (SELECT SearchPhrase FROM hits WHERE SearchPhrase <> '' AND IsMobile = 0 GROUP BY SearchPhrase HAVING COUNT(*) >= 3) SELECT (SELECT COUNT(*) FROM m) AS mobile_phrases, (SELECT COUNT(*) FROM dk) AS desktop_phrases, (SELECT COUNT(*) FROM (SELECT SearchPhrase FROM m INTERSECT SELECT SearchPhrase FROM dk) x) AS shared_phrases ORDER BY mobile_phrases, desktop_phrases, shared_phrases",
+    "q026": "SELECT len_bucket, COUNT(*) AS hits_cnt, COUNT(DISTINCT UserID) AS users, ROUND(AVG(SendTiming), 2) AS avg_send, SUM(IsRefresh) AS refreshes FROM (SELECT CASE WHEN Params = '' THEN -1 WHEN CHAR_LENGTH(Params) >= 500 THEN 500 ELSE CAST(FLOOR(CAST(CHAR_LENGTH(Params) AS DOUBLE PRECISION) / 50) AS INTEGER) * 50 END AS len_bucket, UserID, SendTiming, IsRefresh FROM hits) t GROUP BY len_bucket ORDER BY len_bucket",
+    "q027": "WITH top10 AS (SELECT CounterID FROM hits GROUP BY CounterID ORDER BY COUNT(*) DESC, CounterID LIMIT 10), d AS (SELECT h.CounterID, h.EventDate, COUNT(DISTINCT h.UserID) AS users FROM hits h WHERE h.CounterID IN (SELECT CounterID FROM top10) GROUP BY h.CounterID, h.EventDate) SELECT a.CounterID, a.EventDate, a.users FROM d a WHERE a.users < (SELECT AVG(b.users) FROM d b WHERE b.CounterID = a.CounterID) ORDER BY a.CounterID, a.EventDate LIMIT 100",
+    "q028": "SELECT a.RefererRegionID AS referer_region, a.c AS first_half_hits, COALESCE(b.c, 0) AS second_half_hits, CAST(COALESCE(b.c, 0) AS DOUBLE PRECISION) / NULLIF(a.c, 0) AS drift_ratio FROM (SELECT RefererRegionID, COUNT(*) AS c FROM hits WHERE EventDate < '2013-07-16' GROUP BY RefererRegionID HAVING COUNT(*) >= 1000) a LEFT JOIN (SELECT RefererRegionID, COUNT(*) AS c FROM hits WHERE EventDate >= '2013-07-16' GROUP BY RefererRegionID) b ON a.RefererRegionID = b.RefererRegionID ORDER BY drift_ratio, referer_region LIMIT 20",
+    "q029": "WITH t AS (SELECT UserID, CASE WHEN AdvEngineID <> 0 THEN 'ad' WHEN SearchEngineID <> 0 THEN 'search' WHEN SocialNetwork <> '' THEN 'social' WHEN Referer <> '' THEN 'referral' ELSE 'direct' END AS channel, ROW_NUMBER() OVER (PARTITION BY UserID ORDER BY EventTime, WatchID) AS rn_first, ROW_NUMBER() OVER (PARTITION BY UserID ORDER BY EventTime DESC, WatchID DESC) AS rn_last FROM hits WHERE EventDate = '2013-07-15') SELECT touch, channel, users FROM (SELECT 'first' AS touch, channel, COUNT(*) AS users FROM t WHERE rn_first = 1 GROUP BY channel UNION ALL SELECT 'last' AS touch, channel, COUNT(*) AS users FROM t WHERE rn_last = 1 GROUP BY channel) x ORDER BY touch, users DESC, channel",
+    "q030": "SELECT t.UserID, t.hit_count, (SELECT COUNT(DISTINCT h2.UserID) FROM hits h2 WHERE h2.ClientIP = t.ip) AS users_on_same_ip FROM (SELECT UserID, MIN(ClientIP) AS ip, COUNT(*) AS hit_count FROM hits GROUP BY UserID ORDER BY hit_count DESC, UserID LIMIT 20) t ORDER BY t.hit_count DESC, t.UserID",
+    "q031": "WITH t AS (SELECT TraficSourceID, Title, COUNT(*) AS c, COUNT(DISTINCT UserID) AS users FROM hits WHERE Title <> '' AND DontCountHits = 0 AND EventDate >= '2013-07-08' AND EventDate <= '2013-07-14' GROUP BY TraficSourceID, Title), r AS (SELECT TraficSourceID, Title, c, users, ROW_NUMBER() OVER (PARTITION BY TraficSourceID ORDER BY users DESC, c DESC, Title) AS rn FROM t) SELECT TraficSourceID, rn, Title, c, users FROM r WHERE rn <= 2 ORDER BY TraficSourceID, rn",
+    "q032": "SELECT CASE WHEN TRIM(ParamCurrency) = '' THEN '(none)' ELSE UPPER(TRIM(ParamCurrency)) END AS currency, COUNT(*) AS hits_cnt, COUNT(DISTINCT UserID) AS users, COUNT(DISTINCT ParamOrderID) AS orders, SUM(CASE WHEN ParamOrderID <> '' THEN 1 ELSE 0 END) AS hits_with_order FROM hits GROUP BY currency HAVING COUNT(*) >= 10 ORDER BY hits_cnt DESC, currency LIMIT 20",
+    "q033": "SELECT UserAgent, COUNT(*) AS hits, SUM(CASE WHEN ClientIP <> RemoteIP THEN 1 ELSE 0 END) AS proxied_hits, COUNT(DISTINCT ClientIP) AS client_ips, COUNT(DISTINCT RemoteIP) AS remote_ips FROM hits WHERE EXISTS (SELECT 1 FROM hits WHERE ClientIP <> RemoteIP) GROUP BY UserAgent HAVING COUNT(*) >= 10000 ORDER BY proxied_hits DESC, UserAgent LIMIT 20",
+    "q034": "SELECT a.CounterID, a.first_half, b.second_half, ROUND(1000 * CAST(b.second_half AS DOUBLE PRECISION) / a.first_half) AS growth_permille FROM (SELECT CounterID, COUNT(*) AS first_half FROM hits WHERE EventDate < '2013-07-16' GROUP BY CounterID HAVING COUNT(*) >= 1000) a JOIN (SELECT CounterID, COUNT(*) AS second_half FROM hits WHERE EventDate >= '2013-07-16' GROUP BY CounterID HAVING COUNT(*) >= 1000) b ON a.CounterID = b.CounterID ORDER BY growth_permille DESC, a.CounterID LIMIT 20",
+    "q035": "WITH ad_only AS (SELECT URLHash FROM hits WHERE AdvEngineID <> 0 GROUP BY URLHash EXCEPT SELECT URLHash FROM hits WHERE SearchEngineID <> 0 GROUP BY URLHash) SELECT URLHash, COUNT(*) AS ad_landings, COUNT(DISTINCT UserID) AS users, AVG(IsNotBounce) AS engagement FROM hits WHERE AdvEngineID <> 0 AND URLHash IN (SELECT URLHash FROM ad_only) GROUP BY URLHash ORDER BY ad_landings DESC, URLHash LIMIT 20",
+    "q036": "WITH pr AS (SELECT SearchPhrase, RegionID, COUNT(*) AS c FROM hits WHERE SearchPhrase <> '' GROUP BY SearchPhrase, RegionID), ranked AS (SELECT SearchPhrase, RegionID, c, SUM(c) OVER (PARTITION BY SearchPhrase) AS total, COUNT(*) OVER (PARTITION BY SearchPhrase) AS region_cnt, ROW_NUMBER() OVER (PARTITION BY SearchPhrase ORDER BY c DESC, RegionID) AS rn FROM pr) SELECT SearchPhrase, RegionID AS top_region, c AS top_region_hits, total AS phrase_hits, region_cnt, ROUND(1000 * CAST(c AS DOUBLE PRECISION) / total) AS concentration_permille FROM ranked WHERE rn = 1 AND total >= 500 AND region_cnt >= 5 ORDER BY concentration_permille DESC, phrase_hits DESC, SearchPhrase LIMIT 20",
+    "q037": "WITH ev AS (SELECT UserID, WatchID, EventTime, EXTRACT(DAY FROM EventTime) * 1440 + EXTRACT(HOUR FROM EventTime) * 60 + EXTRACT(MINUTE FROM EventTime) AS minute_idx FROM hits WHERE EventDate = '2013-07-15' AND IsRefresh = 0), lagged AS (SELECT UserID, minute_idx, LAG(minute_idx) OVER (PARTITION BY UserID ORDER BY EventTime, WatchID) AS prev_idx FROM ev), flagged AS (SELECT UserID, CASE WHEN prev_idx IS NULL OR minute_idx - prev_idx > 30 THEN 1 ELSE 0 END AS new_session FROM lagged), per_user AS (SELECT UserID, SUM(new_session) AS sessions, COUNT(*) AS n_hits FROM flagged GROUP BY UserID) SELECT CASE WHEN sessions >= 5 THEN 5 ELSE sessions END AS session_bucket, COUNT(*) AS users, AVG(n_hits) AS avg_hits FROM per_user GROUP BY CASE WHEN sessions >= 5 THEN 5 ELSE sessions END ORDER BY session_bucket",
+    "q038": "SELECT TraficSourceID, COUNT(*) AS hits_total, SUM(CASE WHEN OpenstatCampaignID <> '' THEN 1 ELSE 0 END) AS tagged_hits, COUNT(DISTINCT OpenstatCampaignID) AS campaign_variants, MAX(CHAR_LENGTH(OpenstatCampaignID)) AS longest_campaign_id FROM hits GROUP BY TraficSourceID HAVING COUNT(*) > 1000 ORDER BY tagged_hits DESC, hits_total DESC, TraficSourceID",
+    "q039": "WITH daily AS (SELECT CounterID, EventDate, COUNT(*) AS hits_cnt, SUM(IsMobile) AS mob FROM hits GROUP BY CounterID, EventDate), tops AS (SELECT CounterID, SUM(hits_cnt) AS total FROM daily GROUP BY CounterID ORDER BY total DESC, CounterID LIMIT 200) SELECT t.CounterID, t.total FROM tops t WHERE EXISTS (SELECT 1 FROM daily d WHERE d.CounterID = t.CounterID AND d.mob * 5 > d.hits_cnt AND d.hits_cnt >= 100) ORDER BY t.total DESC, t.CounterID LIMIT 30",
+    "q040": "WITH organic_only AS (SELECT RegionID FROM hits WHERE SearchPhrase <> '' GROUP BY RegionID EXCEPT SELECT RegionID FROM hits WHERE AdvEngineID <> 0 GROUP BY RegionID) SELECT h.RegionID, COUNT(*) AS search_hits, COUNT(DISTINCT h.SearchPhrase) AS phrases, COUNT(DISTINCT h.UserID) AS users FROM hits h JOIN organic_only o ON h.RegionID = o.RegionID WHERE h.SearchPhrase <> '' GROUP BY h.RegionID ORDER BY search_hits DESC, h.RegionID LIMIT 20",
+    "q041": "SELECT UserID, COUNT(*) AS gaps, SUM(CASE WHEN gap_s = 0 THEN 1 ELSE 0 END) AS zero_gaps, SUM(CASE WHEN gap_s BETWEEN 1 AND 2 THEN 1 ELSE 0 END) AS short_gaps, MAX(gap_s) AS max_gap_s FROM (SELECT UserID, sec - LAG(sec) OVER (PARTITION BY UserID ORDER BY sec, WatchID) AS gap_s, ROW_NUMBER() OVER (PARTITION BY UserID ORDER BY sec, WatchID) AS rn FROM (SELECT UserID, WatchID, CAST(EXTRACT(HOUR FROM EventTime) * 3600 + EXTRACT(MINUTE FROM EventTime) * 60 + EXTRACT(SECOND FROM EventTime) AS INTEGER) AS sec FROM hits WHERE EventDate = DATE '2013-07-15') s) t WHERE rn > 1 GROUP BY UserID HAVING COUNT(*) >= 20 ORDER BY zero_gaps DESC, short_gaps DESC, UserID LIMIT 20",
+    "q042": "WITH rw AS (SELECT SilverlightVersion1, ResolutionWidth, COUNT(DISTINCT UserID) AS users FROM hits WHERE ResolutionWidth > 0 GROUP BY SilverlightVersion1, ResolutionWidth) SELECT a.SilverlightVersion1, a.ResolutionWidth, a.users FROM rw a WHERE (SELECT COUNT(*) FROM rw b WHERE b.SilverlightVersion1 = a.SilverlightVersion1 AND (b.users > a.users OR (b.users = a.users AND b.ResolutionWidth < a.ResolutionWidth))) < 3 ORDER BY a.SilverlightVersion1, a.users DESC, a.ResolutionWidth LIMIT 100",
+    "q043": "SELECT MobilePhone, COUNT(*) AS users, SUM(CASE WHEN days >= 3 THEN 1 ELSE 0 END) AS loyal_users, CAST(SUM(CASE WHEN days >= 3 THEN 1 ELSE 0 END) AS DOUBLE PRECISION) / COUNT(*) AS loyal_share, AVG(n_hits) AS avg_hits_per_user FROM (SELECT MobilePhone, UserID, COUNT(DISTINCT EventDate) AS days, COUNT(*) AS n_hits FROM hits WHERE MobilePhone > 0 GROUP BY MobilePhone, UserID) u GROUP BY MobilePhone HAVING COUNT(*) >= 50 ORDER BY users DESC, MobilePhone LIMIT 30",
+    "q044": "SELECT plugin_fp, hits_total, users, DENSE_RANK() OVER (ORDER BY users DESC) AS user_rank FROM (SELECT CAST(UserAgentMajor AS VARCHAR) || '/' || CAST(FlashMajor AS VARCHAR) || '/' || CAST(SilverlightVersion3 AS VARCHAR) AS plugin_fp, COUNT(*) AS hits_total, COUNT(DISTINCT UserID) AS users FROM hits WHERE JavaEnable = 1 GROUP BY UserAgentMajor, FlashMajor, SilverlightVersion3) t ORDER BY hits_total DESC, plugin_fp LIMIT 25",
+    "q045": "SELECT h.SearchPhrase, COUNT(*) AS hits_cnt, SUM(CASE WHEN h.Sex = 1 THEN 1 ELSE 0 END) AS male_hits, SUM(CASE WHEN h.Sex = 2 THEN 1 ELSE 0 END) AS female_hits FROM hits h WHERE h.SearchPhrase IN (SELECT SearchPhrase FROM hits WHERE Sex = 1 AND SearchPhrase <> '' GROUP BY SearchPhrase INTERSECT SELECT SearchPhrase FROM hits WHERE Sex = 2 AND SearchPhrase <> '' GROUP BY SearchPhrase) GROUP BY h.SearchPhrase ORDER BY hits_cnt DESC, h.SearchPhrase LIMIT 25",
+    "q046": "SELECT dom, hr, searches, rn FROM (SELECT dom, hr, searches, ROW_NUMBER() OVER (PARTITION BY dom ORDER BY searches DESC, hr) AS rn FROM (SELECT EXTRACT(DAY FROM EventTime) AS dom, EXTRACT(HOUR FROM EventTime) AS hr, COUNT(*) AS searches FROM hits WHERE SearchPhrase <> '' GROUP BY EXTRACT(DAY FROM EventTime), EXTRACT(HOUR FROM EventTime)) g) r WHERE rn <= 2 ORDER BY dom, rn",
+    "q047": "SELECT RefererCategoryID, COUNT(*) AS hit_count, CAST(COUNT(*) AS DOUBLE PRECISION) / (SELECT COUNT(*) FROM hits) AS share_of_all, SUM(CASE WHEN URLCategoryID = RefererCategoryID THEN 1 ELSE 0 END) AS same_category_hits, COUNT(DISTINCT UserID) AS users FROM hits GROUP BY RefererCategoryID HAVING COUNT(*) >= 100 ORDER BY hit_count DESC, RefererCategoryID LIMIT 30",
+    "q048": "WITH first_half AS (SELECT SearchPhrase, COUNT(*) AS c1 FROM hits WHERE SearchPhrase <> '' AND EventDate < '2013-07-16' GROUP BY SearchPhrase HAVING COUNT(*) >= 20), second_half AS (SELECT SearchPhrase, COUNT(*) AS c2 FROM hits WHERE SearchPhrase <> '' AND EventDate >= '2013-07-16' GROUP BY SearchPhrase HAVING COUNT(*) >= 20) SELECT f.SearchPhrase, f.c1 AS first_half_hits, s.c2 AS second_half_hits, CAST(s.c2 AS BIGINT) - CAST(f.c1 AS BIGINT) AS delta FROM first_half f INNER JOIN second_half s ON f.SearchPhrase = s.SearchPhrase ORDER BY delta DESC, f.SearchPhrase LIMIT 25",
+    "q049": "SELECT h.AdvEngineID, COUNT(*) AS ad_hits, COUNT(DISTINCT h.UserID) AS ad_only_users FROM hits h WHERE h.AdvEngineID <> 0 AND NOT EXISTS (SELECT 1 FROM hits h2 WHERE h2.UserID = h.UserID AND h2.AdvEngineID = 0) GROUP BY h.AdvEngineID ORDER BY ad_hits DESC, h.AdvEngineID",
+    "q050": "SELECT TraficSourceID, COUNT(*) AS farm_hits, COUNT(DISTINCT UserID) AS farm_users, SUM(CASE WHEN IsMobile = 1 THEN 1 ELSE 0 END) AS farm_mobile_hits FROM hits WHERE ClientIP IN (SELECT ClientIP FROM hits GROUP BY ClientIP HAVING COUNT(DISTINCT UserID) >= 20) GROUP BY TraficSourceID ORDER BY farm_hits DESC, TraficSourceID",
+    "q051": "SELECT currency_code, COUNT(*) AS hit_count, COUNT(DISTINCT CounterID) AS counters, COUNT(DISTINCT UserID) AS users, CASE WHEN 1000 * CAST(SUM(IsNotBounce) AS DOUBLE PRECISION) / COUNT(*) - FLOOR(1000 * CAST(SUM(IsNotBounce) AS DOUBLE PRECISION) / COUNT(*)) = 0.5 THEN 2 * ROUND((1000 * CAST(SUM(IsNotBounce) AS DOUBLE PRECISION) / COUNT(*)) / 2) ELSE ROUND(1000 * CAST(SUM(IsNotBounce) AS DOUBLE PRECISION) / COUNT(*)) END AS engaged_permille FROM (SELECT CASE WHEN TRIM(ParamCurrency) = '' THEN '(none)' ELSE UPPER(TRIM(ParamCurrency)) END AS currency_code, CounterID, UserID, IsNotBounce FROM hits) t GROUP BY currency_code ORDER BY hit_count DESC, currency_code LIMIT 20",
+    "q052": "WITH per_minute AS (SELECT UserID, DATE_TRUNC('minute', EventTime) AS m, COUNT(*) AS c FROM hits WHERE IsRefresh = 0 AND EventDate >= '2013-07-08' AND EventDate <= '2013-07-14' GROUP BY UserID, DATE_TRUNC('minute', EventTime)), ranked AS (SELECT UserID, m, c, ROW_NUMBER() OVER (PARTITION BY UserID ORDER BY c DESC, m) AS rn, COUNT(*) OVER (PARTITION BY UserID) AS active_minutes FROM per_minute) SELECT UserID, m AS burst_minute, c AS burst_hits, active_minutes FROM ranked WHERE rn = 1 ORDER BY burst_hits DESC, UserID LIMIT 25",
+    "q053": "SELECT h.RegionID, COUNT(*) AS mobile_hits, COUNT(DISTINCT h.FUniqID) AS shared_fuids FROM hits h WHERE h.IsMobile = 1 AND h.FUniqID <> 0 AND EXISTS (SELECT 1 FROM hits d WHERE d.FUniqID = h.FUniqID AND d.IsMobile = 0) GROUP BY h.RegionID ORDER BY shared_fuids DESC, mobile_hits DESC, h.RegionID LIMIT 20",
+    "q054": "WITH w1 AS (SELECT UserID, MIN(WindowClientHeight) AS h_min, MAX(WindowClientHeight) AS h_max, COUNT(*) AS c FROM hits WHERE EventDate BETWEEN DATE '2013-07-01' AND DATE '2013-07-07' GROUP BY UserID), w4 AS (SELECT UserID, MIN(WindowClientHeight) AS h_min, MAX(WindowClientHeight) AS h_max, COUNT(*) AS c FROM hits WHERE EventDate BETWEEN DATE '2013-07-22' AND DATE '2013-07-28' GROUP BY UserID) SELECT CASE WHEN w1.h_min = w1.h_max AND w4.h_min = w4.h_max AND w1.h_max = w4.h_max THEN 'frozen_height' WHEN w1.h_max = w4.h_max THEN 'same_max' ELSE 'changed' END AS pattern, COUNT(*) AS users, SUM(w1.c + w4.c) AS hits_cnt FROM w1 JOIN w4 ON w1.UserID = w4.UserID GROUP BY pattern ORDER BY users DESC, pattern",
+    "q055": "WITH uw AS (SELECT RegionID, UserID, COUNT(DISTINCT WindowName) AS windows FROM hits GROUP BY RegionID, UserID) SELECT RegionID, COUNT(*) AS users, SUM(CASE WHEN windows >= 5 THEN 1 ELSE 0 END) AS multi_window_users, MAX(windows) AS max_windows FROM uw GROUP BY RegionID HAVING COUNT(*) >= 200 ORDER BY multi_window_users DESC, users DESC, RegionID LIMIT 20",
+    "q056": "SELECT r.URLRegionID, COUNT(*) AS hit_count, COUNT(DISTINCT r.UserID) AS users FROM hits r WHERE r.URLRegionID IN (SELECT URLRegionID FROM hits GROUP BY URLRegionID EXCEPT SELECT RegionID FROM hits GROUP BY RegionID) GROUP BY r.URLRegionID ORDER BY hit_count DESC, r.URLRegionID LIMIT 30",
+    "q057": "SELECT title_shape, COUNT(*) AS hits_total, COUNT(DISTINCT UserID) AS users, CAST(SUM(title_len) AS DOUBLE PRECISION) / COUNT(*) AS avg_title_len, MAX(title_len) AS max_title_len FROM (SELECT CASE WHEN Title LIKE '% - %' THEN 'dash' WHEN Title LIKE '%|%' THEN 'pipe' WHEN Title LIKE '%:%' THEN 'colon' WHEN Title LIKE '%!%' THEN 'bang' ELSE 'plain' END AS title_shape, CHAR_LENGTH(Title) AS title_len, UserID FROM hits WHERE Title <> '' AND TRIM(Title) <> '') t GROUP BY title_shape ORDER BY hits_total DESC, title_shape",
+    "q058": "SELECT s.CounterID, s.searchers, s.phrases, a.ad_users, CAST(a.ad_users AS DOUBLE PRECISION) / NULLIF(s.searchers, 0) AS ad_to_search FROM (SELECT CounterID, COUNT(DISTINCT UserID) AS searchers, COUNT(DISTINCT SearchPhrase) AS phrases FROM hits WHERE SearchPhrase <> '' GROUP BY CounterID HAVING COUNT(*) >= 1000) s JOIN (SELECT CounterID, COUNT(DISTINCT UserID) AS ad_users FROM hits WHERE AdvEngineID <> 0 GROUP BY CounterID) a ON s.CounterID = a.CounterID ORDER BY s.searchers DESC, s.CounterID LIMIT 20",
+    "q059": "SELECT h.UserID, COUNT(*) AS hit_count, COUNT(DISTINCT h.URLHash) AS distinct_urls, MIN(h.EventTime) AS first_seen, MAX(h.EventTime) AS last_seen FROM hits h WHERE NOT EXISTS (SELECT 1 FROM hits r WHERE r.UserID = h.UserID AND r.Referer <> '') GROUP BY h.UserID ORDER BY hit_count DESC, h.UserID LIMIT 25",
+    "q060": "WITH cr AS (SELECT URLCategoryID, RegionID, COUNT(*) AS hits_cnt, SUM(CASE WHEN IsLink = 1 THEN 1 ELSE 0 END) AS link_hits FROM hits GROUP BY URLCategoryID, RegionID), r AS (SELECT URLCategoryID, RegionID, hits_cnt, link_hits, SUM(link_hits) OVER (PARTITION BY URLCategoryID) AS cat_links, SUM(hits_cnt) OVER (PARTITION BY URLCategoryID) AS cat_hits, ROW_NUMBER() OVER (PARTITION BY URLCategoryID ORDER BY link_hits DESC, hits_cnt DESC, RegionID) AS rn FROM cr) SELECT URLCategoryID, RegionID, hits_cnt, link_hits, ROUND(CAST(link_hits AS DOUBLE PRECISION) / NULLIF(cat_links, 0), 4) AS link_share, rn FROM r WHERE rn <= 2 ORDER BY cat_hits DESC, URLCategoryID, rn LIMIT 40",
+    "q061": "SELECT EXTRACT(HOUR FROM EventTime) AS hr, COUNT(*) AS hit_count, SUM(IsNotBounce) AS engaged, SUM(CASE WHEN SearchPhrase <> '' THEN 1 ELSE 0 END) AS search_hits FROM hits WHERE DontCountHits = 0 AND CounterID = (SELECT CounterID FROM hits GROUP BY CounterID ORDER BY COUNT(*) DESC, CounterID LIMIT 1) GROUP BY EXTRACT(HOUR FROM EventTime) ORDER BY hr",
+    "q062": "SELECT EventDate, hit_count, uncounted, refreshed, uncounted_permille, uncounted_permille - AVG(uncounted_permille) OVER () AS diff_from_avg FROM (SELECT EventDate, hit_count, uncounted, refreshed, CASE WHEN v - FLOOR(v) = 0.5 THEN 2 * ROUND(v / 2) ELSE ROUND(v) END AS uncounted_permille FROM (SELECT EventDate, COUNT(*) AS hit_count, SUM(CASE WHEN DontCountHits <> 0 THEN 1 ELSE 0 END) AS uncounted, SUM(CASE WHEN IsRefresh <> 0 THEN 1 ELSE 0 END) AS refreshed, 1000 * CAST(SUM(CASE WHEN DontCountHits <> 0 THEN 1 ELSE 0 END) AS DOUBLE PRECISION) / COUNT(*) AS v FROM hits GROUP BY EventDate) d0) d ORDER BY EventDate",
+    "q063": "SELECT EventDate, COUNT(*) AS hit_count, COUNT(DISTINCT UserID) AS users, SUM(CASE WHEN WindowClientWidth < 800 THEN 1 ELSE 0 END) AS narrow_hits FROM hits WHERE UserID IN (SELECT UserID FROM hits WHERE WindowClientWidth > 0 GROUP BY UserID HAVING MIN(WindowClientWidth) < 800 AND MAX(WindowClientWidth) >= 1200) GROUP BY EventDate ORDER BY EventDate",
+    "q064": "SELECT CASE WHEN FromTag = '' THEN '(empty)' ELSE SUBSTRING(FromTag, 1, 4) END AS tag_prefix, COUNT(*) AS hit_count, COUNT(DISTINCT UserID) AS users, AVG(CHAR_LENGTH(FromTag)) AS avg_tag_len FROM hits GROUP BY tag_prefix HAVING COUNT(*) >= 10 ORDER BY hit_count DESC, tag_prefix LIMIT 25",
+    "q065": "WITH fs AS (SELECT SearchPhrase, MIN(EventDate) AS first_day FROM hits WHERE SearchPhrase <> '' GROUP BY SearchPhrase), daily AS (SELECT first_day, COUNT(*) AS new_phrases FROM fs GROUP BY first_day) SELECT first_day, new_phrases, SUM(new_phrases) OVER (ORDER BY first_day ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS cumulative_phrases, CAST(new_phrases AS DOUBLE PRECISION) / SUM(new_phrases) OVER () AS share_of_all FROM daily ORDER BY first_day",
+    "q066": "SELECT EventDate, CounterID, referers, hits_cnt FROM (SELECT EventDate, CounterID, referers, hits_cnt, ROW_NUMBER() OVER (PARTITION BY EventDate ORDER BY referers DESC, hits_cnt DESC, CounterID) AS rn FROM (SELECT EventDate, CounterID, COUNT(DISTINCT RefererHash) AS referers, COUNT(*) AS hits_cnt FROM hits WHERE Referer <> '' GROUP BY EventDate, CounterID) g) r WHERE rn <= 2 ORDER BY EventDate, rn",
+    "q067": "WITH s AS (SELECT COUNT(*) AS total, SUM(CASE WHEN IsRefresh = 1 THEN 1 ELSE 0 END) AS refresh_hits, SUM(CASE WHEN DontCountHits = 1 THEN 1 ELSE 0 END) AS dont_count_hits, SUM(CASE WHEN Title = '' THEN 1 ELSE 0 END) AS untitled_hits, SUM(CASE WHEN JavaEnable = 0 THEN 1 ELSE 0 END) AS no_java_hits, SUM(CASE WHEN SilverlightVersion3 > 0 THEN 1 ELSE 0 END) AS silverlight_hits, SUM(CASE WHEN ResolutionHeight = 0 THEN 1 ELSE 0 END) AS headless_hits FROM hits WHERE EventDate >= '2013-07-01' AND EventDate <= '2013-07-31') SELECT metric, metric_value, CAST(metric_value AS DOUBLE PRECISION) / NULLIF(total, 0) AS share FROM (SELECT 'refresh' AS metric, refresh_hits AS metric_value, total FROM s UNION ALL SELECT 'dont_count', dont_count_hits, total FROM s UNION ALL SELECT 'untitled', untitled_hits, total FROM s UNION ALL SELECT 'no_java', no_java_hits, total FROM s UNION ALL SELECT 'silverlight', silverlight_hits, total FROM s UNION ALL SELECT 'headless', headless_hits, total FROM s) u ORDER BY metric",
+    "q068": "WITH top_counter AS (SELECT CounterID FROM hits GROUP BY CounterID ORDER BY COUNT(*) DESC, CounterID LIMIT 1) SELECT CAST(EXTRACT(DAY FROM EventDate) AS INTEGER) AS dom, COUNT(*) AS hits_total, SUM(DontCountHits) AS dont_count_hits, COUNT(DISTINCT UserID) AS users FROM hits WHERE CounterID IN (SELECT CounterID FROM top_counter) GROUP BY CAST(EXTRACT(DAY FROM EventDate) AS INTEGER) ORDER BY dom LIMIT 31",
+    "q069": "WITH firsts AS (SELECT UserID, MIN(EventDate) AS first_day FROM hits GROUP BY UserID), newc AS (SELECT first_day, COUNT(*) AS new_cnt FROM firsts GROUP BY first_day), act AS (SELECT EventDate AS act_day, COUNT(DISTINCT UserID) AS active_cnt FROM hits GROUP BY EventDate) SELECT a.act_day AS activity_date, a.active_cnt AS active_users, COALESCE(n.new_cnt, 0) AS new_users, SUM(COALESCE(n.new_cnt, 0)) OVER (ORDER BY a.act_day ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS cumulative_users, CAST(COALESCE(n.new_cnt, 0) AS DOUBLE PRECISION) / a.active_cnt AS new_share FROM act a LEFT JOIN newc n ON a.act_day = n.first_day ORDER BY activity_date",
+    "q070": "SELECT SearchEngineID, COUNT(*) AS searches, SUM(CASE WHEN SearchPhrase LIKE '% %' THEN 1 ELSE 0 END) AS multi_word, SUM(CASE WHEN SearchPhrase NOT LIKE '% %' THEN 1 ELSE 0 END) AS single_word, AVG(CHAR_LENGTH(SearchPhrase)) AS avg_chars, MAX(CHAR_LENGTH(SearchPhrase)) AS max_chars, COUNT(DISTINCT UserID) AS searchers FROM hits WHERE SearchPhrase <> '' GROUP BY SearchEngineID HAVING COUNT(*) >= 100 ORDER BY searchers DESC, SearchEngineID",
+    "q071": "SELECT height_band, COUNT(*) AS hits_total, CAST(COUNT(*) AS DOUBLE PRECISION) / (SELECT COUNT(*) FROM hits) AS share, CAST(SUM(JavaEnable) AS DOUBLE PRECISION) / COUNT(*) AS java_share, SUM(CASE WHEN FlashMajor > 0 THEN 1 ELSE 0 END) AS flash_hits FROM (SELECT CASE WHEN ResolutionHeight = 0 THEN 'unknown' WHEN ResolutionHeight < 600 THEN 'small' WHEN ResolutionHeight < 800 THEN 'medium' WHEN ResolutionHeight < 1000 THEN 'large' ELSE 'huge' END AS height_band, JavaEnable, FlashMajor FROM hits) t GROUP BY height_band ORDER BY hits_total DESC, height_band",
+    "q072": "WITH firsts AS (SELECT UserID, MIN(EventDate) AS first_day FROM hits GROUP BY UserID), daily AS (SELECT first_day, COUNT(*) AS new_users FROM firsts GROUP BY first_day) SELECT first_day, new_users, SUM(new_users) OVER (ORDER BY first_day ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS cumulative_users, ROUND(AVG(new_users) OVER (ORDER BY first_day ROWS BETWEEN 6 PRECEDING AND CURRENT ROW), 2) AS avg7_new_users FROM daily ORDER BY first_day",
+    "q073": "SELECT RefererCategoryID, ResolutionWidth, users, rn FROM (SELECT RefererCategoryID, ResolutionWidth, users, ROW_NUMBER() OVER (PARTITION BY RefererCategoryID ORDER BY users DESC, ResolutionWidth) AS rn FROM (SELECT RefererCategoryID, ResolutionWidth, COUNT(DISTINCT UserID) AS users FROM hits WHERE ResolutionWidth > 0 GROUP BY RefererCategoryID, ResolutionWidth) g) t WHERE rn <= 3 ORDER BY RefererCategoryID, rn LIMIT 100",
+    "q074": "SELECT UserAgent, UserAgentMajor, CAST(UserAgentMajor AS VARCHAR) || '.' || UserAgentMinor AS browser_version, COUNT(*) AS hit_count, COUNT(DISTINCT UserID) AS users, AVG(CASE WHEN IsNotBounce = 1 THEN 1.0 ELSE 0.0 END) AS engaged_share FROM hits WHERE UserAgentMinor <> '' GROUP BY UserAgent, UserAgentMajor, UserAgentMinor HAVING COUNT(DISTINCT UserID) >= 500 ORDER BY users DESC, UserAgent, UserAgentMajor, browser_version LIMIT 20",
+    "q075": "WITH d AS (SELECT CAST(EXTRACT(DAY FROM EventDate) AS INTEGER) AS dom, COUNT(DISTINCT UserID) AS users, COUNT(*) AS hits_cnt FROM hits WHERE SearchPhrase <> '' GROUP BY CAST(EXTRACT(DAY FROM EventDate) AS INTEGER)) SELECT cur.dom, cur.users, prev.users AS prev_users, CAST(cur.users AS BIGINT) - CAST(prev.users AS BIGINT) AS user_change, cur.hits_cnt FROM d cur INNER JOIN d prev ON cur.dom = prev.dom + 1 ORDER BY cur.dom",
+    "q076": "WITH rt AS (SELECT RegionID, TraficSourceID, COUNT(*) AS c FROM hits GROUP BY RegionID, TraficSourceID) SELECT r.RegionID, r.TraficSourceID, r.c AS hit_count FROM rt r WHERE r.c > 20 * (SELECT AVG(r2.c) FROM rt r2 WHERE r2.TraficSourceID = r.TraficSourceID) ORDER BY r.c DESC, r.RegionID, r.TraficSourceID LIMIT 50",
+    "q077": "SELECT RegionID, COUNT(*) AS hits, SUM(CASE WHEN AdvEngineID <> 0 THEN 1 ELSE 0 END) AS ad_hits, CAST(SUM(CASE WHEN AdvEngineID <> 0 THEN 1 ELSE 0 END) AS DOUBLE PRECISION) / COUNT(*) AS ad_share FROM hits GROUP BY RegionID HAVING COUNT(*) >= 5000 AND CAST(SUM(CASE WHEN AdvEngineID <> 0 THEN 1 ELSE 0 END) AS DOUBLE PRECISION) / COUNT(*) > 1.5 * (SELECT CAST(SUM(CASE WHEN AdvEngineID <> 0 THEN 1 ELSE 0 END) AS DOUBLE PRECISION) / COUNT(*) FROM hits) ORDER BY ad_share DESC, RegionID LIMIT 25",
+    "q078": "SELECT SearchEngineID, RegionID, users, rnk FROM (SELECT SearchEngineID, RegionID, COUNT(DISTINCT UserID) AS users, ROW_NUMBER() OVER (PARTITION BY SearchEngineID ORDER BY COUNT(DISTINCT UserID) DESC, RegionID) AS rnk FROM hits WHERE SearchEngineID <> 0 AND IsRefresh = 0 GROUP BY SearchEngineID, RegionID) t WHERE rnk <= 3 ORDER BY SearchEngineID, rnk LIMIT 90",
+    "q079": "WITH ud AS (SELECT UserID, CAST(EXTRACT(DAY FROM EventDate) AS INTEGER) AS dom FROM hits GROUP BY UserID, CAST(EXTRACT(DAY FROM EventDate) AS INTEGER)), g AS (SELECT UserID, dom, LEAD(dom) OVER (PARTITION BY UserID ORDER BY dom) AS next_dom, ROW_NUMBER() OVER (PARTITION BY UserID ORDER BY dom) AS rn, COUNT(*) OVER (PARTITION BY UserID) AS active_days FROM ud), m AS (SELECT UserID, MAX(next_dom - dom) AS max_gap, MAX(active_days) AS days_active FROM g WHERE rn < active_days GROUP BY UserID) SELECT max_gap, COUNT(*) AS users, CAST(SUM(days_active) AS DOUBLE PRECISION) / COUNT(*) AS avg_active_days FROM m GROUP BY max_gap ORDER BY max_gap",
+    "q080": "WITH drifters AS (SELECT UserID FROM hits WHERE ResolutionHeight > 0 GROUP BY UserID HAVING COUNT(DISTINCT ResolutionHeight) >= 3) SELECT h.TraficSourceID, COUNT(*) AS hits_total, COUNT(DISTINCT h.UserID) AS users, SUM(h.IsMobile) AS mobile_hits FROM hits h INNER JOIN drifters d ON h.UserID = d.UserID GROUP BY h.TraficSourceID ORDER BY hits_total DESC, h.TraficSourceID LIMIT 20",
+    "q081": "SELECT AdvEngineID, Referer, users, hits_cnt FROM (SELECT AdvEngineID, Referer, users, hits_cnt, ROW_NUMBER() OVER (PARTITION BY AdvEngineID ORDER BY users DESC, hits_cnt DESC, Referer) AS rn FROM (SELECT AdvEngineID, Referer, COUNT(DISTINCT UserID) AS users, COUNT(*) AS hits_cnt FROM hits WHERE AdvEngineID <> 0 AND Referer <> '' GROUP BY AdvEngineID, Referer) g) r WHERE rn <= 3 ORDER BY AdvEngineID, users DESC, hits_cnt DESC, Referer",
+    "q082": "SELECT CASE WHEN span_min < 1 THEN 0 WHEN span_min < 10 THEN 1 WHEN span_min < 60 THEN 2 WHEN span_min < 240 THEN 3 ELSE 4 END AS span_bucket, COUNT(*) AS user_days, AVG(n_hits) AS avg_hits, MAX(span_min) AS max_span FROM (SELECT UserID, EventDate, COUNT(*) AS n_hits, MAX(EXTRACT(HOUR FROM EventTime) * 60 + EXTRACT(MINUTE FROM EventTime)) - MIN(EXTRACT(HOUR FROM EventTime) * 60 + EXTRACT(MINUTE FROM EventTime)) AS span_min FROM hits WHERE EventDate >= '2013-07-08' AND EventDate <= '2013-07-14' GROUP BY UserID, EventDate) d GROUP BY span_bucket ORDER BY span_bucket",
+    "q083": "SELECT CounterID, COUNT(*) AS c, CAST(SUM(CASE WHEN SearchPhrase <> '' THEN 1 ELSE 0 END) AS DOUBLE PRECISION) / COUNT(*) AS search_share, CAST(SUM(CASE WHEN SearchPhrase <> '' THEN 1 ELSE 0 END) AS DOUBLE PRECISION) / COUNT(*) / (SELECT CAST(SUM(CASE WHEN SearchPhrase <> '' THEN 1 ELSE 0 END) AS DOUBLE PRECISION) / COUNT(*) FROM hits) AS lift FROM hits GROUP BY CounterID HAVING COUNT(*) >= 10000 AND CAST(SUM(CASE WHEN SearchPhrase <> '' THEN 1 ELSE 0 END) AS DOUBLE PRECISION) / COUNT(*) > (SELECT CAST(SUM(CASE WHEN SearchPhrase <> '' THEN 1 ELSE 0 END) AS DOUBLE PRECISION) / COUNT(*) FROM hits) ORDER BY search_share DESC, CounterID LIMIT 25",
+    "q084": "SELECT SearchEngineID, SearchPhrase, users FROM (SELECT SearchEngineID, SearchPhrase, users, ROW_NUMBER() OVER (PARTITION BY SearchEngineID ORDER BY users DESC, SearchPhrase) AS rn FROM (SELECT SearchEngineID, SearchPhrase, COUNT(DISTINCT UserID) AS users FROM hits WHERE SearchPhrase <> '' AND SearchEngineID <> 0 GROUP BY SearchEngineID, SearchPhrase) g) r WHERE rn <= 3 ORDER BY SearchEngineID, rn LIMIT 100",
+    "q085": "SELECT EventDate, COUNT(*) AS users_active, SUM(CASE WHEN span_s >= 72000 THEN 1 ELSE 0 END) AS users_20h_span, MAX(span_s) AS max_span_s FROM (SELECT EventDate, UserID, MAX(sec) - MIN(sec) AS span_s FROM (SELECT EventDate, UserID, CAST(EXTRACT(HOUR FROM EventTime) * 3600 + EXTRACT(MINUTE FROM EventTime) * 60 + EXTRACT(SECOND FROM EventTime) AS INTEGER) AS sec FROM hits) s GROUP BY EventDate, UserID) t GROUP BY EventDate ORDER BY EventDate",
+    "q086": "SELECT CounterID, old_counter_flag, hit_count, opener_hits, CASE WHEN v - FLOOR(v) = 0.5 AND FLOOR(v / 2) * 2 = FLOOR(v) THEN FLOOR(v) ELSE ROUND(v) END AS opener_permille, (SELECT CASE WHEN gv - FLOOR(gv) = 0.5 AND FLOOR(gv / 2) * 2 = FLOOR(gv) THEN FLOOR(gv) ELSE ROUND(gv) END FROM (SELECT 1000 * CAST(SUM(CASE WHEN OpenerName <> 0 THEN 1 ELSE 0 END) AS DOUBLE PRECISION) / COUNT(*) AS gv FROM hits) g) AS global_permille FROM (SELECT CounterID, MAX(IsOldCounter) AS old_counter_flag, COUNT(*) AS hit_count, SUM(CASE WHEN OpenerName <> 0 THEN 1 ELSE 0 END) AS opener_hits, 1000 * CAST(SUM(CASE WHEN OpenerName <> 0 THEN 1 ELSE 0 END) AS DOUBLE PRECISION) / COUNT(*) AS v FROM hits GROUP BY CounterID HAVING COUNT(*) >= 5000) t ORDER BY opener_permille DESC, hit_count DESC, CounterID LIMIT 20",
+    "q087": "SELECT kind, phrases FROM (SELECT 'first_half_only' AS kind, COUNT(*) AS phrases FROM (SELECT SearchPhrase FROM hits WHERE SearchPhrase <> '' AND EventDate < '2013-07-16' GROUP BY SearchPhrase EXCEPT SELECT SearchPhrase FROM hits WHERE SearchPhrase <> '' AND EventDate >= '2013-07-16' GROUP BY SearchPhrase) a UNION ALL SELECT 'second_half_only', COUNT(*) FROM (SELECT SearchPhrase FROM hits WHERE SearchPhrase <> '' AND EventDate >= '2013-07-16' GROUP BY SearchPhrase EXCEPT SELECT SearchPhrase FROM hits WHERE SearchPhrase <> '' AND EventDate < '2013-07-16' GROUP BY SearchPhrase) b UNION ALL SELECT 'both_halves', COUNT(*) FROM (SELECT SearchPhrase FROM hits WHERE SearchPhrase <> '' AND EventDate < '2013-07-16' GROUP BY SearchPhrase INTERSECT SELECT SearchPhrase FROM hits WHERE SearchPhrase <> '' AND EventDate >= '2013-07-16' GROUP BY SearchPhrase) c) t ORDER BY kind",
+    "q088": "SELECT ClientTimeZone, CounterID, users FROM (SELECT ClientTimeZone, CounterID, users, ROW_NUMBER() OVER (PARTITION BY ClientTimeZone ORDER BY users DESC, CounterID) AS rn FROM (SELECT ClientTimeZone, CounterID, COUNT(DISTINCT UserID) AS users FROM hits GROUP BY ClientTimeZone, CounterID) g) r WHERE rn <= 3 ORDER BY ClientTimeZone, rn LIMIT 100",
+    "q089": "SELECT FLOOR(search_share * 10) AS share_decile, COUNT(*) AS counters, SUM(hits_cnt) AS hits_total FROM (SELECT CounterID, COUNT(*) AS hits_cnt, CAST(SUM(CASE WHEN SearchPhrase <> '' THEN 1 ELSE 0 END) AS DOUBLE PRECISION) / NULLIF(COUNT(*), 0) AS search_share FROM hits GROUP BY CounterID HAVING COUNT(*) >= 100) t GROUP BY FLOOR(search_share * 10) ORDER BY share_decile",
+    "q090": "SELECT ClientTimeZone, OpenerName, users, hits_cnt FROM (SELECT ClientTimeZone, OpenerName, users, hits_cnt, ROW_NUMBER() OVER (PARTITION BY ClientTimeZone ORDER BY users DESC, hits_cnt DESC, OpenerName) AS rn FROM (SELECT ClientTimeZone, OpenerName, COUNT(DISTINCT UserID) AS users, COUNT(*) AS hits_cnt FROM hits WHERE OpenerName <> 0 GROUP BY ClientTimeZone, OpenerName) a) b WHERE rn <= 3 ORDER BY ClientTimeZone, rn LIMIT 100",
+    "q091": "SELECT SearchEngineID, COUNT(*) AS searches, CAST(SUM(CHAR_LENGTH(SearchPhrase)) AS DOUBLE PRECISION) / COUNT(*) AS avg_chars, SUM(CASE WHEN CHAR_LENGTH(SearchPhrase) <> CHAR_LENGTH(TRIM(SearchPhrase)) THEN 1 ELSE 0 END) AS padded_phrases, SUM(CASE WHEN SearchPhrase LIKE '% % % %' THEN 1 ELSE 0 END) AS long_queries, MAX(CHAR_LENGTH(SearchPhrase)) AS longest FROM hits WHERE SearchPhrase <> '' GROUP BY SearchEngineID HAVING COUNT(*) > 100 ORDER BY searches DESC, SearchEngineID LIMIT 20",
+    "q092": "SELECT COUNT(*) AS churned_regions, COALESCE(MIN(RegionID), 0) AS min_region, COALESCE(MAX(RegionID), 0) AS max_region FROM (SELECT RegionID FROM hits WHERE IsMobile = 1 AND EventDate <= '2013-07-10' GROUP BY RegionID EXCEPT SELECT RegionID FROM hits WHERE IsMobile = 1 AND EventDate >= '2013-07-21' GROUP BY RegionID) t ORDER BY churned_regions",
+    "q093": "SELECT BrowserCountry, COUNT(*) AS good_hits, COUNT(DISTINCT ClientIP) AS ips FROM hits WHERE GoodEvent = 1 AND ClientIP NOT IN (SELECT ClientIP FROM hits WHERE AdvEngineID <> 0) GROUP BY BrowserCountry HAVING COUNT(*) >= 1000 ORDER BY good_hits DESC, ips DESC, BrowserCountry LIMIT 25",
+    "q094": "SELECT EventDate, SUM(CASE WHEN AdvEngineID <> 0 THEN 1 ELSE 0 END) AS ad_hits, COUNT(*) AS hits_cnt, CAST(SUM(CASE WHEN AdvEngineID <> 0 THEN 1 ELSE 0 END) AS DOUBLE PRECISION) / COUNT(*) AS ad_share FROM hits GROUP BY EventDate HAVING CAST(SUM(CASE WHEN AdvEngineID <> 0 THEN 1 ELSE 0 END) AS DOUBLE PRECISION) / COUNT(*) > (SELECT CAST(SUM(CASE WHEN AdvEngineID <> 0 THEN 1 ELSE 0 END) AS DOUBLE PRECISION) / NULLIF(COUNT(*), 0) FROM hits) ORDER BY EventDate",
+    "q095": "SELECT t.hod, t.hits_total, COALESCE(f.flash_hits, 0) AS modern_flash_hits, CAST(COALESCE(f.flash_hits, 0) AS DOUBLE PRECISION) / NULLIF(t.hits_total, 0) AS modern_flash_share FROM (SELECT CAST(EXTRACT(HOUR FROM EventTime) AS INTEGER) AS hod, COUNT(*) AS flash_hits FROM hits WHERE FlashMajor >= 11 AND EventDate >= '2013-07-22' GROUP BY CAST(EXTRACT(HOUR FROM EventTime) AS INTEGER)) f RIGHT JOIN (SELECT CAST(EXTRACT(HOUR FROM EventTime) AS INTEGER) AS hod, COUNT(*) AS hits_total FROM hits WHERE EventDate >= '2013-07-22' GROUP BY CAST(EXTRACT(HOUR FROM EventTime) AS INTEGER)) t ON f.hod = t.hod ORDER BY t.hod",
+    "q096": "WITH reg AS (SELECT RegionID, COUNT(DISTINCT UserID) AS users, CAST(SUM(CASE WHEN SearchPhrase <> '' THEN 1 ELSE 0 END) AS DOUBLE PRECISION) / COUNT(*) AS search_share FROM hits GROUP BY RegionID HAVING COUNT(*) >= 5000) SELECT RegionID, users, search_share, RANK() OVER (ORDER BY users DESC) AS users_rank, RANK() OVER (ORDER BY search_share DESC) AS search_rank FROM reg ORDER BY users_rank, RegionID LIMIT 20",
+    "q097": "WITH net AS (SELECT NetMajor, IPNetworkID, COUNT(DISTINCT UserID) AS users, COUNT(*) AS hits_cnt FROM hits GROUP BY NetMajor, IPNetworkID), ranked AS (SELECT NetMajor, IPNetworkID, users, hits_cnt, ROW_NUMBER() OVER (PARTITION BY NetMajor ORDER BY users DESC, hits_cnt DESC, IPNetworkID) AS rn FROM net) SELECT NetMajor, IPNetworkID, users, hits_cnt, rn FROM ranked WHERE rn <= 3 ORDER BY NetMajor, rn LIMIT 100",
+    "q098": "SELECT cohort, users FROM (SELECT 'retained' AS cohort, COUNT(*) AS users, 1 AS ord FROM (SELECT UserID FROM hits WHERE EventDate <= '2013-07-07' GROUP BY UserID INTERSECT SELECT UserID FROM hits WHERE EventDate >= '2013-07-25' GROUP BY UserID) r UNION ALL SELECT 'churned' AS cohort, COUNT(*) AS users, 2 AS ord FROM (SELECT UserID FROM hits WHERE EventDate <= '2013-07-07' GROUP BY UserID EXCEPT SELECT UserID FROM hits WHERE EventDate >= '2013-07-25' GROUP BY UserID) c) u ORDER BY ord",
+    "q099": "WITH pu AS (SELECT SearchPhrase, UserID, CASE WHEN COUNT(*) >= 2 THEN 1 ELSE 0 END AS repeat_user FROM hits WHERE SearchPhrase <> '' GROUP BY SearchPhrase, UserID) SELECT SearchPhrase, COUNT(*) AS users, SUM(repeat_user) AS repeat_users, CAST(SUM(repeat_user) AS DOUBLE PRECISION) / COUNT(*) AS repeat_share FROM pu GROUP BY SearchPhrase HAVING COUNT(*) >= 100 ORDER BY repeat_share DESC, users DESC, SearchPhrase LIMIT 25",
+    "q100": "SELECT SearchEngineID, COUNT(*) AS hit_count, SUM(CASE WHEN Title <> TRIM(Title) THEN 1 ELSE 0 END) AS padded_titles, SUM(CASE WHEN Title = '' THEN 1 ELSE 0 END) AS empty_titles, MAX(CHAR_LENGTH(Title)) AS max_title_len FROM hits WHERE SearchEngineID <> 0 GROUP BY SearchEngineID HAVING COUNT(*) > 1000 ORDER BY padded_titles DESC, SearchEngineID LIMIT 20"
+   },
+   "load_time": 800.815,
+   "data_size": 85358813184,
+   "data_size_after": 85358813184,
+   "total_time": 14941.106,
+   "penalized_time": 36991.106,
+   "geomean": 12.3842,
+   "counts": {
+    "ok": 153,
+    "error": 140,
+    "timeout": 6,
+    "wrong": 1
+   },
+   "revalidated": true,
+   "error_rate": 0.49,
+   "restarts": 0,
+   "reference": {
+    "q001": {
+     "status": "ok",
+     "time": 9.045
+    },
+    "q002": {
+     "status": "ok",
+     "time": 2.288
+    },
+    "q003": {
+     "status": "ok",
+     "time": 9.192
+    },
+    "q004": {
+     "status": "ok",
+     "time": 1.555
+    },
+    "q005": {
+     "status": "ok",
+     "time": 2.354
+    },
+    "q006": {
+     "status": "ok",
+     "time": 2.774
+    },
+    "q007": {
+     "status": "ok",
+     "time": 3.717
+    },
+    "q008": {
+     "status": "ok",
+     "time": 83.09
+    },
+    "q009": {
+     "status": "ok",
+     "time": 0.902
+    },
+    "q010": {
+     "status": "ok",
+     "time": 1.136
+    },
+    "q011": {
+     "status": "ok",
+     "time": 40.03
+    },
+    "q012": {
+     "status": "ok",
+     "time": 8.119
+    },
+    "q013": {
+     "status": "ok",
+     "time": 5.514
+    },
+    "q014": {
+     "status": "ok",
+     "time": 59.082
+    },
+    "q015": {
+     "status": "ok",
+     "time": 25.422
+    },
+    "q016": {
+     "status": "ok",
+     "time": 2.044
+    },
+    "q017": {
+     "status": "ok",
+     "time": 3.759
+    },
+    "q018": {
+     "status": "ok",
+     "time": 11.746
+    },
+    "q019": {
+     "status": "ok",
+     "time": 1.629
+    },
+    "q020": {
+     "status": "ok",
+     "time": 1.296
+    },
+    "q021": {
+     "status": "ok",
+     "time": 5.549
+    },
+    "q022": {
+     "status": "error",
+     "time": 12.77
+    },
+    "q023": {
+     "status": "ok",
+     "time": 2.34
+    },
+    "q024": {
+     "status": "ok",
+     "time": 113.559
+    },
+    "q025": {
+     "status": "ok",
+     "time": 14.701
+    },
+    "q026": {
+     "status": "ok",
+     "time": 11.194
+    },
+    "q027": {
+     "status": "ok",
+     "time": 1.551
+    },
+    "q028": {
+     "status": "ok",
+     "time": 1.198
+    },
+    "q029": {
+     "status": "ok",
+     "time": 13.726
+    },
+    "q030": {
+     "status": "ok",
+     "time": 40.5
+    },
+    "q031": {
+     "status": "ok",
+     "time": 36.29
+    },
+    "q032": {
+     "status": "ok",
+     "time": 14.351
+    },
+    "q033": {
+     "status": "ok",
+     "time": 8.295
+    },
+    "q034": {
+     "status": "ok",
+     "time": 0.5
+    },
+    "q035": {
+     "status": "ok",
+     "time": 7.61
+    },
+    "q036": {
+     "status": "ok",
+     "time": 15.602
+    },
+    "q037": {
+     "status": "ok",
+     "time": 6.019
+    },
+    "q038": {
+     "status": "ok",
+     "time": 4.646
+    },
+    "q039": {
+     "status": "ok",
+     "time": 1.21
+    },
+    "q040": {
+     "status": "ok",
+     "time": 5.274
+    },
+    "q041": {
+     "status": "ok",
+     "time": 5.807
+    },
+    "q042": {
+     "status": "ok",
+     "time": 12.49
+    },
+    "q043": {
+     "status": "ok",
+     "time": 1.614
+    },
+    "q044": {
+     "status": "ok",
+     "time": 5.258
+    },
+    "q045": {
+     "status": "ok",
+     "time": 11.326
+    },
+    "q046": {
+     "status": "ok",
+     "time": 1.567
+    },
+    "q047": {
+     "status": "ok",
+     "time": 9.124
+    },
+    "q048": {
+     "status": "ok",
+     "time": 4.459
+    },
+    "q049": {
+     "status": "ok",
+     "time": 2.331
+    },
+    "q050": {
+     "status": "ok",
+     "time": 338.672
+    },
+    "q051": {
+     "status": "ok",
+     "time": 11.181
+    },
+    "q052": {
+     "status": "ok",
+     "time": 8.55
+    },
+    "q053": {
+     "status": "ok",
+     "time": 99.389
+    },
+    "q054": {
+     "status": "ok",
+     "time": 34.735
+    },
+    "q055": {
+     "status": "ok",
+     "time": 64.265
+    },
+    "q056": {
+     "status": "ok",
+     "time": 2.588
+    },
+    "q057": {
+     "status": "ok",
+     "time": 25.493
+    },
+    "q058": {
+     "status": "ok",
+     "time": 6.234
+    },
+    "q059": {
+     "status": "ok",
+     "time": 83.692
+    },
+    "q060": {
+     "status": "ok",
+     "time": 2.569
+    },
+    "q061": {
+     "status": "ok",
+     "time": 0.517
+    },
+    "q062": {
+     "status": "ok",
+     "time": 1.076
+    },
+    "q063": {
+     "status": "ok",
+     "time": 45.345
+    },
+    "q064": {
+     "status": "ok",
+     "time": 10.447
+    },
+    "q065": {
+     "status": "ok",
+     "time": 5.894
+    },
+    "q066": {
+     "status": "ok",
+     "time": 6.82
+    },
+    "q067": {
+     "status": "ok",
+     "time": 15.002
+    },
+    "q068": {
+     "status": "ok",
+     "time": 0.518
+    },
+    "q069": {
+     "status": "ok",
+     "time": 39.364
+    },
+    "q070": {
+     "status": "ok",
+     "time": 4.822
+    },
+    "q071": {
+     "status": "ok",
+     "time": 2.903
+    },
+    "q072": {
+     "status": "ok",
+     "time": 34.643
+    },
+    "q073": {
+     "status": "ok",
+     "time": 8.295
+    },
+    "q074": {
+     "status": "ok",
+     "time": 10.645
+    },
+    "q075": {
+     "status": "ok",
+     "time": 8.085
+    },
+    "q076": {
+     "status": "ok",
+     "time": 2.767
+    },
+    "q077": {
+     "status": "ok",
+     "time": 1.765
+    },
+    "q078": {
+     "status": "ok",
+     "time": 3.578
+    },
+    "q079": {
+     "status": "ok",
+     "time": 40.367
+    },
+    "q080": {
+     "status": "ok",
+     "time": 52.36
+    },
+    "q081": {
+     "status": "ok",
+     "time": 10.15
+    },
+    "q082": {
+     "status": "ok",
+     "time": 3.563
+    },
+    "q083": {
+     "status": "ok",
+     "time": 1.211
+    },
+    "q084": {
+     "status": "ok",
+     "time": 241.649
+    },
+    "q085": {
+     "status": "ok",
+     "time": 48.494
+    },
+    "q086": {
+     "status": "ok",
+     "time": 0.877
+    },
+    "q087": {
+     "status": "ok",
+     "time": 249.174
+    },
+    "q088": {
+     "status": "ok",
+     "time": 4.881
+    },
+    "q089": {
+     "status": "ok",
+     "time": 0.835
+    },
+    "q090": {
+     "status": "ok",
+     "time": 6.466
+    },
+    "q091": {
+     "status": "ok",
+     "time": 4.152
+    },
+    "q092": {
+     "status": "ok",
+     "time": 0.95
+    },
+    "q093": {
+     "status": "ok",
+     "time": 7.917
+    },
+    "q094": {
+     "status": "ok",
+     "time": 1.054
+    },
+    "q095": {
+     "status": "ok",
+     "time": 1.431
+    },
+    "q096": {
+     "status": "ok",
+     "time": 6.833
+    },
+    "q097": {
+     "status": "ok",
+     "time": 7.932
+    },
+    "q098": {
+     "status": "ok",
+     "time": 15.565
+    },
+    "q099": {
+     "status": "ok",
+     "time": 41.593
+    },
+    "q100": {
+     "status": "ok",
+     "time": 11.297
+    }
+   },
+   "runs": [
+    {
+     "id": "q091",
+     "repeat": 3,
+     "status": "ok",
+     "start": 0.0,
+     "time": 49.9,
+     "reported_time": 49.876038
+    },
+    {
+     "id": "q085",
+     "repeat": 1,
+     "status": "error",
+     "start": 0.0,
+     "time": 300.519,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q075",
+     "repeat": 3,
+     "status": "ok",
+     "start": 0.001,
+     "time": 58.479,
+     "reported_time": 58.455531
+    },
+    {
+     "id": "q037",
+     "repeat": 1,
+     "status": "error",
+     "start": 0.001,
+     "time": 105.223,
+     "reported_time": null,
+     "detail": "ERROR: SQLSTATE=53200 MEMORY_LIMIT_EXCEEDED\n"
+    },
+    {
+     "id": "q020",
+     "repeat": 3,
+     "status": "ok",
+     "start": 49.901,
+     "time": 15.375,
+     "reported_time": 15.34944
+    },
+    {
+     "id": "q048",
+     "repeat": 3,
+     "status": "ok",
+     "start": 58.48,
+     "time": 43.201,
+     "reported_time": 43.175958
+    },
+    {
+     "id": "q025",
+     "repeat": 1,
+     "status": "ok",
+     "start": 65.276,
+     "time": 89.374,
+     "reported_time": 89.344574
+    },
+    {
+     "id": "q022",
+     "repeat": 3,
+     "status": "error",
+     "start": 101.681,
+     "time": 278.745,
+     "reported_time": null,
+     "detail": "ERROR: SQLSTATE=53200 MEMORY_LIMIT_EXCEEDED\n"
+    },
+    {
+     "id": "q042",
+     "repeat": 1,
+     "status": "ok",
+     "start": 105.288,
+     "time": 84.38,
+     "reported_time": 84.348646
+    },
+    {
+     "id": "q035",
+     "repeat": 3,
+     "status": "ok",
+     "start": 154.65,
+     "time": 59.89,
+     "reported_time": 59.85698
+    },
+    {
+     "id": "q083",
+     "repeat": 1,
+     "status": "ok",
+     "start": 189.668,
+     "time": 100.529,
+     "reported_time": 100.503835
+    },
+    {
+     "id": "q030",
+     "repeat": 2,
+     "status": "ok",
+     "start": 214.541,
+     "time": 103.251,
+     "reported_time": 103.219542
+    },
+    {
+     "id": "q009",
+     "repeat": 2,
+     "status": "ok",
+     "start": 290.197,
+     "time": 13.119,
+     "reported_time": 13.095495
+    },
+    {
+     "id": "q056",
+     "repeat": 1,
+     "status": "ok",
+     "start": 300.584,
+     "time": 41.56,
+     "reported_time": 41.531298
+    },
+    {
+     "id": "q002",
+     "repeat": 3,
+     "status": "ok",
+     "start": 303.316,
+     "time": 22.056,
+     "reported_time": 22.025359
+    },
+    {
+     "id": "q024",
+     "repeat": 3,
+     "status": "error",
+     "start": 317.791,
+     "time": 300.439,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q007",
+     "repeat": 3,
+     "status": "ok",
+     "start": 325.373,
+     "time": 35.131,
+     "reported_time": 35.10051
+    },
+    {
+     "id": "q008",
+     "repeat": 3,
+     "status": "error",
+     "start": 342.143,
+     "time": 300.054,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q093",
+     "repeat": 1,
+     "status": "ok",
+     "start": 360.503,
+     "time": 246.398,
+     "reported_time": 246.369864
+    },
+    {
+     "id": "q079",
+     "repeat": 1,
+     "status": "error",
+     "start": 380.459,
+     "time": 300.46,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q061",
+     "repeat": 3,
+     "status": "ok",
+     "start": 606.901,
+     "time": 12.903,
+     "reported_time": 12.877961
+    },
+    {
+     "id": "q026",
+     "repeat": 2,
+     "status": "ok",
+     "start": 618.262,
+     "time": 30.933,
+     "reported_time": 30.903988
+    },
+    {
+     "id": "q005",
+     "repeat": 1,
+     "status": "ok",
+     "start": 619.805,
+     "time": 88.672,
+     "reported_time": 88.643559
+    },
+    {
+     "id": "q047",
+     "repeat": 2,
+     "status": "ok",
+     "start": 642.262,
+     "time": 166.666,
+     "reported_time": 166.633342
+    },
+    {
+     "id": "q001",
+     "repeat": 3,
+     "status": "error",
+     "start": 649.195,
+     "time": 95.299,
+     "reported_time": null,
+     "detail": "ERROR: SQLSTATE=53200 MEMORY_LIMIT_EXCEEDED\n"
+    },
+    {
+     "id": "q094",
+     "repeat": 1,
+     "status": "ok",
+     "start": 680.983,
+     "time": 9.941,
+     "reported_time": 9.908054
+    },
+    {
+     "id": "q066",
+     "repeat": 1,
+     "status": "ok",
+     "start": 690.925,
+     "time": 99.306,
+     "reported_time": 99.275283
+    },
+    {
+     "id": "q008",
+     "repeat": 1,
+     "status": "ok",
+     "start": 708.477,
+     "time": 278.068,
+     "reported_time": 278.038819
+    },
+    {
+     "id": "q092",
+     "repeat": 3,
+     "status": "ok",
+     "start": 744.559,
+     "time": 50.728,
+     "reported_time": 50.698314
+    },
+    {
+     "id": "q037",
+     "repeat": 3,
+     "status": "error",
+     "start": 790.231,
+     "time": 150.854,
+     "reported_time": null,
+     "detail": "ERROR: SQLSTATE=53200 MEMORY_LIMIT_EXCEEDED\n"
+    },
+    {
+     "id": "q001",
+     "repeat": 2,
+     "status": "error",
+     "start": 795.287,
+     "time": 50.281,
+     "reported_time": null,
+     "detail": "ERROR: SQLSTATE=53200 MEMORY_LIMIT_EXCEEDED\n"
+    },
+    {
+     "id": "q056",
+     "repeat": 3,
+     "status": "ok",
+     "start": 808.928,
+     "time": 94.708,
+     "reported_time": 94.681674
+    },
+    {
+     "id": "q097",
+     "repeat": 3,
+     "status": "ok",
+     "start": 845.6,
+     "time": 107.227,
+     "reported_time": 107.200649
+    },
+    {
+     "id": "q097",
+     "repeat": 1,
+     "status": "ok",
+     "start": 903.636,
+     "time": 80.381,
+     "reported_time": 80.354409
+    },
+    {
+     "id": "q023",
+     "repeat": 1,
+     "status": "timeout",
+     "start": 941.116,
+     "time": 600.102,
+     "reported_time": null
+    },
+    {
+     "id": "q098",
+     "repeat": 3,
+     "status": "ok",
+     "start": 952.827,
+     "time": 39.931,
+     "reported_time": 39.900587
+    },
+    {
+     "id": "q064",
+     "repeat": 1,
+     "status": "ok",
+     "start": 984.017,
+     "time": 124.622,
+     "reported_time": 124.59595
+    },
+    {
+     "id": "q040",
+     "repeat": 2,
+     "status": "ok",
+     "start": 986.545,
+     "time": 22.961,
+     "reported_time": 22.935511
+    },
+    {
+     "id": "q041",
+     "repeat": 1,
+     "status": "error",
+     "start": 992.758,
+     "time": 80.041,
+     "reported_time": null,
+     "detail": "ERROR: SQLSTATE=53200 MEMORY_LIMIT_EXCEEDED\n"
+    },
+    {
+     "id": "q063",
+     "repeat": 2,
+     "status": "ok",
+     "start": 1009.507,
+     "time": 126.242,
+     "reported_time": 126.216376
+    },
+    {
+     "id": "q071",
+     "repeat": 1,
+     "status": "ok",
+     "start": 1072.831,
+     "time": 46.99,
+     "reported_time": 46.964839
+    },
+    {
+     "id": "q092",
+     "repeat": 2,
+     "status": "ok",
+     "start": 1108.639,
+     "time": 15.758,
+     "reported_time": 15.725775
+    },
+    {
+     "id": "q074",
+     "repeat": 2,
+     "status": "ok",
+     "start": 1119.821,
+     "time": 54.796,
+     "reported_time": 54.766902
+    },
+    {
+     "id": "q075",
+     "repeat": 2,
+     "status": "ok",
+     "start": 1124.397,
+     "time": 48.896,
+     "reported_time": 48.865717
+    },
+    {
+     "id": "q077",
+     "repeat": 3,
+     "status": "ok",
+     "start": 1135.749,
+     "time": 9.984,
+     "reported_time": 9.958187
+    },
+    {
+     "id": "q021",
+     "repeat": 3,
+     "status": "ok",
+     "start": 1145.733,
+     "time": 101.927,
+     "reported_time": 101.90282
+    },
+    {
+     "id": "q007",
+     "repeat": 2,
+     "status": "ok",
+     "start": 1173.293,
+     "time": 29.711,
+     "reported_time": 29.685802
+    },
+    {
+     "id": "q078",
+     "repeat": 3,
+     "status": "ok",
+     "start": 1174.618,
+     "time": 15.691,
+     "reported_time": 15.6617
+    },
+    {
+     "id": "q093",
+     "repeat": 2,
+     "status": "ok",
+     "start": 1190.309,
+     "time": 147.248,
+     "reported_time": 147.217343
+    },
+    {
+     "id": "q085",
+     "repeat": 2,
+     "status": "error",
+     "start": 1203.004,
+     "time": 300.537,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q008",
+     "repeat": 2,
+     "status": "ok",
+     "start": 1247.66,
+     "time": 284.999,
+     "reported_time": 284.973892
+    },
+    {
+     "id": "q014",
+     "repeat": 2,
+     "status": "ok",
+     "start": 1337.558,
+     "time": 219.958,
+     "reported_time": 219.93191
+    },
+    {
+     "id": "q085",
+     "repeat": 3,
+     "status": "error",
+     "start": 1503.572,
+     "time": 300.704,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q080",
+     "repeat": 3,
+     "status": "ok",
+     "start": 1532.659,
+     "time": 90.547,
+     "reported_time": 90.52147
+    },
+    {
+     "id": "q095",
+     "repeat": 3,
+     "status": "ok",
+     "start": 1541.25,
+     "time": 98.646,
+     "reported_time": 98.620019
+    },
+    {
+     "id": "q013",
+     "repeat": 3,
+     "status": "ok",
+     "start": 1557.516,
+     "time": 117.719,
+     "reported_time": 117.686165
+    },
+    {
+     "id": "q043",
+     "repeat": 1,
+     "status": "ok",
+     "start": 1623.206,
+     "time": 58.067,
+     "reported_time": 58.04182
+    },
+    {
+     "id": "q009",
+     "repeat": 1,
+     "status": "ok",
+     "start": 1639.896,
+     "time": 45.87,
+     "reported_time": 45.837743
+    },
+    {
+     "id": "q100",
+     "repeat": 3,
+     "status": "ok",
+     "start": 1675.235,
+     "time": 77.7,
+     "reported_time": 77.675956
+    },
+    {
+     "id": "q097",
+     "repeat": 2,
+     "status": "ok",
+     "start": 1681.273,
+     "time": 58.261,
+     "reported_time": 58.229749
+    },
+    {
+     "id": "q055",
+     "repeat": 3,
+     "status": "ok",
+     "start": 1685.767,
+     "time": 206.712,
+     "reported_time": 206.680354
+    },
+    {
+     "id": "q086",
+     "repeat": 2,
+     "status": "ok",
+     "start": 1739.535,
+     "time": 74.066,
+     "reported_time": 74.039859
+    },
+    {
+     "id": "q091",
+     "repeat": 1,
+     "status": "ok",
+     "start": 1752.935,
+     "time": 54.331,
+     "reported_time": 54.305394
+    },
+    {
+     "id": "q005",
+     "repeat": 3,
+     "status": "ok",
+     "start": 1804.341,
+     "time": 60.515,
+     "reported_time": 60.483513
+    },
+    {
+     "id": "q043",
+     "repeat": 2,
+     "status": "ok",
+     "start": 1807.266,
+     "time": 12.052,
+     "reported_time": 12.025613
+    },
+    {
+     "id": "q002",
+     "repeat": 2,
+     "status": "ok",
+     "start": 1813.601,
+     "time": 57.281,
+     "reported_time": 57.254774
+    },
+    {
+     "id": "q020",
+     "repeat": 2,
+     "status": "ok",
+     "start": 1819.318,
+     "time": 58.335,
+     "reported_time": 58.310047
+    },
+    {
+     "id": "q063",
+     "repeat": 3,
+     "status": "ok",
+     "start": 1864.856,
+     "time": 76.204,
+     "reported_time": 76.175742
+    },
+    {
+     "id": "q087",
+     "repeat": 1,
+     "status": "ok",
+     "start": 1870.882,
+     "time": 172.253,
+     "reported_time": 172.220042
+    },
+    {
+     "id": "q018",
+     "repeat": 3,
+     "status": "ok",
+     "start": 1877.653,
+     "time": 157.176,
+     "reported_time": 157.148042
+    },
+    {
+     "id": "q082",
+     "repeat": 3,
+     "status": "error",
+     "start": 1892.479,
+     "time": 311.317,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q038",
+     "repeat": 2,
+     "status": "ok",
+     "start": 1941.06,
+     "time": 123.002,
+     "reported_time": 122.968392
+    },
+    {
+     "id": "q083",
+     "repeat": 3,
+     "status": "ok",
+     "start": 2034.829,
+     "time": 109.252,
+     "reported_time": 109.225664
+    },
+    {
+     "id": "q082",
+     "repeat": 2,
+     "status": "error",
+     "start": 2043.135,
+     "time": 315.968,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q032",
+     "repeat": 2,
+     "status": "ok",
+     "start": 2064.062,
+     "time": 165.414,
+     "reported_time": 165.387052
+    },
+    {
+     "id": "q010",
+     "repeat": 1,
+     "status": "ok",
+     "start": 2144.081,
+     "time": 128.183,
+     "reported_time": 128.150314
+    },
+    {
+     "id": "q095",
+     "repeat": 2,
+     "status": "ok",
+     "start": 2203.828,
+     "time": 96.162,
+     "reported_time": 96.13566
+    },
+    {
+     "id": "q100",
+     "repeat": 2,
+     "status": "ok",
+     "start": 2229.475,
+     "time": 127.009,
+     "reported_time": 126.978798
+    },
+    {
+     "id": "q057",
+     "repeat": 1,
+     "status": "error",
+     "start": 2272.264,
+     "time": 300.696,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q048",
+     "repeat": 2,
+     "status": "ok",
+     "start": 2299.989,
+     "time": 89.762,
+     "reported_time": 89.729476
+    },
+    {
+     "id": "q063",
+     "repeat": 1,
+     "status": "ok",
+     "start": 2356.485,
+     "time": 95.34,
+     "reported_time": 95.315363
+    },
+    {
+     "id": "q034",
+     "repeat": 3,
+     "status": "ok",
+     "start": 2359.135,
+     "time": 32.454,
+     "reported_time": 32.42792
+    },
+    {
+     "id": "q075",
+     "repeat": 1,
+     "status": "ok",
+     "start": 2389.752,
+     "time": 96.2,
+     "reported_time": 96.175296
+    },
+    {
+     "id": "q029",
+     "repeat": 3,
+     "status": "error",
+     "start": 2391.589,
+     "time": 142.754,
+     "reported_time": null,
+     "detail": "ERROR: SQLSTATE=53200 MEMORY_LIMIT_EXCEEDED\n"
+    },
+    {
+     "id": "q095",
+     "repeat": 1,
+     "status": "ok",
+     "start": 2451.824,
+     "time": 98.419,
+     "reported_time": 98.392734
+    },
+    {
+     "id": "q090",
+     "repeat": 3,
+     "status": "ok",
+     "start": 2485.952,
+     "time": 95.811,
+     "reported_time": 95.779329
+    },
+    {
+     "id": "q045",
+     "repeat": 3,
+     "status": "ok",
+     "start": 2534.375,
+     "time": 128.816,
+     "reported_time": 128.791244
+    },
+    {
+     "id": "q024",
+     "repeat": 2,
+     "status": "error",
+     "start": 2550.243,
+     "time": 300.532,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q044",
+     "repeat": 3,
+     "status": "ok",
+     "start": 2573.025,
+     "time": 127.268,
+     "reported_time": 127.231803
+    },
+    {
+     "id": "q088",
+     "repeat": 3,
+     "status": "ok",
+     "start": 2581.763,
+     "time": 152.266,
+     "reported_time": 152.239684
+    },
+    {
+     "id": "q027",
+     "repeat": 1,
+     "status": "ok",
+     "start": 2663.191,
+     "time": 77.355,
+     "reported_time": 77.326092
+    },
+    {
+     "id": "q055",
+     "repeat": 1,
+     "status": "ok",
+     "start": 2700.292,
+     "time": 223.232,
+     "reported_time": 223.203772
+    },
+    {
+     "id": "q031",
+     "repeat": 2,
+     "status": "ok",
+     "start": 2734.029,
+     "time": 210.715,
+     "reported_time": 210.689223
+    },
+    {
+     "id": "q084",
+     "repeat": 1,
+     "status": "ok",
+     "start": 2740.546,
+     "time": 262.529,
+     "reported_time": 262.501194
+    },
+    {
+     "id": "q048",
+     "repeat": 1,
+     "status": "ok",
+     "start": 2850.807,
+     "time": 132.205,
+     "reported_time": 132.174361
+    },
+    {
+     "id": "q015",
+     "repeat": 3,
+     "status": "error",
+     "start": 2923.524,
+     "time": 138.009,
+     "reported_time": null,
+     "detail": "ERROR: SQLSTATE=53200 MEMORY_LIMIT_EXCEEDED\n"
+    },
+    {
+     "id": "q089",
+     "repeat": 1,
+     "status": "ok",
+     "start": 2944.744,
+     "time": 85.742,
+     "reported_time": 85.714746
+    },
+    {
+     "id": "q009",
+     "repeat": 3,
+     "status": "ok",
+     "start": 2983.013,
+     "time": 51.151,
+     "reported_time": 51.118
+    },
+    {
+     "id": "q049",
+     "repeat": 3,
+     "status": "timeout",
+     "start": 3003.075,
+     "time": 600.102,
+     "reported_time": null
+    },
+    {
+     "id": "q042",
+     "repeat": 2,
+     "status": "ok",
+     "start": 3030.486,
+     "time": 57.956,
+     "reported_time": 57.929582
+    },
+    {
+     "id": "q082",
+     "repeat": 1,
+     "status": "ok",
+     "start": 3034.164,
+     "time": 184.271,
+     "reported_time": 184.244884
+    },
+    {
+     "id": "q099",
+     "repeat": 3,
+     "status": "ok",
+     "start": 3061.565,
+     "time": 179.309,
+     "reported_time": 179.28316
+    },
+    {
+     "id": "q011",
+     "repeat": 1,
+     "status": "ok",
+     "start": 3088.442,
+     "time": 203.03,
+     "reported_time": 203.005119
+    },
+    {
+     "id": "q080",
+     "repeat": 2,
+     "status": "ok",
+     "start": 3218.435,
+     "time": 135.56,
+     "reported_time": 135.535175
+    },
+    {
+     "id": "q099",
+     "repeat": 1,
+     "status": "ok",
+     "start": 3240.875,
+     "time": 137.651,
+     "reported_time": 137.625841
+    },
+    {
+     "id": "q094",
+     "repeat": 2,
+     "status": "ok",
+     "start": 3291.472,
+     "time": 68.833,
+     "reported_time": 68.807856
+    },
+    {
+     "id": "q011",
+     "repeat": 2,
+     "status": "ok",
+     "start": 3353.996,
+     "time": 68.649,
+     "reported_time": 68.623694
+    },
+    {
+     "id": "q059",
+     "repeat": 1,
+     "status": "timeout",
+     "start": 3360.305,
+     "time": 600.102,
+     "reported_time": null
+    },
+    {
+     "id": "q087",
+     "repeat": 2,
+     "status": "error",
+     "start": 3378.526,
+     "time": 300.044,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q098",
+     "repeat": 1,
+     "status": "error",
+     "start": 3422.645,
+     "time": 300.048,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q017",
+     "repeat": 2,
+     "status": "error",
+     "start": 3603.209,
+     "time": 300.042,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q004",
+     "repeat": 1,
+     "status": "error",
+     "start": 3678.602,
+     "time": 300.036,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q014",
+     "repeat": 1,
+     "status": "error",
+     "start": 3722.724,
+     "time": 300.036,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q090",
+     "repeat": 2,
+     "status": "error",
+     "start": 3903.283,
+     "time": 300.039,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q099",
+     "repeat": 2,
+     "status": "error",
+     "start": 3960.439,
+     "time": 300.059,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q079",
+     "repeat": 2,
+     "status": "error",
+     "start": 3978.669,
+     "time": 300.038,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q005",
+     "repeat": 2,
+     "status": "error",
+     "start": 4022.793,
+     "time": 300.042,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q066",
+     "repeat": 3,
+     "status": "error",
+     "start": 4203.353,
+     "time": 300.038,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q087",
+     "repeat": 3,
+     "status": "error",
+     "start": 4260.53,
+     "time": 300.038,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q070",
+     "repeat": 1,
+     "status": "error",
+     "start": 4278.739,
+     "time": 300.042,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q044",
+     "repeat": 1,
+     "status": "error",
+     "start": 4322.866,
+     "time": 300.043,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q023",
+     "repeat": 3,
+     "status": "error",
+     "start": 4503.424,
+     "time": 300.041,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q067",
+     "repeat": 1,
+     "status": "error",
+     "start": 4560.6,
+     "time": 300.036,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q014",
+     "repeat": 3,
+     "status": "error",
+     "start": 4578.813,
+     "time": 300.039,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q039",
+     "repeat": 3,
+     "status": "error",
+     "start": 4622.942,
+     "time": 300.042,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q040",
+     "repeat": 3,
+     "status": "error",
+     "start": 4803.497,
+     "time": 300.045,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q031",
+     "repeat": 1,
+     "status": "error",
+     "start": 4860.668,
+     "time": 300.037,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q051",
+     "repeat": 3,
+     "status": "error",
+     "start": 4878.884,
+     "time": 300.039,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q100",
+     "repeat": 1,
+     "status": "error",
+     "start": 4923.016,
+     "time": 300.624,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q071",
+     "repeat": 3,
+     "status": "error",
+     "start": 5103.574,
+     "time": 300.044,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q081",
+     "repeat": 1,
+     "status": "error",
+     "start": 5160.737,
+     "time": 300.039,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q034",
+     "repeat": 1,
+     "status": "error",
+     "start": 5178.955,
+     "time": 300.048,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q060",
+     "repeat": 1,
+     "status": "error",
+     "start": 5223.672,
+     "time": 300.041,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q019",
+     "repeat": 2,
+     "status": "error",
+     "start": 5403.65,
+     "time": 300.045,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q059",
+     "repeat": 2,
+     "status": "error",
+     "start": 5460.808,
+     "time": 300.041,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q055",
+     "repeat": 2,
+     "status": "error",
+     "start": 5479.034,
+     "time": 300.042,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q074",
+     "repeat": 1,
+     "status": "error",
+     "start": 5523.745,
+     "time": 300.039,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q084",
+     "repeat": 2,
+     "status": "error",
+     "start": 5703.727,
+     "time": 300.038,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q062",
+     "repeat": 1,
+     "status": "error",
+     "start": 5760.881,
+     "time": 300.037,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q069",
+     "repeat": 2,
+     "status": "error",
+     "start": 5779.109,
+     "time": 300.037,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q015",
+     "repeat": 1,
+     "status": "error",
+     "start": 5823.815,
+     "time": 300.041,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q016",
+     "repeat": 3,
+     "status": "error",
+     "start": 6003.797,
+     "time": 300.039,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q076",
+     "repeat": 3,
+     "status": "error",
+     "start": 6060.951,
+     "time": 300.046,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q080",
+     "repeat": 1,
+     "status": "error",
+     "start": 6079.177,
+     "time": 300.039,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q072",
+     "repeat": 1,
+     "status": "error",
+     "start": 6123.888,
+     "time": 300.042,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q006",
+     "repeat": 1,
+     "status": "error",
+     "start": 6303.867,
+     "time": 300.042,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q003",
+     "repeat": 1,
+     "status": "error",
+     "start": 6361.029,
+     "time": 300.041,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q021",
+     "repeat": 1,
+     "status": "error",
+     "start": 6379.248,
+     "time": 300.039,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q044",
+     "repeat": 2,
+     "status": "error",
+     "start": 6423.962,
+     "time": 300.051,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q036",
+     "repeat": 3,
+     "status": "error",
+     "start": 6603.942,
+     "time": 300.047,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q046",
+     "repeat": 3,
+     "status": "error",
+     "start": 6661.101,
+     "time": 300.038,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q046",
+     "repeat": 2,
+     "status": "error",
+     "start": 6679.319,
+     "time": 300.037,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q019",
+     "repeat": 3,
+     "status": "error",
+     "start": 6724.045,
+     "time": 300.043,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q001",
+     "repeat": 1,
+     "status": "error",
+     "start": 6904.021,
+     "time": 300.044,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q043",
+     "repeat": 3,
+     "status": "error",
+     "start": 6961.172,
+     "time": 300.035,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q004",
+     "repeat": 3,
+     "status": "error",
+     "start": 6979.388,
+     "time": 300.044,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q054",
+     "repeat": 3,
+     "status": "error",
+     "start": 7024.119,
+     "time": 300.045,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q032",
+     "repeat": 1,
+     "status": "error",
+     "start": 7204.097,
+     "time": 300.036,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q084",
+     "repeat": 3,
+     "status": "error",
+     "start": 7261.238,
+     "time": 300.662,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q050",
+     "repeat": 2,
+     "status": "error",
+     "start": 7279.464,
+     "time": 300.973,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q033",
+     "repeat": 3,
+     "status": "error",
+     "start": 7324.196,
+     "time": 279.322,
+     "reported_time": null,
+     "detail": "ERROR: SQLSTATE=53200 MEMORY_LIMIT_EXCEEDED\n"
+    },
+    {
+     "id": "q016",
+     "repeat": 1,
+     "status": "ok",
+     "start": 7504.165,
+     "time": 106.871,
+     "reported_time": 106.845289
+    },
+    {
+     "id": "q052",
+     "repeat": 2,
+     "status": "error",
+     "start": 7561.932,
+     "time": 69.185,
+     "reported_time": null,
+     "detail": "ERROR: SQLSTATE=53200 MEMORY_LIMIT_EXCEEDED\n"
+    },
+    {
+     "id": "q053",
+     "repeat": 2,
+     "status": "error",
+     "start": 7580.469,
+     "time": 67.494,
+     "reported_time": null,
+     "detail": "ERROR: SQLSTATE=53200 MEMORY_LIMIT_EXCEEDED\n"
+    },
+    {
+     "id": "q060",
+     "repeat": 2,
+     "status": "ok",
+     "start": 7603.55,
+     "time": 51.517,
+     "reported_time": 51.490868
+    },
+    {
+     "id": "q070",
+     "repeat": 2,
+     "status": "ok",
+     "start": 7611.036,
+     "time": 95.217,
+     "reported_time": 95.191197
+    },
+    {
+     "id": "q041",
+     "repeat": 3,
+     "status": "error",
+     "start": 7631.149,
+     "time": 120.135,
+     "reported_time": null,
+     "detail": "ERROR: SQLSTATE=53200 MEMORY_LIMIT_EXCEEDED\n"
+    },
+    {
+     "id": "q041",
+     "repeat": 2,
+     "status": "error",
+     "start": 7647.995,
+     "time": 146.4,
+     "reported_time": null,
+     "detail": "ERROR: SQLSTATE=53200 MEMORY_LIMIT_EXCEEDED\n"
+    },
+    {
+     "id": "q002",
+     "repeat": 1,
+     "status": "ok",
+     "start": 7655.067,
+     "time": 146.042,
+     "reported_time": 146.014353
+    },
+    {
+     "id": "q042",
+     "repeat": 3,
+     "status": "ok",
+     "start": 7706.253,
+     "time": 124.049,
+     "reported_time": 124.021434
+    },
+    {
+     "id": "q037",
+     "repeat": 2,
+     "status": "error",
+     "start": 7751.316,
+     "time": 131.584,
+     "reported_time": null,
+     "detail": "ERROR: SQLSTATE=53200 MEMORY_LIMIT_EXCEEDED\n"
+    },
+    {
+     "id": "q081",
+     "repeat": 3,
+     "status": "ok",
+     "start": 7794.426,
+     "time": 119.569,
+     "reported_time": 119.543441
+    },
+    {
+     "id": "q077",
+     "repeat": 1,
+     "status": "ok",
+     "start": 7801.109,
+     "time": 89.028,
+     "reported_time": 89.001383
+    },
+    {
+     "id": "q003",
+     "repeat": 3,
+     "status": "error",
+     "start": 7830.302,
+     "time": 93.83,
+     "reported_time": null,
+     "detail": "ERROR: SQLSTATE=53200 MEMORY_LIMIT_EXCEEDED\n"
+    },
+    {
+     "id": "q092",
+     "repeat": 1,
+     "status": "ok",
+     "start": 7882.933,
+     "time": 43.655,
+     "reported_time": 43.626971
+    },
+    {
+     "id": "q064",
+     "repeat": 2,
+     "status": "ok",
+     "start": 7890.137,
+     "time": 140.004,
+     "reported_time": 139.979416
+    },
+    {
+     "id": "q017",
+     "repeat": 3,
+     "status": "ok",
+     "start": 7913.995,
+     "time": 128.597,
+     "reported_time": 128.571434
+    },
+    {
+     "id": "q025",
+     "repeat": 3,
+     "status": "ok",
+     "start": 7924.164,
+     "time": 151.896,
+     "reported_time": 151.869143
+    },
+    {
+     "id": "q074",
+     "repeat": 3,
+     "status": "ok",
+     "start": 7926.587,
+     "time": 191.335,
+     "reported_time": 191.311503
+    },
+    {
+     "id": "q015",
+     "repeat": 2,
+     "status": "error",
+     "start": 8030.141,
+     "time": 137.77,
+     "reported_time": null,
+     "detail": "ERROR: SQLSTATE=53200 MEMORY_LIMIT_EXCEEDED\n"
+    },
+    {
+     "id": "q039",
+     "repeat": 1,
+     "status": "ok",
+     "start": 8042.592,
+     "time": 129.205,
+     "reported_time": 129.180371
+    },
+    {
+     "id": "q089",
+     "repeat": 2,
+     "status": "ok",
+     "start": 8076.06,
+     "time": 121.908,
+     "reported_time": 121.882094
+    },
+    {
+     "id": "q061",
+     "repeat": 1,
+     "status": "ok",
+     "start": 8117.923,
+     "time": 82.231,
+     "reported_time": 82.204903
+    },
+    {
+     "id": "q079",
+     "repeat": 3,
+     "status": "error",
+     "start": 8167.943,
+     "time": 313.213,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q032",
+     "repeat": 3,
+     "status": "error",
+     "start": 8171.797,
+     "time": 301.466,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q054",
+     "repeat": 2,
+     "status": "error",
+     "start": 8197.968,
+     "time": 300.266,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q061",
+     "repeat": 2,
+     "status": "ok",
+     "start": 8200.153,
+     "time": 299.616,
+     "reported_time": 299.588364
+    },
+    {
+     "id": "q022",
+     "repeat": 2,
+     "status": "error",
+     "start": 8473.295,
+     "time": 245.456,
+     "reported_time": null,
+     "detail": "ERROR: SQLSTATE=53200 MEMORY_LIMIT_EXCEEDED\n"
+    },
+    {
+     "id": "q094",
+     "repeat": 3,
+     "status": "ok",
+     "start": 8481.188,
+     "time": 23.699,
+     "reported_time": 23.672088
+    },
+    {
+     "id": "q029",
+     "repeat": 2,
+     "status": "error",
+     "start": 8498.266,
+     "time": 263.149,
+     "reported_time": null,
+     "detail": "ERROR: SQLSTATE=53200 MEMORY_LIMIT_EXCEEDED\n"
+    },
+    {
+     "id": "q034",
+     "repeat": 2,
+     "status": "ok",
+     "start": 8499.769,
+     "time": 262.436,
+     "reported_time": 262.411684
+    },
+    {
+     "id": "q010",
+     "repeat": 2,
+     "status": "ok",
+     "start": 8504.887,
+     "time": 290.318,
+     "reported_time": 290.293319
+    },
+    {
+     "id": "q022",
+     "repeat": 1,
+     "status": "error",
+     "start": 8718.783,
+     "time": 293.395,
+     "reported_time": null,
+     "detail": "ERROR: SQLSTATE=53200 MEMORY_LIMIT_EXCEEDED\n"
+    },
+    {
+     "id": "q011",
+     "repeat": 3,
+     "status": "error",
+     "start": 8761.447,
+     "time": 300.402,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q051",
+     "repeat": 1,
+     "status": "error",
+     "start": 8762.206,
+     "time": 300.696,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q076",
+     "repeat": 2,
+     "status": "ok",
+     "start": 8795.205,
+     "time": 273.598,
+     "reported_time": 273.571411
+    },
+    {
+     "id": "q056",
+     "repeat": 2,
+     "status": "ok",
+     "start": 9012.211,
+     "time": 84.104,
+     "reported_time": 84.078185
+    },
+    {
+     "id": "q021",
+     "repeat": 2,
+     "status": "ok",
+     "start": 9061.88,
+     "time": 99.416,
+     "reported_time": 99.389626
+    },
+    {
+     "id": "q062",
+     "repeat": 3,
+     "status": "ok",
+     "start": 9062.934,
+     "time": 102.988,
+     "reported_time": 102.962164
+    },
+    {
+     "id": "q012",
+     "repeat": 3,
+     "status": "ok",
+     "start": 9068.803,
+     "time": 117.807,
+     "reported_time": 117.780875
+    },
+    {
+     "id": "q013",
+     "repeat": 1,
+     "status": "ok",
+     "start": 9096.315,
+     "time": 117.623,
+     "reported_time": 117.596905
+    },
+    {
+     "id": "q073",
+     "repeat": 2,
+     "status": "ok",
+     "start": 9161.297,
+     "time": 89.742,
+     "reported_time": 89.716946
+    },
+    {
+     "id": "q093",
+     "repeat": 3,
+     "status": "ok",
+     "start": 9165.922,
+     "time": 207.286,
+     "reported_time": 207.260126
+    },
+    {
+     "id": "q096",
+     "repeat": 3,
+     "status": "error",
+     "start": 9186.61,
+     "time": 300.616,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q070",
+     "repeat": 3,
+     "status": "error",
+     "start": 9213.937,
+     "time": 300.405,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q065",
+     "repeat": 3,
+     "status": "ok",
+     "start": 9251.039,
+     "time": 299.977,
+     "reported_time": 299.952509
+    },
+    {
+     "id": "q028",
+     "repeat": 1,
+     "status": "ok",
+     "start": 9373.208,
+     "time": 168.928,
+     "reported_time": 168.902173
+    },
+    {
+     "id": "q060",
+     "repeat": 3,
+     "status": "ok",
+     "start": 9487.258,
+     "time": 64.148,
+     "reported_time": 64.121459
+    },
+    {
+     "id": "q098",
+     "repeat": 2,
+     "status": "ok",
+     "start": 9514.374,
+     "time": 48.264,
+     "reported_time": 48.235492
+    },
+    {
+     "id": "q068",
+     "repeat": 3,
+     "status": "ok",
+     "start": 9542.136,
+     "time": 11.547,
+     "reported_time": 11.520337
+    },
+    {
+     "id": "q003",
+     "repeat": 2,
+     "status": "error",
+     "start": 9551.016,
+     "time": 21.934,
+     "reported_time": null,
+     "detail": "ERROR: SQLSTATE=53200 MEMORY_LIMIT_EXCEEDED\n"
+    },
+    {
+     "id": "q083",
+     "repeat": 2,
+     "status": "ok",
+     "start": 9551.406,
+     "time": 81.987,
+     "reported_time": 81.961373
+    },
+    {
+     "id": "q089",
+     "repeat": 3,
+     "status": "ok",
+     "start": 9553.683,
+     "time": 50.561,
+     "reported_time": 50.529996
+    },
+    {
+     "id": "q040",
+     "repeat": 1,
+     "status": "ok",
+     "start": 9562.638,
+     "time": 57.815,
+     "reported_time": 57.781694
+    },
+    {
+     "id": "q006",
+     "repeat": 2,
+     "status": "ok",
+     "start": 9572.983,
+     "time": 58.441,
+     "reported_time": 58.414687
+    },
+    {
+     "id": "q073",
+     "repeat": 1,
+     "status": "ok",
+     "start": 9604.244,
+     "time": 71.951,
+     "reported_time": 71.918957
+    },
+    {
+     "id": "q058",
+     "repeat": 3,
+     "status": "ok",
+     "start": 9620.453,
+     "time": 64.852,
+     "reported_time": 64.825701
+    },
+    {
+     "id": "q019",
+     "repeat": 1,
+     "status": "wrong",
+     "start": 9631.424,
+     "time": 49.54,
+     "reported_time": 49.508272,
+     "detail": "no match for the row [\"2013-07-02\", \"27680\", \"115270\"]",
+     "output": "eventdate\tad_users_refreshing\tad_hits\n2013-07-02\t225920\t494080\n2013-07-03\t453370\t1325630\n2013-07-05\t46240\t69190\n2013-07-06\t163380\t237710\n2013-07-07\t23700\t35730\n2013-07-08\t21760\t30440\n2013-07-09\t249170\t386440\n2013-07-10\t428480\t924970\n2013-07-15\t291720\t839240\n2013-07-20\t12060\t18520\n2013-07-21\t390948\t721220\n2013-07-22\t68360\t122070\n2013-07-23\t61800\t116890\n2013-07-28\t257180\t446990\n2013-07-29\t188010\t325270\n2013-07-30\t60\t80\n2013-07-31\t121440\t210540\n"
+    },
+    {
+     "id": "q052",
+     "repeat": 1,
+     "status": "error",
+     "start": 9633.393,
+     "time": 71.103,
+     "reported_time": null,
+     "detail": "ERROR: SQLSTATE=53200 MEMORY_LIMIT_EXCEEDED\n"
+    },
+    {
+     "id": "q033",
+     "repeat": 2,
+     "status": "error",
+     "start": 9676.195,
+     "time": 36.993,
+     "reported_time": null,
+     "detail": "ERROR: SQLSTATE=53200 MEMORY_LIMIT_EXCEEDED\n"
+    },
+    {
+     "id": "q026",
+     "repeat": 1,
+     "status": "ok",
+     "start": 9680.964,
+     "time": 50.659,
+     "reported_time": 50.630671
+    },
+    {
+     "id": "q047",
+     "repeat": 3,
+     "status": "ok",
+     "start": 9685.306,
+     "time": 159.802,
+     "reported_time": 159.770593
+    },
+    {
+     "id": "q072",
+     "repeat": 3,
+     "status": "ok",
+     "start": 9704.528,
+     "time": 60.277,
+     "reported_time": 60.251031
+    },
+    {
+     "id": "q086",
+     "repeat": 1,
+     "status": "ok",
+     "start": 9713.22,
+     "time": 58.973,
+     "reported_time": 58.946952
+    },
+    {
+     "id": "q047",
+     "repeat": 1,
+     "status": "ok",
+     "start": 9731.623,
+     "time": 196.123,
+     "reported_time": 196.097148
+    },
+    {
+     "id": "q067",
+     "repeat": 3,
+     "status": "ok",
+     "start": 9764.805,
+     "time": 206.124,
+     "reported_time": 206.097743
+    },
+    {
+     "id": "q028",
+     "repeat": 2,
+     "status": "ok",
+     "start": 9772.193,
+     "time": 160.19,
+     "reported_time": 160.158782
+    },
+    {
+     "id": "q031",
+     "repeat": 3,
+     "status": "ok",
+     "start": 9845.108,
+     "time": 147.05,
+     "reported_time": 147.01952
+    },
+    {
+     "id": "q023",
+     "repeat": 2,
+     "status": "timeout",
+     "start": 9927.746,
+     "time": 600.102,
+     "reported_time": null
+    },
+    {
+     "id": "q016",
+     "repeat": 2,
+     "status": "ok",
+     "start": 9932.383,
+     "time": 68.115,
+     "reported_time": 68.089399
+    },
+    {
+     "id": "q038",
+     "repeat": 1,
+     "status": "ok",
+     "start": 9970.928,
+     "time": 47.456,
+     "reported_time": 47.423832
+    },
+    {
+     "id": "q059",
+     "repeat": 3,
+     "status": "timeout",
+     "start": 9992.159,
+     "time": 600.102,
+     "reported_time": null
+    },
+    {
+     "id": "q078",
+     "repeat": 1,
+     "status": "error",
+     "start": 10000.498,
+     "time": 300.072,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q030",
+     "repeat": 1,
+     "status": "error",
+     "start": 10018.384,
+     "time": 300.036,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q018",
+     "repeat": 1,
+     "status": "error",
+     "start": 10300.602,
+     "time": 300.047,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q046",
+     "repeat": 1,
+     "status": "error",
+     "start": 10318.452,
+     "time": 300.038,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q012",
+     "repeat": 1,
+     "status": "error",
+     "start": 10527.88,
+     "time": 300.038,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q068",
+     "repeat": 1,
+     "status": "error",
+     "start": 10592.292,
+     "time": 300.047,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q088",
+     "repeat": 2,
+     "status": "error",
+     "start": 10600.68,
+     "time": 300.044,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q025",
+     "repeat": 2,
+     "status": "error",
+     "start": 10618.521,
+     "time": 300.035,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q053",
+     "repeat": 3,
+     "status": "error",
+     "start": 10827.95,
+     "time": 300.039,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q012",
+     "repeat": 2,
+     "status": "error",
+     "start": 10892.371,
+     "time": 300.044,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q096",
+     "repeat": 2,
+     "status": "error",
+     "start": 10900.756,
+     "time": 300.037,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q054",
+     "repeat": 1,
+     "status": "error",
+     "start": 10918.588,
+     "time": 300.043,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q066",
+     "repeat": 2,
+     "status": "error",
+     "start": 11128.021,
+     "time": 300.039,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q045",
+     "repeat": 2,
+     "status": "error",
+     "start": 11192.447,
+     "time": 300.041,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q010",
+     "repeat": 3,
+     "status": "error",
+     "start": 11200.825,
+     "time": 300.04,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q020",
+     "repeat": 1,
+     "status": "error",
+     "start": 11218.663,
+     "time": 300.04,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q081",
+     "repeat": 2,
+     "status": "error",
+     "start": 11428.092,
+     "time": 300.042,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q058",
+     "repeat": 2,
+     "status": "error",
+     "start": 11492.52,
+     "time": 300.045,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q065",
+     "repeat": 1,
+     "status": "error",
+     "start": 11500.897,
+     "time": 300.045,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q051",
+     "repeat": 2,
+     "status": "error",
+     "start": 11518.735,
+     "time": 300.042,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q039",
+     "repeat": 2,
+     "status": "error",
+     "start": 11728.166,
+     "time": 300.051,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q088",
+     "repeat": 1,
+     "status": "error",
+     "start": 11792.597,
+     "time": 300.04,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q065",
+     "repeat": 2,
+     "status": "error",
+     "start": 11800.974,
+     "time": 300.043,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q069",
+     "repeat": 1,
+     "status": "error",
+     "start": 11818.809,
+     "time": 300.041,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q035",
+     "repeat": 2,
+     "status": "ok",
+     "start": 12028.249,
+     "time": 296.245,
+     "reported_time": 296.22003
+    },
+    {
+     "id": "q068",
+     "repeat": 2,
+     "status": "ok",
+     "start": 12092.668,
+     "time": 233.757,
+     "reported_time": 233.732079
+    },
+    {
+     "id": "q024",
+     "repeat": 1,
+     "status": "error",
+     "start": 12101.049,
+     "time": 300.686,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q036",
+     "repeat": 2,
+     "status": "error",
+     "start": 12118.882,
+     "time": 300.404,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q050",
+     "repeat": 3,
+     "status": "ok",
+     "start": 12324.495,
+     "time": 163.6,
+     "reported_time": 163.572415
+    },
+    {
+     "id": "q018",
+     "repeat": 2,
+     "status": "ok",
+     "start": 12326.426,
+     "time": 232.38,
+     "reported_time": 232.352542
+    },
+    {
+     "id": "q062",
+     "repeat": 2,
+     "status": "ok",
+     "start": 12401.767,
+     "time": 161.416,
+     "reported_time": 161.386755
+    },
+    {
+     "id": "q045",
+     "repeat": 1,
+     "status": "ok",
+     "start": 12419.318,
+     "time": 234.08,
+     "reported_time": 234.051561
+    },
+    {
+     "id": "q013",
+     "repeat": 2,
+     "status": "ok",
+     "start": 12488.095,
+     "time": 196.921,
+     "reported_time": 196.889679
+    },
+    {
+     "id": "q027",
+     "repeat": 3,
+     "status": "ok",
+     "start": 12558.806,
+     "time": 136.583,
+     "reported_time": 136.555467
+    },
+    {
+     "id": "q091",
+     "repeat": 2,
+     "status": "ok",
+     "start": 12563.184,
+     "time": 164.828,
+     "reported_time": 164.802871
+    },
+    {
+     "id": "q064",
+     "repeat": 3,
+     "status": "ok",
+     "start": 12653.398,
+     "time": 171.583,
+     "reported_time": 171.553713
+    },
+    {
+     "id": "q026",
+     "repeat": 3,
+     "status": "ok",
+     "start": 12685.016,
+     "time": 162.294,
+     "reported_time": 162.259979
+    },
+    {
+     "id": "q017",
+     "repeat": 1,
+     "status": "ok",
+     "start": 12695.389,
+     "time": 164.893,
+     "reported_time": 164.868312
+    },
+    {
+     "id": "q058",
+     "repeat": 1,
+     "status": "ok",
+     "start": 12728.012,
+     "time": 172.017,
+     "reported_time": 171.992226
+    },
+    {
+     "id": "q033",
+     "repeat": 1,
+     "status": "error",
+     "start": 12824.982,
+     "time": 102.638,
+     "reported_time": null,
+     "detail": "ERROR: SQLSTATE=53200 MEMORY_LIMIT_EXCEEDED\n"
+    },
+    {
+     "id": "q071",
+     "repeat": 2,
+     "status": "ok",
+     "start": 12847.31,
+     "time": 87.806,
+     "reported_time": 87.776193
+    },
+    {
+     "id": "q053",
+     "repeat": 1,
+     "status": "error",
+     "start": 12860.282,
+     "time": 100.98,
+     "reported_time": null,
+     "detail": "ERROR: SQLSTATE=53200 MEMORY_LIMIT_EXCEEDED\n"
+    },
+    {
+     "id": "q006",
+     "repeat": 3,
+     "status": "ok",
+     "start": 12900.029,
+     "time": 71.229,
+     "reported_time": 71.203649
+    },
+    {
+     "id": "q067",
+     "repeat": 2,
+     "status": "ok",
+     "start": 12927.684,
+     "time": 144.072,
+     "reported_time": 144.042959
+    },
+    {
+     "id": "q050",
+     "repeat": 1,
+     "status": "ok",
+     "start": 12935.116,
+     "time": 205.534,
+     "reported_time": 205.494508
+    },
+    {
+     "id": "q049",
+     "repeat": 1,
+     "status": "error",
+     "start": 12961.294,
+     "time": 193.997,
+     "reported_time": null,
+     "detail": "ERROR: SQLSTATE=53200 MEMORY_LIMIT_EXCEEDED\n"
+    },
+    {
+     "id": "q077",
+     "repeat": 2,
+     "status": "ok",
+     "start": 12971.258,
+     "time": 177.361,
+     "reported_time": 177.329125
+    },
+    {
+     "id": "q049",
+     "repeat": 2,
+     "status": "timeout",
+     "start": 13071.756,
+     "time": 600.002,
+     "reported_time": null
+    },
+    {
+     "id": "q036",
+     "repeat": 1,
+     "status": "error",
+     "start": 13140.65,
+     "time": 300.074,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q027",
+     "repeat": 2,
+     "status": "error",
+     "start": 13148.619,
+     "time": 300.036,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q057",
+     "repeat": 2,
+     "status": "error",
+     "start": 13155.323,
+     "time": 300.044,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q052",
+     "repeat": 3,
+     "status": "error",
+     "start": 13440.757,
+     "time": 300.045,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q076",
+     "repeat": 1,
+     "status": "error",
+     "start": 13448.686,
+     "time": 300.044,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q029",
+     "repeat": 1,
+     "status": "error",
+     "start": 13455.399,
+     "time": 300.039,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q007",
+     "repeat": 1,
+     "status": "error",
+     "start": 13671.79,
+     "time": 300.039,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q073",
+     "repeat": 3,
+     "status": "error",
+     "start": 13740.834,
+     "time": 300.037,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q090",
+     "repeat": 1,
+     "status": "error",
+     "start": 13748.763,
+     "time": 300.04,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q078",
+     "repeat": 2,
+     "status": "error",
+     "start": 13755.47,
+     "time": 300.041,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q072",
+     "repeat": 2,
+     "status": "error",
+     "start": 13971.861,
+     "time": 300.033,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q035",
+     "repeat": 1,
+     "status": "error",
+     "start": 14040.902,
+     "time": 300.036,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q086",
+     "repeat": 3,
+     "status": "error",
+     "start": 14048.835,
+     "time": 300.04,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q038",
+     "repeat": 3,
+     "status": "error",
+     "start": 14055.542,
+     "time": 300.041,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q069",
+     "repeat": 3,
+     "status": "error",
+     "start": 14271.926,
+     "time": 300.04,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q057",
+     "repeat": 3,
+     "status": "error",
+     "start": 14340.97,
+     "time": 300.037,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q096",
+     "repeat": 1,
+     "status": "error",
+     "start": 14348.907,
+     "time": 300.039,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q004",
+     "repeat": 2,
+     "status": "error",
+     "start": 14355.615,
+     "time": 300.034,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q028",
+     "repeat": 3,
+     "status": "error",
+     "start": 14571.998,
+     "time": 300.035,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    },
+    {
+     "id": "q030",
+     "repeat": 3,
+     "status": "error",
+     "start": 14641.039,
+     "time": 300.035,
+     "reported_time": null,
+     "detail": "ERROR: QUERY_CANCELLED: DEADLINE_EXCEED\n"
+    }
+   ]
   }
  ],
  "missing": [
-  {
-   "directory": "byteverity-mdm",
-   "machine": null,
-   "error": "no result and no log yet"
-  },
   {
    "directory": "duckdb",
    "machine": null,
@@ -4144,6 +7217,29 @@
    ],
    "level": "enthusiast",
    "demote": true
+  },
+  {
+   "machine": "c6a.4xlarge",
+   "directory": "byteverity-mdm",
+   "category": null,
+   "restarts": 0,
+   "crashed": 0,
+   "timeouts": 6,
+   "random_gap": 12.08642609666585,
+   "standard_gap": null,
+   "standard_date": null,
+   "widening": null,
+   "passes": false,
+   "reasons": [
+    "6 executions hit the timeout of 600 s",
+    "no gap to compare: no result in the main benchmark on c6a.4xlarge"
+   ],
+   "challenger_passes": false,
+   "challenger_reasons": [
+    "no gap to compare: no result in the main benchmark on c6a.4xlarge"
+   ],
+   "level": "enthusiast",
+   "demote": false
   }
  ]
 }
