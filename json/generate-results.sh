@@ -56,7 +56,7 @@ declare -A COMPLEXITY
         [ "${FIRST}" = "0" ] && echo -n ','
         printf '%s\n' "$entry"
         FIRST=0
-    done
+    done | LC_ALL=C sed -f ../lib/json-for-html.sed   # the data is a script of the page
     echo '];'
 } > data.generated.js.new
 

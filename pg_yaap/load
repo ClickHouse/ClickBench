@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+sudo -u postgres psql -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS test;"
+sudo -u postgres psql -v ON_ERROR_STOP=1 -c "CREATE DATABASE test;"
+sudo -u postgres psql -v ON_ERROR_STOP=1 -t test < create.sql
+sudo -u postgres psql -v ON_ERROR_STOP=1 -c "CREATE EXTENSION IF NOT EXISTS pg_yaap;" test
+
+enabled="$(sudo -u postgres psql -v ON_ERROR_STOP=1 --tuples-only --no-align -c "SHOW pg_yaap.enabled;" test)"
+if [[ "${enabled}" != "on" ]]; then
+  echo "Expected pg_yaap.enabled = on in test DB, got '${enabled}'" >&2
+  exit 1
+fi
+
+load_file="$(pwd)/hits.tsv"
+tmp_dir=""
+if ! sudo -u postgres test -r "${load_file}"; then
+  tmp_dir="/tmp/pg_yaap_load.$$"
+  mkdir -p "${tmp_dir}"
+  chmod 755 "${tmp_dir}"
+  load_file="${tmp_dir}/hits.tsv"
+  ln -f hits.tsv "${load_file}" 2>/dev/null || mv -f hits.tsv "${load_file}"
+  chmod 644 "${load_file}"
+fi
+trap '[ -n "${tmp_dir}" ] && rm -rf "${tmp_dir}"' EXIT
+
+# COPY FREEZE requires the table to be created or truncated in the current
+# subtransaction; wrap TRUNCATE + \copy in a single transaction.
+sudo -u postgres psql -v ON_ERROR_STOP=1 -q test <<EOF
+BEGIN;
+TRUNCATE TABLE hits;
+\copy hits FROM '${load_file}' WITH FREEZE;
+COMMIT;
+EOF
+
+sudo -u postgres psql -v ON_ERROR_STOP=1 -q -t -c "VACUUM ANALYZE hits;" test
+rm -f hits.tsv
+sync

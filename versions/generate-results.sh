@@ -17,7 +17,7 @@ cd "${HERE}"
 
 # The order the runner concatenates per-dataset query results into result[] (see
 # QUERY_ORDER in run-version.sh). datasets[].queries line up with result[] by offset.
-QUERY_ORDER="mgbench ssb hits uk ontime taxi coffeeshop tpch tpcds job"
+QUERY_ORDER="mgbench ssb hits uk ontime taxi coffeeshop tpch tpcds job jsonbench"
 
 OUT=data.generated.js
 
@@ -45,7 +45,10 @@ OUT=data.generated.js
         >&2 echo "processing ${file}"
         [ "${first}" = 0 ] && echo -n ','
         first=0
-        jq --compact-output ". += {\"source\": \"${file}\"}" "${file}"
+        # The file name is passed as an argument, not pasted into the jq program,
+        # and the data is a script of the page: see ../lib/json-for-html.sed.
+        jq --compact-output --arg src "${file}" '. += {"source": $src}' "${file}" \
+            | LC_ALL=C sed -f ../lib/json-for-html.sed
     done < <(
         for f in results/*.json; do
             # A missing OR empty release_date must still yield a non-empty sort key: an empty

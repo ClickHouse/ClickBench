@@ -11,9 +11,46 @@ carry the PR number in the log (the `ClickBench PR:` line), which the sink
 parses into the `clickbench_pr` column of `sink.results`, so they can be told
 apart from the runs of main and are excluded by `collect-results.sh`.
 
+A benchmark machine has no credentials, so `sink.data` accepts inserts from
+anyone on the Internet: a row of the sink is only a claim that a benchmark
+ran. The collectors commit the result files and merge most of them without a
+review, and the website shows their content, so every row is checked before
+it is used - by `hardware/check-results.py`, `json/check-results.py`,
+`versions/check-result.py`, and by `invalid_result` and `not_of_main` in
+`collect-new-results.py`. A row must be the document that a machine sends and
+nothing else: the known fields, each of its own type, plain text in the
+strings (`result_checks.py`), and names that are safe to make a path from. A
+result that is published to main must also describe the system the way its
+`template.json` in main does. `validate-results.py` checks the text of the
+result files of every pull request in the same way. On the side of the
+website, the `generate-results.sh` scripts write the data through
+`lib/json-for-html.sed`, so that no string of a result file can end the
+`<script>` element it is embedded in. These checks keep markup, paths and
+foreign names out of the repository and the website; they do not prove that a
+run took place: whoever inserts a row can still claim any run times for a
+system and a machine that exist.
+
+While it runs, the machine also streams its log live: `lib/live-log.py`
+follows the cloud-init output (`/var/log/cloud-init-output.log`, with the
+commands traced by `bash -x`) and inserts the new lines into `sink.logs` on
+play.clickhouse.com about once a second, as the user `sink_logs`. The machine
+downloads `lib/live-log.py` from the main branch of this repository instead
+of taking it from its clone, so the runs of pull requests have a live log
+whatever their branch contains. The page
+[`live.html`](https://benchmark.clickhouse.com/live.html) lists the runs of
+the last three days and follows a run with a streaming query
+(`SELECT ... FROM sink.logs STREAM`, as the user `live_logs`). The launchers
+(`run-benchmark.sh`, `json/run-benchmark.sh`, `versions/run-benchmark.sh`,
+`hardware/run-benchmark.sh`) print the link to the log of
+every machine they start, `live.html#<run id>`, and add it to the job
+summary. The page is self-contained, so it can be published anywhere, e.g. on
+pastila.nl. See `prepare-database.sql` for the table and the users. The live
+log is a convenience: the complete log of a run is sent to `sink.data` at the
+end, as before.
+
 | Workflow | Trigger | What it launches |
 |----------|---------|------------------|
-| `benchmark-daily.yml` | daily, 02:00 UTC | the ClickHouse variants, each on the whole set of machine types, and `clickhouse-memory`, which needs more than 32 GB of RAM, on the metal machines only, from main |
+| `benchmark-daily.yml` | daily, 02:00 UTC | the ClickHouse variants, each on the whole set of machine types, and `clickhouse-memory`, which needs more than 32 GB of RAM, on the metal machines only, `clickhouse-vortex` (the single-file Vortex writer needs about 22 GB of RAM) on the machines with 32 GB or more, and `clickhouse-vortex-partitioned` on every machine type except t3a.small, from main |
 | `benchmark-manual.yml` | manual | any systems, machines, repository and branch |
 | `benchmark-pr.yml` | pull requests | the systems whose directories the PR changes (results and *.md files don't count), from the PR's repository and branch, after manual approval. A `machine:<ec2-type>` label overrides the default c6a.4xlarge (one run per label; `machine:all`, `machine:all-amd` and `machine:all-arm` expand to the daily-run machine sets); adding such a label relaunches the benchmark |
 | `versions-benchmark.yml` | manual | the [versions benchmark](../../versions/README.md) (`versions/run-benchmark.sh`): one machine per (ClickHouse version, machine type), for an exact version, a version prefix, or `master` (the development build, installed on the machine with `curl https://clickhouse.com/ \| sh`). Sends its result to the same sink, tagged `kind: versions-benchmark` |
@@ -23,7 +60,7 @@ apart from the runs of main and are excluded by `collect-results.sh`.
 | `json-benchmark-weekly.yml` | weekly, Monday 03:00 UTC | the ClickHouse entry of [JSONBench](../../json/README.md) (`json/clickhouse`) on every dataset size, from main. Any JSONBench system can be launched with `benchmark-manual.yml` (`systems: json/<name>`, with the `json_sizes` and `json_machines` inputs) and by `benchmark-pr.yml` for the pull requests that change `json/<name>/` (sizes 1, 10 and 100 unless overridden by `json-size:<n>` labels). The launch action passes `json/<name>` systems to `json/run-benchmark.sh`: one m6i.8xlarge machine per (system, dataset size), which sends its result to the same sink, tagged `kind: json-benchmark` |
 | `json-collect-results.yml` | hourly | nothing - it collects the JSONBench results of the last day (`json/collect-new-results.sh`) from the `kind: json-benchmark` rows of `sink.data` into `json/<name>/results/<machine>_bluesky_<size>m.json`: the runs of main as one automated, auto-merged pull request (branch `auto-results/json`), then it starts the website build; the runs of pull requests (`clickbench_pr` in the result) are committed to the pull request if its branch is in this repository |
 | `collect-results.yml` | every 30 minutes | nothing - it collects the runs of the last day from the sink database (`collect-new-results.py`): commits result files and posts pastila.nl log links to the corresponding PR, or maintains one automated results PR per system for the runs of main. Its comments also link to a preview of the benchmark page with the new results (`results_preview.py`) |
-| `results-preview.yml` | pull requests that change `*/results/` | nothing - it publishes the benchmark page with the PR's result files laid over main as an unencrypted pastila.nl paste (`results_preview.py`) - and, if the PR updates existing results, a second page with only the old and new results of the updated system/machine pairs as separate systems - and appends the links to the last comment if that is from this automation, or posts a new comment. Results committed by `collect-new-results.py` don't trigger it (GITHUB_TOKEN pushes trigger no workflows), so that script adds the link itself |
+| `results-preview.yml` | pull requests that change `*/results/` or `index.html` | nothing - it publishes the benchmark page with the PR's result files laid over main as an unencrypted pastila.nl paste (`results_preview.py`), using the PR's `index.html` if it changes it - and, if the PR updates existing results, a second page with only the old and new results of the updated system/machine pairs as separate systems - and appends the links to the last comment if that is from this automation, or posts a new comment. Results committed by `collect-new-results.py` don't trigger it (GITHUB_TOKEN pushes trigger no workflows), so that script adds the link itself |
 | `upload-history.yml` | every 30 minutes, pushes to main that change `*/results/`, manual | nothing - it replaces the table `clickbench.results` on play.clickhouse.com with all the result files (`upload-history.py`), for the history view of the website (the icon left of a system's name). A run is a no-op unless the set of result files changed, which it tells by a fingerprint of their paths and git blob ids; the manual run can force the upload |
 
 ## Setup

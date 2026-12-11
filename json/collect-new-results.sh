@@ -34,7 +34,11 @@
 
 # JSON_DIR: the json/ directory of the checkout to collect into, if not this
 # one: the workflow runs the script of main on a checkout of a pull request.
-HERE="${JSON_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}"
+# SCRIPTS is the directory of this script, which the checks are run from. The
+# Python below runs with -I, so that it imports nothing from the current
+# directory: that can be the checkout of a pull request.
+SCRIPTS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+HERE="${JSON_DIR:-${SCRIPTS}}"
 cd "${HERE}"
 
 : "${CONNECTION_PARAMS:=--user sink --host play.clickhouse.com --secure}"
@@ -64,54 +68,28 @@ note() {
     if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then echo "$@" >> "${GITHUB_STEP_SUMMARY}"; fi
 }
 
-if [ -n "${PR}" ]; then
-    RUNS="JSONExtractString(content, 'clickbench_pr') = '${PR}'"
-else
-    RUNS="JSONExtractString(content, 'clickbench_pr') = ''
-          AND JSONExtractString(content, 'repo') = 'ClickHouse/ClickBench'
-          AND JSONExtractString(content, 'branch') = 'main'"
-fi
-
-# The latest complete result of every (system, size, machine): a result for
-# every query, and at least one of them not null.
+# The sink accepts inserts from anyone on the Internet, so a row of it is only a
+# claim that a benchmark ran. Every row of the kind is checked by
+# check-results.py, which selects the runs (of the pull request, or of main),
+# takes the latest valid result of every (system, size, machine) and builds the
+# result files from the checked values: a complete result has a time for every
+# query, and at least one of them is not null. The results that are published
+# to main must also describe the system the way its template.json does.
+#
+# JSONEachRow, so that a row is one line whatever its content has inside; the
+# latest row first.
 CH --query "
-    SELECT argMax(content, time)
+    SELECT content
     FROM sink.data
     WHERE time >= now() - INTERVAL ${SINCE_HOURS} HOUR
       AND JSONExtractString(content, 'kind') = 'json-benchmark'
-      AND match(JSONExtractString(content, 'directory'), '^[a-z0-9_-]+\$')
-      AND match(JSONExtractString(content, 'machine'), '^[a-z0-9.-]+\$')
-      AND JSONExtractUInt(content, 'size') IN (1, 10, 100, 1000)
-      AND length(JSONExtractArrayRaw(content, 'result')) = 5
-      AND arrayExists(x -> x != '[null,null,null]', JSONExtractArrayRaw(content, 'result'))
-      AND ${RUNS}
-    GROUP BY JSONExtractString(content, 'directory'), JSONExtractUInt(content, 'size'), JSONExtractString(content, 'machine')
-    FORMAT TSVRaw" > "${TMP}/results.jsonl"
+      AND length(content) < 100000
+    ORDER BY time DESC
+    LIMIT 10000
+    FORMAT JSONEachRow" > "${TMP}/rows.jsonl"
 
-# Write the files in the format of the hand-made ones: one query per line.
-python3 - "${TMP}/results.jsonl" <<'EOF'
-import json, os, sys
-
-drop = {"kind", "directory", "size", "clickbench_pr", "repo", "branch", "commit"}
-for line in open(sys.argv[1]):
-    if not line.strip():
-        continue
-    r = json.loads(line)
-    directory, size, machine = r["directory"], r["size"], r["machine"]
-    if not os.path.isfile(os.path.join(directory, "benchmark.sh")):
-        print(f"skipping {directory}: no such system", file=sys.stderr)
-        continue
-    out = {k: v for k, v in r.items() if k not in drop and k != "result"}
-    rows = ",\n".join("    [" + ", ".join("null" if v is None else str(v) for v in q) + "]" for q in r["result"])
-    text = json.dumps(out, indent=2)[:-2] + ',\n  "result": [\n' + rows + "\n  ]\n}\n"
-    json.loads(text)  # sanity check
-    day = r["date"].replace("-", "")
-    os.makedirs(os.path.join(directory, "results", day), exist_ok=True)
-    path = os.path.join(directory, "results", day, f"{machine}_bluesky_{size}m.json")
-    with open(path, "w") as f:
-        f.write(text)
-    print(path, file=sys.stderr)
-EOF
+if [ -n "${PR}" ] && [ -z "${PUBLISH_TO_MAIN}" ]; then target=pr; else target=main; fi
+complete=$(python3 -I "${SCRIPTS}/check-results.py" results "${TMP}/rows.jsonl" "${PR}" "${target}")
 
 # --- failed runs ---------------------------------------------------------------------
 
@@ -156,27 +134,7 @@ CH --query "
     WHERE size IN (1, 10, 100, 1000) AND (exit != 0 OR NOT any_query_succeeded)
     FORMAT TSVRaw" > "${TMP}/failed.tsv"
 
-python3 - "${TMP}/failed.tsv" <<'PY'
-import json, os, sys
-
-for line in open(sys.argv[1]):
-    if not line.strip():
-        continue
-    directory, size, machine, day, error = line.rstrip("\n").split("\t", 4)
-    template = os.path.join(directory, "template.json")
-    if not os.path.isfile(template):
-        print(f"skipping {directory}: no such system", file=sys.stderr)
-        continue
-    with open(template) as f:
-        out = {k: v for k, v in json.load(f).items() if k in ("system", "proprietary", "retains_structure", "tags")}
-    out.update({"date": day, "machine": machine, "dataset_size": int(size) * 1000000,
-                "error": error.strip() or "the run failed"})
-    path = os.path.join(directory, "results", day.replace("-", ""), f"{machine}_bluesky_{size}m.json")
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w") as f:
-        f.write(json.dumps(out, indent=2, ensure_ascii=False) + "\n")
-    print(f"{path}: failed: {out['error']}", file=sys.stderr)
-PY
+python3 -I "${SCRIPTS}/check-results.py" failed "${TMP}/failed.tsv"
 
 # --- what arrived --------------------------------------------------------------------
 
@@ -190,7 +148,6 @@ started=$(CH --query "
     WHERE length(m) = 3 AND m[3] = '${PR}'
     ORDER BY run
     FORMAT TSV")
-complete=$(python3 -c 'import json,sys; [print("{}/{}m".format(r["directory"], r["size"])) for r in map(json.loads, filter(str.strip, open(sys.argv[1])))]' "${TMP}/results.jsonl" | sort -u)
 for run in ${started}; do
     if ! grep -qxF "${run}" <<<"${complete}"; then
         note "The run of \`${run}\` has not produced a complete result (still running, or failed)."
@@ -202,7 +159,7 @@ done
 prefix=$(git rev-parse --show-prefix)
 while read -r f; do
     [ -z "${f}" ] && continue
-    if git show "HEAD:${prefix}${f}" 2>/dev/null | python3 -c '
+    if git show "HEAD:${prefix}${f}" 2>/dev/null | python3 -I -c '
 import json, sys
 old = json.load(sys.stdin)
 with open(sys.argv[1]) as fh:

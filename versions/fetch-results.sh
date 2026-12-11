@@ -15,6 +15,12 @@
 # scratch. SINCE_HOURS=<n> instead fetches only the versions that sent a result within
 # the last n hours and leaves the other files alone -- the incremental mode the hourly
 # collector uses (collect-new-results.sh).
+#
+# The sink accepts inserts from anyone on the Internet, so a row of it is only a claim
+# that a benchmark ran, while the result files are merged without a review and shown on
+# the website. A version is taken only if it looks like one (it goes into a query and
+# into a file name below), and a row is used only if check-result.py finds it to be the
+# document cloud-init.sh.in sends and nothing else.
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "${HERE}"
@@ -26,6 +32,12 @@ WINDOW=""
 if [ -n "${SINCE_HOURS}" ]; then WINDOW="AND time >= now() - INTERVAL ${SINCE_HOURS} HOUR"; fi
 
 mkdir -p results
+TMP="$(mktemp -d)"
+trap 'rm -rf "${TMP}"' EXIT
+
+# A version as list-versions.sh names it: 26.11.1.2942, 1.1.54310, a bare revision
+# number of an old tag (53996), or master.
+VERSION_RE='^([0-9]+([.][0-9]+){0,4}|master)$'
 
 # Release-date lookup. list-versions.sh resolves it (column 3) for published and tagged
 # builds from the authoritative version_date.tsv; the reconstructed monthly snapshots are
@@ -57,11 +69,18 @@ reldate() {
     printf '%s' "${d}"
 }
 
+# Only ClickHouse: the same kind was also used for runs of other systems (DuckDB, StarRocks,
+# CedarDB in 2026-07), which carry a `system` field; the ClickHouse runs have none.
+#
+# A complete result has one entry per query: 349 now, or 344 for the runs made before
+# jsonbench was added (apply-minvers.py pads those with nulls for its queries).
 mapfile -t VERSIONS < <(CH --query "
     SELECT DISTINCT JSONExtractString(content, 'version') AS v
     FROM sink.data
     WHERE JSONExtractString(content, 'kind') = 'versions-benchmark' AND v != ''
-      AND length(JSONExtractArrayRaw(content, 'result')) = 344
+      AND match(v, '${VERSION_RE}')
+      AND length(JSONExtractArrayRaw(content, 'result')) IN (344, 349)
+      AND JSONExtractString(content, 'system') IN ('', 'ClickHouse')
       ${WINDOW}
     ORDER BY v
     FORMAT TSV")
@@ -72,20 +91,33 @@ echo "fetching ${#VERSIONS[@]} versions from the sink${SINCE_HOURS:+ (results of
 if [ -z "${SINCE_HOURS}" ]; then rm -f results/*.json; fi
 for v in "${VERSIONS[@]}"; do
     [ -z "${v}" ] && continue
-    # argMax over time keeps the most recent run for this version.
+    # The version is pasted into the query and into the file name below.
+    [[ "${v}" =~ ${VERSION_RE} ]] || continue
+    # The most recent run of this version that check-result.py accepts: the rows come
+    # the latest first (JSONEachRow: a row is one line whatever its content has
+    # inside), so a later row that is not a result does not hide the result before it.
     CH --query "
-        SELECT argMax(content, time) FROM sink.data
+        SELECT content FROM sink.data
         WHERE JSONExtractString(content, 'kind') = 'versions-benchmark'
           AND JSONExtractString(content, 'version') = '${v}'
-          AND length(JSONExtractArrayRaw(content, 'result')) = 344
-        FORMAT TSVRaw" > /tmp/vb-content.json
+          AND length(JSONExtractArrayRaw(content, 'result')) IN (344, 349)
+          AND JSONExtractString(content, 'system') IN ('', 'ClickHouse')
+          AND length(content) < 1000000
+        ORDER BY time DESC
+        LIMIT 100
+        FORMAT JSONEachRow" > "${TMP}/rows.jsonl"
+    # -I: no module is imported from the current directory or the environment.
+    if ! python3 -I "${HERE}/check-result.py" "${TMP}/rows.jsonl" "${v}" "${TMP}/vb-content.json"; then
+        echo "  SKIP ${v}: no valid result in the sink" >&2
+        continue
+    fi
     # Skip runs whose data load did not complete: an OOM during the (parallel) load can
     # kill the server mid-INSERT and take the container down, leaving data_size null
     # and/or the big datasets unloaded (this is what repeatedly corrupted 18.10.3,
     # 1.1.54310/54327, 53989/53990 -- all from runs before the loader was fixed to bound
     # concurrency + retry). hits loads on every version, so a missing hits load time is a
     # reliable "incomplete run" signal. Such versions are simply left out until re-run.
-    if jq -e '(.data_size == null) or (.load_time.hits == null)' /tmp/vb-content.json >/dev/null 2>&1; then
+    if jq -e '(.data_size == null) or (.load_time.hits == null)' "${TMP}/vb-content.json" >/dev/null 2>&1; then
         echo "  SKIP ${v}: incomplete load (data_size/hits missing) -- re-run needed" >&2
         continue
     fi
@@ -99,7 +131,7 @@ for v in "${VERSIONS[@]}"; do
     jq -cS --arg rd "${rd}" \
         '. + {release_date: (if (.release_date // "") != "" then .release_date
                              elif $rd != "" then $rd else null end)}' \
-        /tmp/vb-content.json > "results/${v}.json"
+        "${TMP}/vb-content.json" > "results/${v}.json"
     echo "  results/${v}.json (released ${rd:-unknown})" >&2
 done
 echo "wrote $(ls results/*.json 2>/dev/null | wc -l) result files" >&2
@@ -127,6 +159,17 @@ for f in results/*.json; do
     else
         rm -f "${f}"; echo "  dropped ${v}.json (duplicate of ${av})" >&2
     fi
+done
+
+# One result per release line: like list-versions.sh, keep only the latest patch within each
+# major.minor of the calendar versions (18.x onwards), which the page shows as major.minor.
+# When a newer patch of a line is benchmarked (e.g. the JSONBench backfill ran 26.3.60.2
+# where 26.3.13.31 had run before), its result replaces the older one instead of appearing
+# as a second "26.3".
+for f in $(ls results/*.json 2>/dev/null | sed 's|^results/||; s|\.json$||' \
+           | awk -F. '$1 ~ /^[0-9]+$/ && $1 >= 18 && NF >= 3' | sort -V \
+           | awk -F. '{k = $1"."$2; if (k in last) print last[k]; last[k] = $0}'); do
+    rm -f "results/${f}.json"; echo "  dropped ${f}.json (a later patch of its release line is in)" >&2
 done
 
 # Normalise every result to the current per-query minimum versions (queries/*.minver):

@@ -11,6 +11,7 @@
 
     <style>
         :root {
+            --live-color: #0A0;
             --color: black;
             --title-color: black;
             --background-color: white;
@@ -41,9 +42,17 @@
 
             --nothing-selected-color: #CCC;
             --shadow-color: grey;
+
+            --category-elite-color: #0055DD;
+            --category-production-color: var(--color);
+            --category-challenger-color: #E0307A;
+            --category-enthusiast-color: #008800;
+            --category-retired-color: #999;
+            --category-joke-color: #8833DD;
         }
 
         [data-theme="dark"] {
+            --live-color: #6E6;
             --color: #CCC;
             --title-color: white;
             --background-color: #04293A;
@@ -74,6 +83,13 @@
 
             --nothing-selected-color: #666;
             --shadow-color: black;
+
+            --category-elite-color: #66AAFF;
+            --category-production-color: var(--color);
+            --category-challenger-color: #FF88BB;
+            --category-enthusiast-color: #66DD66;
+            --category-retired-color: #888;
+            --category-joke-color: #C899FF;
         }
 
         html, body {
@@ -126,6 +142,23 @@
             width: 1.1em;
             height: 1.1em;
             fill: currentColor;
+        }
+
+        .live-logs {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.4em;
+            margin-left: 1em;
+            font-size: 0.95rem;
+            line-height: 1;
+            text-decoration: none;
+            color: inherit;
+            white-space: nowrap;
+        }
+
+        .live-logs-bullet {
+            color: var(--live-color);
+            font-size: 0.6em;
         }
 
         .github-stars-count {
@@ -219,6 +252,18 @@
             position: relative;
         }
 
+        #summary-table thead th {
+            vertical-align: top;
+        }
+
+        /* Raised by its padding and border, so that its text is on the same line as the headers. */
+        #selector-best {
+            float: left;
+            font-weight: normal;
+            margin-top: -0.4rem;
+            margin-right: 1rem;
+        }
+
         .summary-bar-cell {
             width: 100%;
             position: relative;
@@ -237,7 +282,15 @@
             paint-order: stroke fill;
             pointer-events: none;
             font-family: monospace;
+            gap: 1ch;
         }
+
+        .summary-category-elite { color: var(--category-elite-color); }
+        .summary-category-production { color: var(--category-production-color); }
+        .summary-category-challenger { color: var(--category-challenger-color); }
+        .summary-category-enthusiast { color: var(--category-enthusiast-color); }
+        .summary-category-retired { color: var(--category-retired-color); }
+        .summary-category-joke { color: var(--category-joke-color); }
 
         .summary-bar {
             height: 1rem;
@@ -271,8 +324,10 @@
             color: var(--link-color);
             user-select: none;
             position: absolute;
+            /* The clickable area ends at the left edge of the cell, so it does not overlap the history link. */
             left: -1rem;
-            padding-right: 1.5rem;
+            width: 1rem;
+            text-align: center;
         }
 
         .summary-row:hover .remove-system {
@@ -386,8 +441,11 @@
             margin-left: 0.5rem;
         }
 
+        #history-from, #history-to {
+            font: inherit;
+        }
+
         #history-range-text {
-            font-family: monospace;
             margin-right: 0.25rem;
         }
 
@@ -667,6 +725,10 @@ const additional_data_size_points = [
             <span>Star</span>
             <span class="github-stars-count" id="github-stars-count"></span>
         </a>
+        <a class="live-logs" href="https://benchmark.clickhouse.com/live.html" title="Watch benchmark runs live">
+            <span class="live-logs-bullet" aria-hidden="true">●</span>
+            <span>live logs</span>
+        </a>
     </div>
     <a href="https://github.com/ClickHouse/ClickBench/">Methodology</a> | <a href="https://github.com/ClickHouse/ClickBench/">Reproduce and Validate the Results</a> | <a href="https://github.com/ClickHouse/ClickBench/">Add a System</a> | <a href="https://benchmark.clickhouse.com/hardware/">Hardware Benchmark</a> | <a href="https://benchmark.clickhouse.com/versions/">Versions Benchmark</a> | <a href="https://benchmark.clickhouse.com/json/">JSON Benchmark</a> | See also: <a href="https://benchmark.clickhouse.com/playground/">🎈 Playground (new)</a>
 </div>
@@ -675,6 +737,8 @@ const additional_data_size_points = [
     <a id="history-back" class="selector selector-active">← All systems</a>
     History of<b id="history-title"></b>
     <a id="history-share" class="selector" title="Copy the link to this page">🔗 Copy link</a>
+    From <input type="date" id="history-from" class="selector">
+    To <input type="date" id="history-to" class="selector">
     <span id="history-range">
         <span id="history-range-text"></span>
         <a id="history-range-reset" class="selector">Show all dates</a>
@@ -683,9 +747,20 @@ const additional_data_size_points = [
 
 <table class="selectors-container stick-left">
     <tr>
-        <td colspan="2">
+        <th>Category: </th>
+        <td id="selectors_category" title="System categories are explained in README.md">
+            <a id="selector-category-elite" class="selector selector-active" title="Production-grade, and within 10 times of ClickHouse on every metric">Elite</a>
+            <a id="selector-category-production" class="selector selector-active" title="Mature, durable, used in production, works on small and large machines">Production</a>
+            <a id="selector-category-challenger" class="selector selector-active" title="A real product: website, documentation, releases, both x86_64 and aarch64 or a managed service">Challenger</a>
+            <a id="selector-category-enthusiast" class="selector" title="Entry level, no requirements other than not cheating on benchmarks">Enthusiast</a>
+            <a id="selector-category-retired" class="selector selector-active" title="No updates in the last year">Retired</a>
+            <a id="selector-category-joke" class="selector" title="Cheating on benchmarks">Joke</a>
+        </td>
+    </tr>
+    <tr>
+        <th>Open source: </th>
+        <td>
             <span class="inline-filter" id="selectors_opensource">
-                <span class="inline-filter-label">Open source:</span>
                 <a id="selector-opensource-yes" class="selector selector-active">Yes</a>
                 <a id="selector-opensource-no" class="selector selector-active">No</a>
             </span>
@@ -705,7 +780,9 @@ const additional_data_size_points = [
                 <a id="selector-storage-cloud" class="selector selector-active">Cloud</a>
                 <a id="selector-storage-memory" class="selector selector-active">Memory</a>
                 <a id="selector-storage-parquet" class="selector selector-active">Parquet</a>
+                <a id="selector-storage-vortex" class="selector selector-active">Vortex</a>
                 <a id="selector-storage-datalake" class="selector selector-active">Data Lake</a>
+                <a id="selector-storage-iceberg" class="selector selector-active">Iceberg</a>
                 <a id="selector-storage-web" class="selector selector-active">Web</a>
             </span>
         </td>
@@ -756,6 +833,7 @@ const additional_data_size_points = [
     <thead>
         <tr>
             <th class="summary-name">
+                <a id="selector-best" class="selector" title="Show only the single top result for every system">Best result per system</a>
                 System &amp; Machine
             </th>
             <th colspan="2">
@@ -798,7 +876,10 @@ const missing_result_time = 300;
 
 /// Every storage kind is enabled by default: the selector is for narrowing the
 /// report down to a single way of keeping the data, not for the default view.
-const default_storage = {"native": true, "cloud": true, "memory": true, "parquet": true, "datalake": true, "web": true};
+const default_storage = {"native": true, "cloud": true, "memory": true, "parquet": true, "vortex": true, "datalake": true, "iceberg": true, "web": true};
+
+/// See "System Categories" in README.md. Enthusiasts and jokes are hidden by default.
+const default_category = {"elite": true, "production": true, "challenger": true, "enthusiast": false, "retired": true, "joke": false};
 
 let selectors = {
     "system": {},
@@ -809,7 +890,9 @@ let selectors = {
     "hardware": {"cpu": true, "gpu": false},
     "tuned": {"no": true, "yes": false},
     "storage": {...default_storage},
+    "category": {...default_category},
     "metric": "combined",
+    "best": "no",
     "queries": [],
 };
 
@@ -877,7 +960,9 @@ function clearSystemHighlight() {
 }
 
 /// A click flips a single toggle, while a right click or Ctrl/Cmd + click selects only this toggle in its group.
-function toggle(e, elem, selectors_map) {
+/// The group is passed by name, as `selectors` is replaced when it is restored from the URL or the browser history.
+function toggle(e, elem, group) {
+    const selectors_map = selectors[group];
     if (e.type == 'contextmenu' || e.ctrlKey || e.metaKey) {
         e.preventDefault();
         Object.keys(selectors_map).forEach(k => { selectors_map[k] = k == String(elem) });
@@ -889,12 +974,13 @@ function toggle(e, elem, selectors_map) {
     updateHistory();
 }
 
-function addToggleListener(selector, elem, selectors_map) {
-    selector.addEventListener('click', e => toggle(e, elem, selectors_map));
-    selector.addEventListener('contextmenu', e => toggle(e, elem, selectors_map));
+function addToggleListener(selector, elem, group) {
+    selector.addEventListener('click', e => toggle(e, elem, group));
+    selector.addEventListener('contextmenu', e => toggle(e, elem, group));
 }
 
-function toggleAll(e, selectors_map) {
+function toggleAll(e, group) {
+    const selectors_map = selectors[group];
     const new_value = Object.keys(selectors_map).filter(k => selectors_map[k]).length * 2 < Object.keys(selectors_map).length;
     [...e.target.parentElement.querySelectorAll('a')].map(
         elem => { elem.className = new_value ? 'selector selector-active' : 'selector' });
@@ -910,7 +996,7 @@ unique_systems.map(elem => {
     selector.appendChild(document.createTextNode(elem));
     systems.appendChild(selector);
     selectors.system[elem] = data.some(entry => entry.system == elem && !entry.hide);
-    addToggleListener(selector, elem, selectors.system);
+    addToggleListener(selector, elem, 'system');
 
     /// Highlighting summary rows and table columns on hovering over the system selector.
     selector.addEventListener('mouseover', () => highlightSystem(elem));
@@ -931,7 +1017,7 @@ data.forEach(d => {
     selector.appendChild(document.createTextNode(elem));
     types.appendChild(selector);
     selectors.type[elem] = true;
-    addToggleListener(selector, elem, selectors.type);
+    addToggleListener(selector, elem, 'type');
 
     /// Highlighting summary rows and detail columns on hovering over a tag.
     selector.addEventListener('mouseover', () => {
@@ -949,14 +1035,17 @@ data.forEach(d => {
 
 /// Where a benchmark entry keeps its data, see
 /// https://github.com/ClickHouse/ClickBench/issues/2048:
-/// - native — the database native format on local storage; formats like Vortex or Lance
-///   are also here, when the entry creates the data in them on load;
+/// - native — the database native format on local storage; formats like Lance are also
+///   here, when the entry creates the data in them on load;
 /// - cloud — a cloud service, as its storage is opaque;
 /// - memory — the full dataset has to be represented in memory for the system to operate;
 /// - parquet — Parquet files on local storage: either the benchmark-provided ones, or
 ///   converted on load, in which case the conversion is accounted as the load time;
+/// - vortex — Vortex files on local storage, converted on load;
 /// - datalake — Parquet or a bunch of other files in a bucket on AWS S3 (it is a
 ///   simplification to call it a data lake, but it distills what matters);
+/// - iceberg — an Iceberg table that the system creates and writes itself, through an
+///   Iceberg REST catalog, in an S3-compatible object storage (see lib/iceberg/README.md);
 /// - web — the database native format on a remote HTTP server, a bucket on AWS S3.
 ///
 /// The classification is keyed by the directory of the benchmark entry; everything
@@ -970,7 +1059,8 @@ Object.entries({
         'datafusion', 'datafusion-partitioned', 'doris-parquet', 'doris-parquet-single',
         'drill', 'duckdb-parquet', 'duckdb-parquet-partitioned', 'firebolt-parquet',
         'firebolt-parquet-partitioned', 'glaredb', 'glaredb-partitioned', 'hive',
-        'hyper-parquet-partitioned', 'hyper-parquet-single', 'impala', 'octosql', 'opteryx',
+        'hyper-parquet-partitioned', 'hyper-parquet-single', 'impala', 'krishiv', 'krishiv-partitioned',
+        'octosql', 'opteryx',
         'paradedb', 'paradedb-partitioned', 'parseable', 'pg_duckdb-parquet', 'pg_ducklake',
         'pg_mooncake', 'polars', 'presto', 'presto-partitioned', 'sail', 'sail-partitioned',
         'spark', 'spark-auron', 'spark-comet', 'spark-gluten', 'spark-velox', 'spiceai-parquet',
@@ -1014,7 +1104,9 @@ function storageOf(elem) {
     /// A managed service is `cloud` no matter what it reads, hence the rule is first.
     if ((elem.tags || []).some(tag => tag == 'managed' || tag == 'serverless')) return 'cloud';
     if (/\(web\)/i.test(elem.system)) return 'web';
+    if (/-iceberg$/.test(directory)) return 'iceberg';
     if (/data.?lake/i.test(elem.system + ' ' + directory)) return 'datalake';
+    if (/vortex/i.test(elem.system + ' ' + directory)) return 'vortex';
     if (/parquet/i.test(elem.system + ' ' + directory)) return 'parquet';
     if (/dataframe|\(memory\)/i.test(elem.system) || (elem.tags || []).includes('in-memory')) return 'memory';
 
@@ -1053,7 +1145,7 @@ const aws_machine_regexp = /^[a-z]+[0-9]+[a-z]*\.[0-9a-z-]+$/;
     selector.appendChild(document.createTextNode(elem));
     machines.appendChild(selector);
     selectors.machine[elem] = selected;
-    addToggleListener(selector, elem, selectors.machine);
+    addToggleListener(selector, elem, 'machine');
 });
 
 [... new Set(data.map(elem => elem.cluster_size))].sort(
@@ -1063,23 +1155,26 @@ const aws_machine_regexp = /^[a-z]+[0-9]+[a-z]*\.[0-9a-z-]+$/;
     selector.appendChild(document.createTextNode(elem));
     cluster_sizes.appendChild(selector);
     selectors.cluster_size[elem] = true;
-    addToggleListener(selector, elem, selectors.cluster_size);
+    addToggleListener(selector, elem, 'cluster_size');
 });
 
-addToggleListener(document.getElementById('selector-opensource-yes'), 'yes', selectors.opensource);
-addToggleListener(document.getElementById('selector-opensource-no'), 'no', selectors.opensource);
-addToggleListener(document.getElementById('selector-hardware-cpu'), 'cpu', selectors.hardware);
-addToggleListener(document.getElementById('selector-hardware-gpu'), 'gpu', selectors.hardware);
-addToggleListener(document.getElementById('selector-tuned-yes'), 'yes', selectors.tuned);
-addToggleListener(document.getElementById('selector-tuned-no'), 'no', selectors.tuned);
+addToggleListener(document.getElementById('selector-opensource-yes'), 'yes', 'opensource');
+addToggleListener(document.getElementById('selector-opensource-no'), 'no', 'opensource');
+addToggleListener(document.getElementById('selector-hardware-cpu'), 'cpu', 'hardware');
+addToggleListener(document.getElementById('selector-hardware-gpu'), 'gpu', 'hardware');
+addToggleListener(document.getElementById('selector-tuned-yes'), 'yes', 'tuned');
+addToggleListener(document.getElementById('selector-tuned-no'), 'no', 'tuned');
 
 Object.keys(default_storage).forEach(key =>
-    addToggleListener(document.getElementById('selector-storage-' + key), key, selectors.storage));
+    addToggleListener(document.getElementById('selector-storage-' + key), key, 'storage'));
 
-document.getElementById('select-all-systems').addEventListener('click', e => toggleAll(e, selectors.system));
-document.getElementById('select-all-types').addEventListener('click', e => toggleAll(e, selectors.type));
-document.getElementById('select-all-machines').addEventListener('click', e => toggleAll(e, selectors.machine));
-document.getElementById('select-all-cluster-sizes').addEventListener('click', e => toggleAll(e, selectors.cluster_size));
+Object.keys(default_category).forEach(key =>
+    addToggleListener(document.getElementById('selector-category-' + key), key, 'category'));
+
+document.getElementById('select-all-systems').addEventListener('click', e => toggleAll(e, 'system'));
+document.getElementById('select-all-types').addEventListener('click', e => toggleAll(e, 'type'));
+document.getElementById('select-all-machines').addEventListener('click', e => toggleAll(e, 'machine'));
+document.getElementById('select-all-cluster-sizes').addEventListener('click', e => toggleAll(e, 'cluster_size'));
 
 [...document.getElementById('selectors_run').querySelectorAll('a')].map(elem => elem.addEventListener('click', e => {
     [...e.target.parentElement.querySelectorAll('a')].map(elem => { elem.className = elem == e.target ? 'selector selector-active' : 'selector' });
@@ -1092,6 +1187,13 @@ document.getElementById('selector-metric-load').addEventListener('click', e => {
 document.getElementById('selector-metric-size').addEventListener('click', e => { selectors.metric = 'size'; render(); updateHistory(); });
 document.getElementById('selector-metric-qps').addEventListener('click', e => { selectors.metric = 'qps'; render(); updateHistory(); });
 document.getElementById('selector-metric-complexity').addEventListener('click', e => { selectors.metric = 'complexity'; render(); updateHistory(); });
+
+document.getElementById('selector-best').addEventListener('click', e => {
+    selectors.best = selectors.best == 'yes' ? 'no' : 'yes';
+    updateSelectors();
+    render();
+    updateHistory();
+});
 
 selectors.queries = [...data[0].result.keys()].map(k => true);
 
@@ -1113,6 +1215,8 @@ function updateSelectors() {
 
     [...document.querySelectorAll('.query-checkbox')].map((elem, i) => { elem.checked = selectors.queries[i] });
 
+    document.getElementById('selector-best').className = selectors.best == 'yes' ? 'selector selector-active' : 'selector';
+
     document.getElementById('selector-opensource-yes').className = selectors.opensource.yes ? 'selector selector-active' : 'selector';
     document.getElementById('selector-opensource-no').className = selectors.opensource.no ? 'selector selector-active' : 'selector';
 
@@ -1125,6 +1229,10 @@ function updateSelectors() {
     Object.keys(default_storage).forEach(key => {
         document.getElementById('selector-storage-' + key).className =
             selectors.storage[key] ? 'selector selector-active' : 'selector' });
+
+    Object.keys(default_category).forEach(key => {
+        document.getElementById('selector-category-' + key).className =
+            selectors.category[key] ? 'selector selector-active' : 'selector' });
 }
 
 function applyTopRowFilters() {
@@ -1132,7 +1240,8 @@ function applyTopRowFilters() {
         ((selectors.tuned.yes && elem.tuned === "yes") || (selectors.tuned.no && elem.tuned === "no")) &&
         ((selectors.opensource.yes && elem.proprietary === "no") || (selectors.opensource.no && elem.proprietary === "yes")) &&
         ((selectors.hardware.cpu && (elem.hardware === "cpu" || !elem.hardware)) || (selectors.hardware.gpu && elem.hardware === "gpu")) &&
-        selectors.storage[elem.storage_class]);
+        selectors.storage[elem.storage_class] &&
+        selectors.category[elem.category]);
 
     function apply(container, getValues) {
         const allowed = new Set(matches.flatMap(getValues).map(x => String(x)));
@@ -1382,15 +1491,30 @@ function renderSummary(filtered_data) {
     }
 
     /// The history view is ordered by date: the chart from left to right, the details - the newest first.
-    const sorted_indices = [...summaries.keys()].sort(history_view
+    let sorted_indices = [...summaries.keys()].sort(history_view
         ? (a, b) => filtered_data[a].date.localeCompare(filtered_data[b].date) || filtered_data[a].source.localeCompare(filtered_data[b].source)
         : (a, b) => summaries[a] - summaries[b]);
 
-    const shown_indices = sorted_indices.filter(idx => {
+    let shown_indices = sorted_indices.filter(idx => {
         const elem = filtered_data[idx];
         return !(selectors.metric == 'size' && elem.data_size === null)
             && !(selectors.metric == 'load' && (!elem.load_time || elem.load_time < 5));
     });
+
+    /// Only the top result of every system, both in the summary and in the details.
+    /// It is done after the ranking, so that the baseline and the ratios are the same as with all the results.
+    if (selectors.best == 'yes' && !history_view) {
+        const seen = new Set();
+        shown_indices = shown_indices.filter(idx => {
+            const elem = filtered_data[idx];
+            if (elem.fake) return true;
+            if (seen.has(elem.system)) return false;
+            seen.add(elem.system);
+            return true;
+        });
+        const shown = new Set(shown_indices);
+        sorted_indices = sorted_indices.filter(idx => shown.has(idx));
+    }
 
     if (history_view) {
         /// Concurrent QPS is shown as is, the higher the better, and the rest - as the relative values of the summary.
@@ -1484,10 +1608,18 @@ function renderSummary(filtered_data) {
 
         td_bar.appendChild(bar);
 
-        if (elem.date) {
+        if (elem.date || elem.category) {
             let date_span = document.createElement('span');
             date_span.className = 'summary-date';
-            date_span.textContent = elem.date;
+            if (elem.category) {
+                let category_span = document.createElement('span');
+                category_span.className = `summary-category-${elem.category}`;
+                category_span.textContent = elem.category;
+                date_span.appendChild(category_span);
+            }
+            if (elem.date) {
+                date_span.appendChild(document.createTextNode(elem.date));
+            }
             td_bar.appendChild(date_span);
         }
 
@@ -1920,7 +2052,23 @@ function renderHistoryBar() {
 
     const range = history_view.range;
     document.getElementById('history-range').style.display = range ? 'inline' : 'none';
-    document.getElementById('history-range-text').textContent = range ? `${range.from} — ${range.to}` : '';
+    document.getElementById('history-range-text').textContent = range?.last ? `Last ${range.last} days` : '';
+    document.getElementById('history-from').value = range && range.from != min_date ? range.from : '';
+    document.getElementById('history-to').value = range && range.to != max_date ? range.to : '';
+}
+
+/// An empty input leaves its side of the range open.
+const min_date = '0000-01-01';
+const max_date = '9999-12-31';
+
+for (const id of ['history-from', 'history-to']) {
+    document.getElementById(id).addEventListener('change', () => {
+        const from = document.getElementById('history-from').value;
+        const to = document.getElementById('history-to').value;
+        setHistoryView(history_view.key, from || to ? {from: from || min_date, to: to || max_date} : null);
+        updateHistory();
+        render();
+    });
 }
 
 document.getElementById('history-range-reset').addEventListener('click', e => {
@@ -1930,8 +2078,8 @@ document.getElementById('history-range-reset').addEventListener('click', e => {
     render();
 });
 
-function openHistory(key) {
-    setHistoryView(key);
+function openHistory(key, range) {
+    setHistoryView(key, range);
     updateHistory();
     render();
     window.scrollTo(0, 0);
@@ -1970,7 +2118,8 @@ function render() {
         const range = history_view.range;
         filtered_data = (history_view.data || []).filter(elem => !range || (elem.date >= range.from && elem.date <= range.to));
         nothing_selected_elem.textContent = history_view.error ? `Cannot load the history: ${history_view.error}`
-            : !history_view.data ? 'Loading…' : history_view.data.length ? 'No results for this metric' : 'No results';
+            : !history_view.data ? 'Loading…' : !history_view.data.length ? 'No results'
+            : filtered_data.length ? 'No results for this metric' : 'No results in this date range';
     } else {
         applyTopRowFilters();
 
@@ -1982,7 +2131,8 @@ function render() {
             ((selectors.tuned.yes && elem.tuned === "yes") || (selectors.tuned.no && elem.tuned === "no")) &&
             ((selectors.opensource.yes && elem.proprietary === "no") || (selectors.opensource.no && elem.proprietary === "yes")) &&
             ((selectors.hardware.cpu && (elem.hardware === "cpu" || !elem.hardware)) || (selectors.hardware.gpu && elem.hardware === "gpu")) &&
-            selectors.storage[elem.storage_class]
+            selectors.storage[elem.storage_class] &&
+            selectors.category[elem.category]
             );
     }
 
@@ -2026,7 +2176,7 @@ function render() {
     document.getElementById("chart-scale-hint").textContent = document.getElementById("scale_hint").textContent
         + '. Drag over the chart to select an interval';
 
-    scheduleDetails(() => renderDetails(filtered_data, sorted_indices, baseline_data));
+    scheduleDetails(() => renderDetails(filtered_data, sorted_indices));
 }
 
 /// Only the cells of the details table close to the viewport are rendered, because laying out
@@ -2211,7 +2361,7 @@ document.fonts?.addEventListener('loadingdone', () => {
 });
 window.addEventListener('resize', () => { if (virtual_details) { virtual_details.safe = null; updateDetailsWindow(); } });
 
-function renderDetails(filtered_data, sorted_indices, baseline_data) {
+function renderDetails(filtered_data, sorted_indices) {
     let details_head = document.getElementById('details_head');
     let details_body = document.getElementById('details_body');
 
@@ -2367,9 +2517,12 @@ function renderDetails(filtered_data, sorted_indices, baseline_data) {
         td_query.appendChild(query_name);
         tr.appendChild(td_query);
 
-        const baseline_timing = selectRun(baseline_data[query_num], selectors.metric);
-        rows.push({tr, cells: sorted_indices.map(idx => {
-            const curr_timing = selectRun(filtered_data[idx].result[query_num], selectors.metric);
+        /// The baseline is the best of the values in the row. It is not taken from `baseline_data`, as for the combined
+        /// metric that mixes the best cold run of one system with the best hot run of another, and is lower than any
+        /// of the values, so that none of them is colored as the best.
+        const timings = sorted_indices.map(idx => selectRun(filtered_data[idx].result[query_num], selectors.metric));
+        const baseline_timing = Math.min(...timings.filter(x => x !== null));
+        rows.push({tr, cells: timings.map(curr_timing => {
             const ratio = curr_timing !== null ? (constant_time_add + curr_timing) / (constant_time_add + baseline_timing) : null;
             return {text: curr_timing !== null ? `${curr_timing.toFixed(3)}s (×${ratio.toFixed(2)})` : '☠', ratio};
         })});
@@ -2472,7 +2625,13 @@ function updateHistory() {
     history.pushState(historyState(), '',
         window.location.pathname + (window.location.search || '') + '#' + encodeState(selectors)
         + (history_view ? '&history=' + encodeURIComponent(history_view.key) : '')
-        + (history_view?.range ? `&from=${history_view.range.from}&to=${history_view.range.to}` : ''));
+        + (history_view?.range?.last ? `&last=${history_view.range.last}`
+            : history_view?.range ? `&from=${history_view.range.from}&to=${history_view.range.to}` : ''));
+}
+
+/// The range of the last `days` days, relative to today, kept as `&last=` in the URL so that the link stays fresh.
+function lastDaysRange(days) {
+    return {from: new Date(Date.now() - days * 86400000).toISOString().slice(0, 10), to: max_date, last: days};
 }
 
 /// The selectors and the history view from the URL.
@@ -2482,7 +2641,9 @@ function applyHash() {
         const hash = decodeURIComponent(window.location.hash.substring(1));
         selectors = {...selectors, ...decodeState(hash)};
         const params = Object.fromEntries(hash.split('&').map(kv => kv.split('=')));
-        setHistoryView(params.history, params.from && params.to ? {from: params.from, to: params.to} : null);
+        const last = parseInt(params.last);
+        setHistoryView(params.history, last > 0 ? lastDaysRange(last)
+            : params.from && params.to ? {from: params.from, to: params.to} : null);
     } catch {}
 }
 
@@ -2508,6 +2669,12 @@ window.onpopstate = function(event) {
     }
     if (!selectors.storage) {
         selectors.storage = {...default_storage};
+    }
+    if (!selectors.category) {
+        selectors.category = {...default_category};
+    }
+    if (!selectors.best) {
+        selectors.best = 'no';
     }
     updateSelectors();
     render();
