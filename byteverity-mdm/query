@@ -1,3 +1,49 @@
-#!/bin/bash
-set -euo pipefail
-exec /opt/byteverity-mdm/bin/mdm60-client --socket /tmp/mdm_server.sock
+#!/usr/bin/env python3
+import os
+import socket
+import struct
+import sys
+import time
+
+sock_path = os.environ.get("MDM_SOCK", "/tmp/mdm_server.sock")
+sql = sys.stdin.read()
+
+t0 = time.monotonic()
+s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+s.settimeout(660.0)
+s.connect(sock_path)
+payload = sql.encode("utf-8")
+s.sendall(struct.pack("<I", len(payload)) + payload)
+
+hdr = b""
+while len(hdr) < 13:
+    chunk = s.recv(13 - len(hdr))
+    if not chunk:
+        break
+    hdr += chunk
+if len(hdr) < 13:
+    sys.stderr.write("mdm-query: short RPC header\n")
+    sys.exit(1)
+
+status, _srv_s, plen = struct.unpack("<BdI", hdr)
+chunks = []
+rem = plen
+while rem > 0:
+    c = s.recv(min(65536, rem))
+    if not c:
+        break
+    chunks.append(c)
+    rem -= len(c)
+s.close()
+
+body = b"".join(chunks).decode("utf-8", errors="replace")
+if status != 0:
+    sys.stderr.write(body + ("\n" if body and not body.endswith("\n") else ""))
+    sys.exit(1)
+
+if body:
+    sys.stdout.write(body)
+    if not body.endswith("\n"):
+        sys.stdout.write("\n")
+sys.stdout.flush()
+sys.stderr.write(f"{time.monotonic() - t0:.6f}\n")
