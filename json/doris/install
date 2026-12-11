@@ -18,11 +18,17 @@ sudo apt-get update -y
 sudo apt-get install -y openjdk-17-jdk-headless mysql-client jq curl wget
 
 if [ ! -d "$DORIS_HOME" ]; then
+    # The release notes link the tarballs in the bucket apache-doris-releases,
+    # which no longer allows public reads (403 AccessDenied, seen on
+    # 2026-12-11). The download page of Doris serves the same files from
+    # apache-doris-downloads, so take the file name from the notes and the
+    # host from the download page.
     URL=$(curl -fsSL --retry 10 --retry-delay 30 --retry-all-errors \
             https://api.github.com/repos/apache/doris/releases/latest \
         | jq -r '.body' \
-        | grep -oE "https://apache-doris-releases\.oss-accelerate\.aliyuncs\.com/apache-doris-[^/()]*-bin-${ARCH}\.tar\.gz" \
-        | head -n1)
+        | grep -oE "https://apache-doris-(releases|downloads)\.oss-accelerate\.aliyuncs\.com/apache-doris-[^/()]*-bin-${ARCH}\.tar\.gz" \
+        | head -n1 \
+        | sed 's|//apache-doris-releases\.|//apache-doris-downloads.|')
     if [ -z "$URL" ]; then
         echo "doris: cannot find the ${ARCH} tarball in the latest GitHub release" >&2
         exit 1
