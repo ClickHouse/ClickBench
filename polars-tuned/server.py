@@ -63,7 +63,7 @@ def execute_pipeline(payload: dict = Body(...)):
         
         # Measure both evaluation and string formatting inside the timed block for validator compliance
         start_time = time.perf_counter()
-        res_str = str(eval(compiled_code, {"hits": hits, "pl": pl}))
+        res_str = str(eval(compiled_code, {"hits": hits, "pl": pl, "date": date}))
         elapsed = time.perf_counter() - start_time
         
         return PlainTextResponse(res_str, status_code=200, headers={"X-Runtime": f"{elapsed:.6f}"})
