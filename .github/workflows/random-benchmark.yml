@@ -60,39 +60,32 @@ jobs:
         with:
           python-version: "3.12"
 
-      - run: pip install anthropic openai
-
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: arn:aws:iam::264113785604:role/ClickBenchLauncher
           aws-region: us-east-1
           role-session-name: clickbench-random-${{ github.run_id }}
 
+      # NOT FOR MERGING. A rerun of one system in an existing group: doris in
+      # the group 910d49fa-a26b-400f-ad0a-774c1464d249 (run 48830655764), whose
+      # first attempt ended in `install` after 28 seconds, because the download
+      # bucket of Doris answered 403. The same seed, parameters and payload as
+      # the other machines of the group; the machine clones this branch, which
+      # is main at c7398cde15 (what the other machines cloned) plus the fix of
+      # the download URL. The report takes the latest attempt of a system
+      # (random/lib/attempts.py).
       - shell: bash
         env:
-          SYSTEMS: ${{ inputs.systems }}
-          MACHINES: ${{ inputs.machines }}
-          RANDOM_ROWS: ${{ inputs.rows }}
-          RANDOM_QUERIES: ${{ inputs.queries }}
-          RANDOM_PARALLEL_QUERIES: ${{ inputs.parallel }}
-          RANDOM_REPEATS: ${{ inputs.repeats }}
-          RANDOM_QUERY_TIMEOUT: ${{ inputs.query_timeout }}
-          RANDOM_LLM_BACKEND: ${{ inputs.llm }}
-          RANDOM_LLM_MODEL: ${{ inputs.model }}
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          OUT: ${{ github.workspace }}/random-group
+          machine: c6a.4xlarge
+          system: doris
+          group: 910d49fa-a26b-400f-ad0a-774c1464d249
+          seed: 627d5c2201a34addb378ab39856d3312
+          rows: "1000000000"
+          clickhouse_version: 26.10.2.103-stable
+          parallel: "4"
+          repeats: "3"
+          query_timeout: "600"
+          payload_hash: 1ca90940bbc66a3d4a75cbe460ccf1e74e44a60c747c20fa2ba0b677ebe96bd2
           repo: ${{ github.repository }}
-          branch: ${{ inputs.branch || github.ref_name }}
-        run: ./random/launch.sh
-
-      # The queries, the translations and the logs of the generation; the
-      # results come later from the machines.
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: random-group
-          path: |
-            random-group/queries.json
-            random-group/translated/
-            random-group/generate.log
+          branch: ${{ github.ref_name }}
+        run: ./random/run-benchmark.sh
