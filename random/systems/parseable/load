@@ -1,0 +1,66 @@
+#!/bin/bash
+# Randomized ClickBench load adapter for Parseable.
+#
+# The randomized benchmark generates partitioned Parquet. Parseable's ingest
+# API accepts JSON arrays, so convert Parquet to JSONEachRow as a stream and
+# feed the same bounded ingestion pipeline as the main benchmark. Do not
+# materialize JSON: at the default one billion rows it would exceed the VM's
+# disk budget.
+set -euo pipefail
+
+: "${RANDOM_CLICKHOUSE:?RANDOM_CLICKHOUSE is required}"
+
+echo "==> creating logstream hits"
+resp=$(curl --silent --show-error --location --request PUT \
+    -w '\nHTTP_CODE=%{http_code}\n' \
+    'http://localhost:8000/api/v1/logstream/hits' \
+    -H 'X-P-Static-Schema-Flag: true' \
+    -H 'Content-Type: application/json' \
+    -u 'admin:admin' \
+    --data-binary @static_schema.json) || true
+printf '%s\n' "$resp"
+code=$(printf '%s' "$resp" | awk -F= '/^HTTP_CODE=/ {print $2}' | tail -1)
+if [ "${code:-}" != "200" ] && [ "${code:-}" != "201" ]; then
+    echo "parseable logstream create failed (HTTP $code)" >&2
+    exit 1
+fi
+
+cpu_count=$(nproc)
+if [ "$cpu_count" -ge 190 ]; then
+    lines_per_chunk=2500
+    ingest_jobs=32
+else
+    lines_per_chunk=1000
+    ingest_jobs=3
+fi
+
+# The randomized Parquet physical layout stores timestamps as Unix seconds
+# and EventDate as days since the epoch. Convert them back to logical SQL
+# types so JSONEachRow emits the date/time strings required by static_schema.
+"$RANDOM_CLICKHOUSE" local --max_threads "$cpu_count" \
+    --input_format_parquet_preserve_order 1 --query "
+        SELECT * REPLACE (
+            toDateTime(ClientEventTime, 'UTC') AS ClientEventTime,
+            toDate(EventDate) AS EventDate,
+            toDateTime(EventTime, 'UTC') AS EventTime,
+            toDateTime(LocalEventTime, 'UTC') AS LocalEventTime
+        )
+        FROM file('hits_*.parquet', Parquet)
+        FORMAT JSONEachRow
+    " \
+| parallel --pipe -N"$lines_per_chunk" --block 10M \
+    --jobs "$ingest_jobs" --halt-on-error 1 '
+        awk "BEGIN{print \"[\"} NR>1{print prev \",\"} {prev=\$0} END{if (prev) print prev; print \"]\"}" |
+        curl --silent --show-error --fail --retry 5 --retry-delay 2 \
+            --retry-all-errors --max-time 120 \
+            -H "Content-Type: application/json" \
+            -H "X-P-Stream: hits" \
+            -XPOST -u "admin:admin" \
+            "http://localhost:8000/api/v1/ingest" \
+            --data-binary @- >/dev/null
+    '
+
+# Match the main entry: let in-memory batches settle before measuring the
+# on-disk size and running queries.
+sleep 180
+sync
