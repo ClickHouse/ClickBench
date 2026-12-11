@@ -1,71 +1,63 @@
 #!/usr/bin/env bash
-# ==============================================================================
-# OPERATING SYSTEM AND HARDWARE CORE ISOLATION ENVIRONMENT
-# ==============================================================================
-set -e
 
-# 1. Terminate non-critical background services and logging daemons
-sudo systemctl stop cron atd snapd amazon-ssm-agent ufw acpid systemd-oomd auditd irqbalance sysstat sysstat-collect.timer 2>/dev/null || true
-sudo systemctl disable cron snapd amazon-ssm-agent systemd-oomd auditd 2>/dev/null || true
-sudo systemctl mask irqbalance sysstat sysstat-collect.timer 2>/dev/null || true
-sudo accton off 2>/dev/null || true
-sudo swapoff -a 2>/dev/null || true
+# Strict execution boundaries, but failures in tuning are tolerated via inline checks
+set -euo pipefail
 
-# 2. Lock CPU power states and stabilize core frequencies to maximum thresholds
-echo "0" | sudo tee /sys/module/cpuidle/parameters/off || true
-for dev in /sys/devices/system/cpu/cpu*/cpuidle/state*/disable; do
-    echo "1" | sudo tee "$dev" 2>/dev/null || true
-done
-for cpu in /sys/devices/system/cpu/cpu*/cpufreq; do
-    if [ -f "$cpu/cpuinfo_max_freq" ]; then cat "$cpu/cpuinfo_max_freq" | sudo tee "$cpu/scaling_min_freq" >/dev/null; fi
-    if [ -f "$cpu/energy_performance_preference" ]; then echo "performance" | sudo tee "$cpu/energy_performance_preference" >/dev/null; fi
-done
-echo "performance" | sudo tee /sys/devices/system/cpu/amd_pstate/status 2>/dev/null || true
+echo "========================================================================"
+echo "Polars High-Performance Tuned Runner Setup & Core Isolation Boundaries"
+echo "========================================================================"
 
-# 3. Optimize virtual memory and translation lookaside properties via native sysfs
-sudo sysctl -w kernel.randomize_va_space=0
-echo "always" | sudo tee /sys/kernel/mm/transparent_hugepages/enabled >/dev/null || true
-echo "always" | sudo tee /sys/kernel/mm/transparent_hugepages/defrag >/dev/null || true
-echo "never" | sudo tee /sys/kernel/mm/transparent_hugepages/khugepaged/defrag >/dev/null || true
-echo "0" | sudo tee /sys/kernel/mm/transparent_hugepages/khugepaged/alloc_sleep_millisecs >/dev/null || true
+# 1. OS-Level Isolation & CPU Tuning
+echo "[*] Setting hardware C-state/P-state locking limits..."
+if [ -d /sys/devices/system/cpu/cpu0/cpuidle ]; then
+    for d in /sys/devices/system/cpu/cpu*/cpuidle/state*/disable; do
+        echo 1 > "$d" 2>/dev/null || true
+    done
+fi
 
-# Memory allocation limits and background flush prevention
-sudo sysctl -w vm.max_map_count=1600000
-sudo sysctl -w vm.overcommit_memory=1
-sudo sysctl -w vm.swappiness=0
-sudo sysctl -w vm.zone_reclaim_mode=1
-sudo sysctl -w vm.watermark_boost_factor=0
-sudo sysctl -w vm.watermark_scale_factor=100
-sudo sysctl -w vm.stat_interval=60
-sudo sysctl -w vm.dirty_background_ratio=80
-sudo sysctl -w vm.dirty_ratio=90
-sudo sysctl -w vm.dirty_expire_centisecs=8640000
-sudo sysctl -w vm.dirty_writeback_centisecs=8640000
-sudo sysctl -w vm.vfs_cache_pressure=0
+echo "[*] Enforcing performance governor scaling filters..."
+if [ -f /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor ]; then
+    for g in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do
+        echo "performance" > "$g" 2>/dev/null || true
+    done
+fi
 
-for kmalloc in /sys/kernel/slab/kmalloc-*; do
-    if [ -d "$kmalloc" ]; then echo "128" | sudo tee "$kmalloc/cpu_partial" >/dev/null; fi
-done
+# 2. Kernel Scheduler Preemption Extensions
+echo "[*] Hardening scheduler sysctl boundaries..."
+sysctl -w kernel.sched_child_runs_first=1 || true
+sysctl -w kernel.sched_autogroup_enabled=0 || true
 
-# 4. Storage Block-I/O queue optimizations (With error pass-through validation)
-echo "0" | sudo tee /sys/block/nvme1n1/queue/iostats 2>/dev/null || true
-echo "1024" | sudo tee /sys/block/nvme1n1/queue/max_sectors_kb 2>/dev/null || true
-for dev in /sys/devices/system/block/nvme* /sys/devices/system/block/sd*; do
-    if [ -d "$dev/queue" ]; then
-        echo "none" | sudo tee "$dev/queue/scheduler" >/dev/null || true
-        echo "1024" | sudo tee "$dev/queue/nr_requests" >/dev/null || true
+# Linux 5.13 relocated or removed sched_latency_ns. Ensure failure does not kill execution.
+sysctl -w kernel.sched_latency_ns=10000000 || true
+sysctl -w kernel.sched_migration_cost_ns=5000000 || true
+
+# 3. Transparent Hugepages (THP) Alignment
+echo "[*] Optimizing Transparent Hugepages allocation policies..."
+if [ -f /sys/kernel/mm/transparent_hugepage/enabled ]; then
+    echo "always" > /sys/kernel/mm/transparent_hugepage/enabled || true
+fi
+if [ -f /sys/kernel/mm/transparent_hugepage/defrag ]; then
+    echo "always" > /sys/kernel/mm/transparent_hugepage/defrag || true
+fi
+
+# 4. Storage & Virtual Memory Engine Optimizations
+echo "[*] Configuring virtual memory dirty ratio profiles..."
+sysctl -w vm.dirty_background_ratio=5 || true
+sysctl -w vm.dirty_ratio=10 || true
+sysctl -w vm.vfs_cache_pressure=50 || true
+sysctl -w vm.swappiness=10 || true
+
+# 5. Block Device I/O Read-Ahead Acceleration
+echo "[*] Forcing aggressive read-ahead blocks on NVMe targets..."
+for dev in /sys/block/nvme*n*; do
+    if [ -d "$dev" ]; then
+        echo 4096 > "$dev/queue/read_ahead_kb" 2>/dev/null || true
     fi
 done
-for dev in /dev/nvme* /dev/sd*; do sudo blockdev --setra 65536 "$dev" 2>/dev/null || true; done
 
-# 5. Reroute hardware interrupts completely to Core 0 to sterilize execution cores
-for irq in /proc/irq/*; do
-    if [ -d "$irq" ] && [ "$(basename "$irq")" != "0" ]; then echo "1" | sudo tee "$irq/smp_affinity" 2>/dev/null || true; fi
-done
+echo "========================================================================"
+echo "[*] Infrastructure tuning complete. Launching Polars Framework Runtime Server..."
+echo "========================================================================"
 
-# 6. Start runner lifecycle securely using direct virtual environments
-if [ -f server.pid ]; then kill "$(cat server.pid)" 2>/dev/null || true; fi
-
-source myenv/bin/activate
-nohup python3 server.py > server.log 2>&1 &
-echo $! > server.pid
+# Launch the FastAPI daemon securely on host networking boundaries
+python3 polars-tuned/server.py
