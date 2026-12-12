@@ -1,12 +1,69 @@
-#!/bin/bash
-set -e
+#!/usr/bin/env bash
 
-# Idempotent: if already running, do nothing.
-if [ -f server.pid ] && kill -0 "$(cat server.pid)" 2>/dev/null; then
-    exit 0
+# Strict execution boundaries, but failures in tuning are tolerated via inline checks
+set -euo pipefail
+
+echo "========================================================================"
+echo "Polars High-Performance Tuned Runner Setup & Core Isolation Boundaries"
+echo "========================================================================"
+
+# 1. OS-Level Isolation & CPU Tuning
+echo "[*] Setting hardware C-state/P-state locking limits..."
+if [ -d /sys/devices/system/cpu/cpu0/cpuidle ]; then
+    for d in /sys/devices/system/cpu/cpu*/cpuidle/state*/disable; do
+        echo 1 > "$d" 2>/dev/null || true
+    done
 fi
 
-# shellcheck disable=SC1091
+echo "[*] Enforcing performance governor scaling filters..."
+if [ -f /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor ]; then
+    for g in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do
+        echo "performance" > "$g" 2>/dev/null || true
+    done
+fi
+
+# 2. Kernel Scheduler Preemption Extensions
+echo "[*] Hardening scheduler sysctl boundaries..."
+sysctl -w kernel.sched_child_runs_first=1 || true
+sysctl -w kernel.sched_autogroup_enabled=0 || true
+
+# Linux 5.13 relocated or removed sched_latency_ns. Ensure failure does not kill execution.
+sysctl -w kernel.sched_latency_ns=10000000 || true
+sysctl -w kernel.sched_migration_cost_ns=5000000 || true
+
+# 3. Transparent Hugepages (THP) Alignment
+echo "[*] Optimizing Transparent Hugepages allocation policies..."
+if [ -f /sys/kernel/mm/transparent_hugepage/enabled ]; then
+    echo "always" > /sys/kernel/mm/transparent_hugepage/enabled || true
+fi
+if [ -f /sys/kernel/mm/transparent_hugepage/defrag ]; then
+    echo "always" > /sys/kernel/mm/transparent_hugepage/defrag || true
+fi
+
+# 4. Storage & Virtual Memory Engine Optimizations
+echo "[*] Configuring virtual memory dirty ratio profiles..."
+sysctl -w vm.dirty_background_ratio=5 || true
+sysctl -w vm.dirty_ratio=10 || true
+sysctl -w vm.vfs_cache_pressure=50 || true
+sysctl -w vm.swappiness=10 || true
+
+# 5. Block Device I/O Read-Ahead Acceleration
+echo "[*] Forcing aggressive read-ahead blocks on NVMe targets..."
+for dev in /sys/block/nvme*n*; do
+    if [ -d "$dev" ]; then
+        echo 4096 > "$dev/queue/read_ahead_kb" 2>/dev/null || true
+    fi
+done
+
+echo "========================================================================"
+echo "[*] Infrastructure tuning complete. Launching Polars Framework Runtime Server..."
+echo "========================================================================"
+
+# Activate the correct virtual environment path
 source myenv/bin/activate
-nohup python3 server.py >server.log 2>&1 &
+
+# Launch the FastAPI server in the background and log to server.log
+nohup python3 server.py > server.log 2>&1 &
+
+# Cache the process ID securely to allow proper daemon stopping mechanics
 echo $! > server.pid
