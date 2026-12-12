@@ -114,8 +114,8 @@ This is the same shape as the pandas/polars entries.
 no runtime dependencies, so `install` is a single binary-wheel download with no
 on-box compilation and no toolchain.
 
-`install` pins the release (`opteryx-core==0.10.2`, the one the `opteryx-iceberg`
-entry pins; PyPI keeps only the recent releases, and `0.9.175`, pinned when
+`install` pins the release (`opteryx-core==0.10.15`, the latest release on
+2026-12-12; PyPI keeps only the recent releases, and `0.9.175`, pinned when
 this entry was drafted, is no longer there) and fails if the imported
 version differs, so a published result names the build that produced it.
 
@@ -141,9 +141,12 @@ the ClickBench benchmark runs, not from submitted measurements.
 
 ### Known Issues
 
-- On the memory-constrained instances the heaviest `GROUP BY` queries do not fit
-  in RAM and spill to swap rather than failing. They complete, but two orders of
-  magnitude slower — on `c6a.xlarge` (8 GB) three queries account for more than
-  half the total runtime. The benchmark environment provides the 16 GB swapfile
-  that ClickBench's `cloud-init` configures for every system; without it these
-  queries would be `null` instead of slow.
+- On the memory-constrained instances the state of the heaviest `GROUP BY` and
+  `ORDER BY` queries does not fit in the memory budget of a query. On
+  `opteryx-core` 0.10 such a query fails unless a spill store is set (Q19, Q33,
+  Q34 and Q35 on the 16 GB of `c6a.2xlarge`, more on the smaller machines), so
+  `./start` sets `KVSTORE_LOCATION` to a directory of the entry, as
+  `opteryx-iceberg` does, and the state spills there. Its contents are scoped
+  to one query and discarded when it ends. With `0.9.175`, pinned before, these
+  queries went into the 16 GB swapfile that ClickBench's `cloud-init`
+  configures for every system, and completed two orders of magnitude slower.
