@@ -110,6 +110,16 @@ LIMITS
 groupadd -f gpadmin
 id -u gpadmin >/dev/null 2>&1 || useradd gpadmin -m -g gpadmin
 echo "gpadmin ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/gpadmin
+
+# The account check of PAM runs the helper unix_chkpwd to read /etc/shadow,
+# and the host's AppArmor profile for that helper (Ubuntu 24.04) applies inside
+# a privileged container as well, as the container is otherwise unconfined.
+# The profile denies the capabilities that the helper needs to read the file
+# with the mode 000 of Rocky Linux, so every sudo and every ssh login fails:
+# "PAM account management error: Authentication service cannot retrieve
+# authentication info". There are no password hashes in this container:
+# make the file readable without the capabilities.
+chmod 644 /etc/shadow
 sudo -u gpadmin bash -c '
     set -e
     mkdir -p ~/.ssh
