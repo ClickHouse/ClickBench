@@ -171,6 +171,8 @@ We distinguish two cases:
 
 2.b) Lukewarm cold runs. Compared to true cold runs, _only_ the operating system page cache is cleared before each first run of each query. This is what was historically considered as "cold run" in ClickBench, benefiting databases with extensive internal caching. Submissions that do not restart the database _must_ set tag "no-cold" in their result file. We encourage contributors to migrate submissions from lukewarm to true cold runs.
 
+The restart before each first run takes time as well, and it is measured separately as the startup time. After the data is loaded, the shared driver (`lib/benchmark-common.sh`) starts the system three times, each time with the caches cleared, and records the median as `startup_time` in the result file. For a client-server system, it is the time from launching the server to its answer to the first check query. For a system that runs every query in a new process, it is the time from starting a process to the result of a trivial query. The value is `null` if it was not measured.
+
 General rules regarding caching:
 - Query result caches should be disabled.
 - Caching source data (e.g. buffer pools) is fine.
@@ -227,7 +229,9 @@ Load time can be zero for stateless query engines like `clickhouse-local` or `Am
 
 If you select "Cold Run" or "Hot Run", the aggregation across the queries is performed in the following way:
 
-1. The first run for every query is considered a Cold Run. For the Hot Run, the smaller of the 2nd and 3rd runtime is used if both runs are successful, or null if some were unsuccessful.
+1. The first run for every query, plus the startup time of the system (see "Caching"), is considered a Cold Run. For the Hot Run, the smaller of the 2nd and 3rd runtime is used if both runs are successful, or null if some were unsuccessful.
+
+The startup time is added, because a query sent to a system that is not running has to wait for it to start, and the system is restarted before the first run of every query. Nothing is added if the startup time was not measured, or if the result has no true cold runs (tag "no-cold"). The startup time is also shown as a separate row of the detailed comparison.
 
 2. For every query, find a system that demonstrated the best (fastest) query time and use it as a baseline.
 
