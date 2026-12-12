@@ -10,6 +10,14 @@ fi
 CPU_COUNT=$(nproc)
 export P_DATAFUSION_TARGET_PARTITIONS="$CPU_COUNT"
 
+# Use the same bounded query pool and admission threshold for standard and
+# randomized benchmarks so both exercise the production memory safeguards.
+memory_total_kib=$(awk '/^MemTotal:/ {print $2}' /proc/meminfo)
+export P_QUERY_MEMORY_LIMIT=$((memory_total_kib * 1024 * 3 / 4))
+export P_RESOURCE_CHECK_ENABLED=true
+export P_MEMORY_THRESHOLD=70
+export P_SQL_TIMEOUT=600
+
 export RUST_LOG=warn
 
 nohup ./parseable local-store > parseable.log 2>&1 &
