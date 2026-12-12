@@ -4,8 +4,8 @@ select
     r['JavaEnable'] AS JavaEnable,
     r['Title']::text AS Title,
     r['GoodEvent'] AS GoodEvent,
-    ('epoch'::timestamp + (r['EventTime'] * interval '1 second'))::timestamp AS EventTime,
-    (DATE '1970-01-01' + (r['EventDate'] * interval '1 day'))::date AS EventDate,
+    ('epoch'::timestamp + (r['EventTime']::bigint * interval '1 second'))::timestamp AS EventTime,
+    (DATE '1970-01-01' + (r['EventDate']::integer * interval '1 day'))::date AS EventDate,
     r['CounterID'] AS CounterID,
     r['ClientIP'] AS ClientIP,
     r['RegionID'] AS RegionID,
@@ -45,7 +45,7 @@ select
     r['WindowClientWidth'] AS WindowClientWidth,
     r['WindowClientHeight'] AS WindowClientHeight,
     r['ClientTimeZone'] AS ClientTimeZone,
-    ('epoch'::timestamp + (r['ClientEventTime'] * interval '1 second'))::timestamp AS ClientEventTime,
+    ('epoch'::timestamp + (r['ClientEventTime']::bigint * interval '1 second'))::timestamp AS ClientEventTime,
     r['SilverlightVersion1'] AS SilverlightVersion1,
     r['SilverlightVersion2'] AS SilverlightVersion2,
     r['SilverlightVersion3'] AS SilverlightVersion3,
@@ -64,7 +64,7 @@ select
     r['DontCountHits'] AS DontCountHits,
     r['WithHash'] AS WithHash,
     r['HitColor'] AS HitColor,
-    ('epoch'::timestamp + (r['LocalEventTime'] * interval '1 second'))::timestamp AS LocalEventTime,
+    ('epoch'::timestamp + (r['LocalEventTime']::bigint * interval '1 second'))::timestamp AS LocalEventTime,
     r['Age'] AS Age,
     r['Sex'] AS Sex,
     r['Income'] AS Income,
@@ -105,4 +105,4 @@ select
     r['RefererHash'] AS RefererHash,
     r['URLHash'] AS URLHash,
     r['CLID'] AS CLID
-from read_parquet('/tmp/hits.parquet', binary_as_string => true) r;
+from ducklake.read_parquet('/tmp/hits.parquet', binary_as_string => true) r;
