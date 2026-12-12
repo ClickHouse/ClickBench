@@ -75,15 +75,17 @@
 #   BENCH_CONCURRENT_DURATION
 #                          Wall-clock window for the QPS test, in seconds.
 #                          Default 600. Set to 0 to skip the test (emits
-#                          null). Single-process engines should set 0: each
-#                          query forks a fresh full-machine process with no
-#                          shared scheduler, so N concurrent connections only
-#                          oversubscribe RAM instead of measuring throughput.
-#                          The rule: skip when ./start launches no shared
-#                          server (the embedded CLIs and spark variants), keep
-#                          for daemons and the in-process server wrappers
-#                          (pandas/polars/*-dataframe), which do share one
-#                          process. See issue #946.
+#                          null).
+#   BENCH_CONCURRENT_SWAP_LIMIT
+#                          Swap-in rate, in MiB/s, that counts as thrashing
+#                          during the QPS test. Default 10. Set to 0 to
+#                          disable the guard. See issue #946.
+#   BENCH_CONCURRENT_SWAP_WINDOW
+#                          Seconds the swap-in rate must stay above the limit
+#                          before the QPS test is terminated and recorded as
+#                          null. Default 30. The rate is sampled every 5 s,
+#                          so this is rounded up to a multiple of 5; 0 means
+#                          one sample above the limit is enough.
 #   BENCH_CONCURRENT_WORKER
 #                          Optional path to a per-connection worker for the
 #                          QPS test, used instead of forking ./query for every
@@ -130,6 +132,8 @@ export HOME="${HOME:-/root}"
 : "${BENCH_CONCURRENT_CONNECTIONS:=10}"
 : "${BENCH_CONCURRENT_DURATION:=600}"
 : "${BENCH_CONCURRENT_SEED:=clickbench}"
+: "${BENCH_CONCURRENT_SWAP_LIMIT:=10}"
+: "${BENCH_CONCURRENT_SWAP_WINDOW:=30}"
 : "${BENCH_CONCURRENT_WORKER:=}"
 : "${BENCH_STARTUP_TRIES:=3}"
 : "${BENCH_STARTUP_QUERY:=SELECT 1}"
@@ -143,6 +147,16 @@ if ! [[ "$BENCH_QUERY_TIMEOUT" =~ ^[0-9]+$ ]]; then
     echo "bench: got '${BENCH_QUERY_TIMEOUT}'" >&2
     exit 1
 fi
+
+# The same for the two settings of the swap guard: they are first used in the
+# concurrent QPS test, after the whole sweep.
+for bench_var in BENCH_CONCURRENT_SWAP_LIMIT BENCH_CONCURRENT_SWAP_WINDOW; do
+    if ! [[ "${!bench_var}" =~ ^[0-9]+$ ]]; then
+        echo "bench: $bench_var must be a non-negative integer, got '${!bench_var}'" >&2
+        exit 1
+    fi
+done
+unset bench_var
 
 # Command prefix for every ./query invocation; empty when uncapped, so the
 # default path is byte-for-byte the old one.
@@ -610,6 +624,47 @@ bench_startup_time() {
     echo "Startup time: $(bench_format_us "${sorted[$(((${#sorted[@]} - 1) / 2))]}")"
 }
 
+# Prints the process groups of the given processes and of all their
+# descendants, one per line, for bench_concurrent_qps to kill what its
+# workers have started. The given processes are expected to be the leaders
+# of their own groups (background jobs started under `set -m`), so their
+# groups are printed even if the leaders are already gone. The group of the
+# calling shell is never printed.
+bench_process_groups() {
+    local self
+    self=$(ps -o pgid= -p $$)
+    ps -e -o pid=,ppid=,pgid= | awk -v roots="$*" -v self="$self" '
+        BEGIN {
+            n = split(roots, r, " ")
+            for (i = 1; i <= n; i++) {
+                tree[r[i]] = 1
+                groups[r[i]] = 1
+            }
+        }
+        { parent[$1] = $2; group[$1] = $3 }
+        END {
+            do {
+                grown = 0
+                for (p in parent) {
+                    if (!(p in tree) && (parent[p] in tree)) {
+                        tree[p] = 1
+                        grown = 1
+                    }
+                }
+            } while (grown)
+            for (p in tree) {
+                if (p in group) {
+                    groups[group[p]] = 1
+                }
+            }
+            for (g in groups) {
+                if (g + 0 > 1 && g + 0 != self + 0) {
+                    print g
+                }
+            }
+        }'
+}
+
 # Concurrent-QPS sustained-throughput test. Runs after the cold/warm sweep
 # from a freshly-restarted server (we cold-cycle once more before counting
 # so the test doesn't inherit whatever caches the last bench_run_query
@@ -627,6 +682,14 @@ bench_startup_time() {
 # honest "successful queries / wall window"; only completely-zero
 # successes (e.g. the engine never came back) end up as "null".
 #
+# Swap guard: N independent processes of a single-process engine (each
+# sized for the whole machine) can oversubscribe RAM, and the window then
+# measures how fast the box pages rather than query throughput (issue
+# #946). The main shell samples the swap-in counter every 5 s; if the rate
+# stays above BENCH_CONCURRENT_SWAP_LIMIT MiB/s for
+# BENCH_CONCURRENT_SWAP_WINDOW seconds, the workers and the watchdog are
+# killed and the test is recorded as null.
+#
 # Emits two lines that sink.parser pulls into sink.results:
 #   Concurrent QPS: <N.NNN>          successful queries / window length
 #   Concurrent error ratio: <0.NNN>  errored queries / total attempted
@@ -635,8 +698,7 @@ bench_concurrent_qps() {
     local duration="${BENCH_CONCURRENT_DURATION}"
     local seed="${BENCH_CONCURRENT_SEED}"
 
-    # Duration 0 means the test is disabled (single-process engines set this;
-    # see the BENCH_CONCURRENT_DURATION docs). Emit null and skip the restart,
+    # Duration 0 means the test is disabled. Emit null and skip the restart,
     # cache flush, and worker setup entirely.
     if [ "$duration" -le 0 ]; then
         echo "Concurrent QPS: null"
@@ -677,6 +739,14 @@ bench_concurrent_qps() {
     stats_dir=$(mktemp -d)
     local deadline=$(($(date +%s) + duration))
 
+    # Job control puts the watchdog and every worker in its own process
+    # group, so the swap guard can kill each one together with the ./query
+    # (and client/engine) processes it has spawned. Job control also stops
+    # bash from pointing the background jobs' stdin at /dev/null, so do it
+    # explicitly.
+    set -m
+    local pids=()
+
     # Watchdog: poll ./check; if the system goes down mid-test, bring it
     # back up without telling the workers. Workers keep firing through
     # the outage — errors during the dead window count toward
@@ -699,7 +769,8 @@ bench_concurrent_qps() {
                 fi
             fi
         done
-    ) &
+    ) < /dev/null &
+    pids+=($!)
 
     local c
     for c in $(seq 1 "$connections"); do
@@ -769,9 +840,87 @@ PY
                 idx=$(( (idx + 1) % nq ))
             done
             printf '%s %s\n' "$ok" "$err" > "$stats_dir/$c"
-        ) &
+        ) < /dev/null &
+        pids+=($!)
     done
+    set +m
+
+    local thrashing=0
+    if [ "$BENCH_CONCURRENT_SWAP_LIMIT" -gt 0 ]; then
+        local page_size limit_pages_per_sec strikes=0 needed_strikes
+        local prev_pages prev_time cur_pages cur_time p alive
+        page_size=$(getconf PAGESIZE)
+        limit_pages_per_sec=$((BENCH_CONCURRENT_SWAP_LIMIT * 1024 * 1024 / page_size))
+        needed_strikes=$(( (BENCH_CONCURRENT_SWAP_WINDOW + 4) / 5 ))
+        # A window of 0 still needs one sample above the limit: with zero
+        # strikes needed, the first sample would end the test even on a
+        # machine that does not swap at all.
+        if [ "$needed_strikes" -lt 1 ]; then
+            needed_strikes=1
+        fi
+        prev_pages=$(awk '$1 == "pswpin" { print $2 }' /proc/vmstat)
+        prev_time=$(date +%s)
+        while :; do
+            alive=0
+            for p in "${pids[@]:1}"; do
+                if kill -0 "$p" 2>/dev/null; then
+                    alive=1
+                    break
+                fi
+            done
+            [ "$alive" -eq 1 ] || break
+            sleep 5
+            cur_pages=$(awk '$1 == "pswpin" { print $2 }' /proc/vmstat)
+            cur_time=$(date +%s)
+            if [ "$cur_time" -gt "$prev_time" ] \
+                && [ $(( (cur_pages - prev_pages) / (cur_time - prev_time) )) -gt "$limit_pages_per_sec" ]; then
+                strikes=$((strikes + 1))
+            else
+                strikes=0
+            fi
+            prev_pages=$cur_pages
+            prev_time=$cur_time
+            if [ "$strikes" -ge "$needed_strikes" ]; then
+                thrashing=1
+                break
+            fi
+        done
+    fi
+
+    if [ "$thrashing" -eq 1 ]; then
+        echo "Concurrent QPS test terminated: swap-in above ${BENCH_CONCURRENT_SWAP_LIMIT} MiB/s for ${BENCH_CONCURRENT_SWAP_WINDOW} s" >&2
+        # Killing the process group of every job is not enough: under
+        # BENCH_QUERY_TIMEOUT every ./query runs below timeout(1), which
+        # moves it into a process group of its own, and the query would
+        # outlive its worker and keep the machine paging. So kill the
+        # groups of all the descendants as well. The jobs are stopped
+        # first, so that no worker starts another query between the
+        # snapshot of the process tree and the kill.
+        local groups g
+        for p in "${pids[@]}"; do
+            kill -STOP -- "-$p" 2>/dev/null || true
+        done
+        groups=$(bench_process_groups "${pids[@]}")
+        for g in $groups; do
+            kill -TERM -- "-$g" 2>/dev/null || true
+        done
+        # A stopped process acts on SIGTERM only after it is continued.
+        for g in $groups; do
+            kill -CONT -- "-$g" 2>/dev/null || true
+        done
+        sleep 5
+        for g in $groups; do
+            kill -KILL -- "-$g" 2>/dev/null || true
+        done
+    fi
     wait
+
+    if [ "$thrashing" -eq 1 ]; then
+        rm -rf "$stats_dir"
+        echo "Concurrent QPS: null"
+        echo "Concurrent error ratio: null"
+        return 0
+    fi
 
     local total_ok=0 total_err=0 ok err workers_done
     workers_done=$(find "$stats_dir" -type f | wc -l)
