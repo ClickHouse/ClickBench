@@ -114,8 +114,9 @@ This is the same shape as the pandas/polars entries.
 no runtime dependencies, so `install` is a single binary-wheel download with no
 on-box compilation and no toolchain.
 
-`install` pins the release (`opteryx-core==0.9.175`, the latest release when
-this entry was drafted) and fails if the imported
+`install` pins the release (`opteryx-core==0.10.2`, the one the `opteryx-iceberg`
+entry pins; PyPI keeps only the recent releases, and `0.9.175`, pinned when
+this entry was drafted, is no longer there) and fails if the imported
 version differs, so a published result names the build that produced it.
 
 ### Query dialect
