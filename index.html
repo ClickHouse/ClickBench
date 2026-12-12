@@ -1300,16 +1300,21 @@ function startupTime(elem) {
     return elem.startup_time > 0 ? elem.startup_time : 0;
 }
 
+/// Whether the startup time is added to the cold runs of the entry. It is not if it was not measured,
+/// if the entry has no true cold run (see metricExcludes): its first run does not follow a restart,
+/// or if the query times include the startup already ("query_time_includes_startup" in template.json):
+/// the system is started for every query, and the time is taken around the whole run, not by the system itself.
+function startupTimeIsAdded(elem) {
+    return startupTime(elem) > 0 && !metricExcludes(elem, 'cold') && elem.query_time_includes_startup != 'yes';
+}
+
 /// The three runs of a query, with the startup time added to the cold run. Before the cold run of every query
 /// the system is restarted with the caches dropped, and a query sent to a system that is not running
 /// has to wait for it to start: the cold run is the time from that moment to the result.
-/// Nothing is added if the startup time was not measured, or if the entry has no true cold run
-/// (see metricExcludes): its first run does not follow a restart.
 function queryTimings(elem, query_num) {
     const timings = elem.result[query_num];
-    const startup = startupTime(elem);
-    if (!startup || timings == null || timings[0] === null || metricExcludes(elem, 'cold')) return timings;
-    return [timings[0] + startup, timings[1], timings[2]];
+    if (timings == null || timings[0] === null || !startupTimeIsAdded(elem)) return timings;
+    return [timings[0] + startupTime(elem), timings[1], timings[2]];
 }
 
 function selectRun(timings, metric) {
@@ -1963,7 +1968,7 @@ document.addEventListener('scroll', renderPendingDetails, {capture: true, passiv
 /// #<selectors>&history=<directory>/<name>.
 const history_url = 'https://play.clickhouse.com/?user=play';
 const history_query = `SELECT source, system, date, machine, cluster_size, proprietary, hardware, tuned, tags, comment,
-    load_time, data_size, concurrent_qps, concurrent_error_ratio, result
+    load_time, data_size, concurrent_qps, concurrent_error_ratio, startup_time, result
 FROM clickbench.results
 WHERE directory = {directory:String} AND name = {name:String} AND error = ''
 ORDER BY file_date FORMAT JSON`;
@@ -1993,8 +1998,11 @@ function setHistoryView(key, range = null) {
     history_view = view;
 
     const [directory, name] = key.split('/');
-    /// The complexity is computed only for the current state of the repository, see generate-results.sh.
-    const complexity = data.find(elem => elem.source.split('/')[0] == directory)?.complexity ?? null;
+    /// The complexity is computed only for the current state of the repository, see generate-results.sh,
+    /// and whether the query times include the startup is known only for the current scripts of the system.
+    const current = data.find(elem => elem.source.split('/')[0] == directory);
+    const complexity = current?.complexity ?? null;
+    const query_time_includes_startup = current?.query_time_includes_startup;
 
     fetch(`${history_url}&${new URLSearchParams({param_directory: directory, param_name: name})}`,
         {method: 'POST', body: history_query})
@@ -2011,6 +2019,7 @@ function setHistoryView(key, range = null) {
                 /// 64-bit integers are quoted in JSON in older versions of ClickHouse.
                 if (elem.data_size !== null) { elem.data_size = Number(elem.data_size); }
                 elem.complexity = complexity;
+                elem.query_time_includes_startup = query_time_includes_startup;
                 elem.storage_class = storageOf(elem);
                 return elem;
             });
@@ -2223,11 +2232,12 @@ function makeDetailsCell(cell) {
     let td = document.createElement('td');
     td.appendChild(document.createTextNode(cell.text));
     if (cell.ratio !== undefined) { colorize(td, cell.ratio); }
+    if (cell.title) { td.title = cell.title; }
     return td;
 }
 
 /// `header` contains a function creating the header cell for every column, `rows` - the rows
-/// of the table body to fill, as {tr, cells: [{text, ratio}, ...]}. The cells on the left side
+/// of the table body to fill, as {tr, cells: [{text, ratio, title}, ...]}. The cells on the left side
 /// of the columns (the query names, etc.) are already in the rows.
 function virtualizeDetails(header, rows, num_prefix = document.getElementById('details_head').children.length) {
     const table = document.getElementById('details');
@@ -2445,7 +2455,8 @@ function renderDetails(filtered_data, sorted_indices) {
         details_body.appendChild(tr);
     }
 
-    /// Startup times, if any of the systems has it. It is added to every cold run, see queryTimings.
+    /// Startup times, if any of the systems has it. It is added to every cold run, see queryTimings,
+    /// and the ones that are not added (see startupTimeIsAdded) are shown without the comparison.
     if (filtered_data.some(elem => startupTime(elem))) {
         let tr = document.createElement('tr');
         tr.className = 'shadow';
@@ -2456,11 +2467,19 @@ function renderDetails(filtered_data, sorted_indices) {
         tr.appendChild(td_title);
 
         /// A system without the result is not colored as a failed one, as it was not measured.
-        const baseline_timing = Math.min(...filtered_data.map(startupTime).filter(x => x));
+        const baseline_timing = Math.min(...filtered_data.filter(startupTimeIsAdded).map(startupTime));
         rows.push({tr, cells: sorted_indices.map(idx => {
-            const curr_timing = startupTime(filtered_data[idx]);
-            const ratio = curr_timing ? curr_timing / baseline_timing : undefined;
-            return {text: curr_timing ? `${curr_timing.toFixed(3)}s (×${ratio.toFixed(2)})` : '—', ratio};
+            const elem = filtered_data[idx];
+            const curr_timing = startupTime(elem);
+            if (!curr_timing) return {text: '—', ratio: undefined};
+            if (!startupTimeIsAdded(elem)) {
+                const included = elem.query_time_includes_startup == 'yes';
+                return {text: `${curr_timing.toFixed(3)}s (${included ? 'included' : 'not added'})`, ratio: undefined,
+                    title: included ? 'The query times of this system already include its startup time'
+                        : 'Not added to the query times: the first run of a query does not follow a restart of this system'};
+            }
+            const ratio = curr_timing / baseline_timing;
+            return {text: `${curr_timing.toFixed(3)}s (×${ratio.toFixed(2)})`, ratio};
         })});
 
         details_body.appendChild(tr);

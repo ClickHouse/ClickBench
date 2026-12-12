@@ -120,6 +120,7 @@ def make_row(path, blob):
         "data_size": int(data_size) if number(data_size) is not None and data_size >= 0 else None,
         "concurrent_qps": number(data.get("concurrent_qps")),
         "concurrent_error_ratio": number(data.get("concurrent_error_ratio")),
+        "startup_time": number(data.get("startup_time")),
         "result": [[number(t) for t in timings] if isinstance(timings, list) else []
                    for timings in result] if isinstance(result, list) else [],
         "error": string("error"),

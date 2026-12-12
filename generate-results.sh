@@ -40,8 +40,17 @@ category() {
     echo "$category"
 }
 
+# Whether the query times of the system already include its startup time
+# ("query_time_includes_startup" in template.json, see "Caching" in README.md):
+# "yes" or "no". The website does not add the startup time to the cold runs of
+# such a system.
+includes_startup() {
+    jq -r '.query_time_includes_startup // "no"' "$1/template.json"
+}
+
 declare -A COMPLEXITY
 declare -A CATEGORY
+declare -A INCLUDES_STARTUP
 
 echo "const data = [" > data.generated.js.new
 FIRST=1
@@ -66,9 +75,10 @@ do
     [ -z "${COMPLEXITY[$system_dir]}" ] && COMPLEXITY[$system_dir]=$(complexity "$system_dir")
     if [ -z "${CATEGORY[$system_dir]}" ]; then
         CATEGORY[$system_dir]=$(category "$system_dir") || exit 1
+        INCLUDES_STARTUP[$system_dir]=$(includes_startup "$system_dir") || exit 1
     fi
-    if ! entry=$(jq --compact-output --arg src "$file" --arg date "$date_iso" --argjson complexity "${COMPLEXITY[$system_dir]}" --arg category "${CATEGORY[$system_dir]}" \
-        'select(.error == null) | select((.tags // []) | index("historical") | not) | (if (.date // "") == "" then .date = $date else . end) | . + {"source": $src, "complexity": $complexity, "category": $category}' \
+    if ! entry=$(jq --compact-output --arg src "$file" --arg date "$date_iso" --argjson complexity "${COMPLEXITY[$system_dir]}" --arg category "${CATEGORY[$system_dir]}" --arg includes_startup "${INCLUDES_STARTUP[$system_dir]}" \
+        'select(.error == null) | select((.tags // []) | index("historical") | not) | (if (.date // "") == "" then .date = $date else . end) | . + {"source": $src, "complexity": $complexity, "category": $category} + (if $includes_startup == "yes" then {"query_time_includes_startup": "yes"} else {} end)' \
         "$file"); then
         echo "Error in $file — skipping" >&2
         continue
