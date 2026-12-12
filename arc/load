@@ -1,13 +1,19 @@
 #!/bin/bash
 set -e
 
-# Arc loads the parquet file into its data directory and indexes it on startup.
+# Arc reads the parquet file from its data directory and indexes it on startup.
 ARC_DATA_DIR="/var/lib/arc/data"
 TARGET_DIR="$ARC_DATA_DIR/clickbench/hits"
 TARGET_FILE="$TARGET_DIR/hits.parquet"
 
 sudo mkdir -p "$TARGET_DIR"
 
-# Symlink rather than copy — hits.parquet is 14 GB and we read it once.
-sudo ln -sfn "$PWD/hits.parquet" "$TARGET_FILE"
+# Move rather than copy: hits.parquet is 14 GB, and the data directory is on
+# the same filesystem. A symlink does not work since Arc 26.06.1: its DuckDB
+# sandbox resolves symlinks before it checks a path against the allowed
+# directories, so a link that leads out of the data directory is refused
+# ("file system operations are disabled by configuration").
+if [ -f hits.parquet ]; then
+    sudo mv hits.parquet "$TARGET_FILE"
+fi
 sync
