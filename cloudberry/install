@@ -110,7 +110,7 @@ LIMITS
 groupadd -f gpadmin
 id -u gpadmin >/dev/null 2>&1 || useradd gpadmin -m -g gpadmin
 echo "gpadmin ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/gpadmin
-sudo -u gpadmin bash -c '
+runuser -u gpadmin -- bash -c '
     set -e
     mkdir -p ~/.ssh
     chmod 700 ~/.ssh
@@ -175,5 +175,5 @@ sudo docker cp "$(dirname "$0")/gpinitsystem_config" \
     "$NAME":/home/gpadmin/gpinitsystem_config
 sudo docker exec "$NAME" chown gpadmin:gpadmin /home/gpadmin/gpinitsystem_config
 
-sudo docker exec "$NAME" sudo -iu gpadmin bash -lc \
+sudo docker exec "$NAME" runuser -l gpadmin -c \
     'gpinitsystem -a -c gpinitsystem_config -h hosts'
