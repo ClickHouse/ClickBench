@@ -30,7 +30,6 @@ Every query was compared with its SQL counterpart from `clickhouse/queries.sql` 
 The queries that filter by `{CounterID=62}` and `EventDate` (Q37 to Q43) use the primary key, as in SQL. The known differences from the query plans of the SQL entry:
 
 - A numeric filter such as `UserID:=435090932899640449` or `IsRefresh:=0` is translated to a generic comparison through `toString` and `Decimal256`, which does not use the primary key and is evaluated row by row: [ClickHouse#140087](https://github.com/ClickHouse/ClickHouse/issues/140087). Q20 reads the whole table.
-- The stream filter of Q2, `{AdvEngineID!=0}`, compares the column with the string `'0'`, and the query does not get the count without reading the column that the SQL entry gets (`Optimized trivial count with sparsity filter`).
 - `sum` and `avg` read their argument through a conversion to `Nullable(Float64)`, so the queries with them (Q3, Q4, Q10, Q28 to Q33) do more work than in SQL. Q30 computes 90 sums, where the SQL entry computes one: there `sum(x + n)` is rewritten to `sum(x) + n * count()`.
 
 The entry installs the latest build, like `clickhouse`, so the results follow the dialect as it changes.
