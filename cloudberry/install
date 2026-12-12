@@ -131,6 +131,47 @@ echo "PasswordAuthentication no" >> /etc/ssh/sshd_config
 echo "StrictHostKeyChecking no" >> /etc/ssh/ssh_config
 /usr/sbin/sshd
 
+# TEMPORARY DIAGNOSTICS (to be removed): why does sudo fail here?
+set +e
+echo "=== DIAG identity"
+id
+grep -i cap /proc/self/status
+cat /proc/self/attr/current; echo
+ls -l /etc/shadow /usr/sbin/unix_chkpwd /usr/bin/sudo
+rpm -q pam sudo libselinux util-linux openssh-server
+echo "selinuxfs lines: \$(grep -c selinuxfs /proc/filesystems)"
+ls -ld /sys/fs/selinux /etc/selinux /etc/selinux/config
+cat /sys/kernel/security/lsm; echo
+cat /proc/sys/vm/overcommit_memory; grep -i commit /proc/meminfo
+getent shadow root | cut -c1-12; echo "getent rc=\$?"
+echo "=== DIAG sudo"
+sudo -u gpadmin id; echo "sudo rc=\$?"
+yum install -y -q strace >/dev/null 2>&1
+strace -f -e trace=openat,execve,exit_group,setuid,capget,capset -s 120 sudo -u gpadmin id 2>&1 | grep -v ENOENT | tail -70
+echo "=== DIAG helper"
+/usr/sbin/unix_chkpwd root chkexpiry; echo "helper rc=\$?"
+strace -f -e trace=openat,execve,exit_group -s 120 /usr/sbin/unix_chkpwd root chkexpiry 2>&1 | grep -v ENOENT | tail -30
+echo "=== DIAG dmesg"
+dmesg | grep -i -E "apparmor|audit" | tail -30
+echo "=== DIAG runuser"
+runuser -u gpadmin -- id; echo "runuser rc=\$?"
+runuser -l gpadmin -c id; echo "runuser -l rc=\$?"
+echo "=== DIAG ssh"
+runuser -u gpadmin -- ssh -o BatchMode=yes localhost id; echo "ssh rc=\$?"
+/usr/sbin/sshd -d -p 2222 > /tmp/sshd-debug.log 2>&1 &
+sleep 2
+runuser -u gpadmin -- ssh -p 2222 -o BatchMode=yes localhost id; echo "ssh debug rc=\$?"
+sleep 1
+grep -i -E "pam|denied|fail|Accepted|error" /tmp/sshd-debug.log | tail -30
+echo "=== DIAG overcommit 0"
+sysctl -w vm.overcommit_memory=0
+sudo -u gpadmin id; echo "sudo rc=\$?"
+echo "=== DIAG shadow 644"
+chmod 644 /etc/shadow
+sudo -u gpadmin id; echo "sudo rc=\$?"
+echo "=== DIAG end"
+exit 1
+
 # Build Cloudberry from source if not already built.
 if [ ! -x /usr/local/cloudberrydb/bin/postgres ]; then
     cd /tmp
