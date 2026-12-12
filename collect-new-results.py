@@ -535,7 +535,7 @@ def process_pr(pr_number, rows):
          + (f", committed {commit}" if commit else ""))
 
 
-def process_main(system, rows):
+def process_main(system, rows, pr_rows=()):
     if run("git", "rev-parse", "--verify", "-q", f"origin/main:{system}",
            check=False) == "":
         note(f"{system}: no such directory in main, skipping {len(rows)} run(s)")
@@ -556,6 +556,18 @@ def process_main(system, rows):
     # A result identical to what main already has was posted and merged before.
     rows = [r for r in rows
             if not (r["good"] and file_in_main(result_path(r)) == r["output"])]
+    # A later run for a pull request writes the same file, and main has its
+    # result once that pull request is merged. The older run of main differs
+    # from main from then on, and every pass would open a pull request that
+    # puts the older result back.
+    replaced_by = {}
+    for p in pr_rows:
+        if p["good"]:
+            replaced_by.setdefault(result_path(p), []).append(p)
+    rows = [r for r in rows
+            if not (r["good"] and any(
+                p["time"] > r["time"] and file_in_main(result_path(r)) == p["output"]
+                for p in replaced_by.get(result_path(r), ())))]
     if not rows:
         return
 
@@ -648,7 +660,7 @@ def main():
             errors.append(f"PR #{pr_number}: {e}")
     for system, rows in sorted(by_system.items()):
         try:
-            process_main(system, rows)
+            process_main(system, rows, [r for r in runs if r["pr"] and r["system"] == system])
         except Exception as e:
             errors.append(f"{system}: {e}")
 
