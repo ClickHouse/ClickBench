@@ -1,0 +1,51 @@
+#!/bin/bash
+set -e -o pipefail
+
+# The `kdb` table function and the `KDB` table engine are in a pull request
+# of ClickHouse that is not merged yet:
+# https://github.com/ClickHouse/ClickHouse/pull/140426
+# The CI of ClickHouse does not publish a release build of every commit of a
+# pull request, so ClickHouse is built here from this commit, in the image and
+# with the options of the release build of the CI, but without the parts in
+# Rust, which the benchmark does not use. The official builds are also
+# optimized with profiles (PGO, BOLT), which this build is not.
+COMMIT=92cbed2e899ca2c5688d144e6bde4c0ca23d6255
+BUILDER_IMAGE=clickhouse/binary-builder:ec206ac4f5c2c1621d03
+
+case "$(uname -m)" in
+    x86_64) toolchain=x86_64 ;;
+    aarch64) toolchain=aarch64 ;;
+    *) echo "ClickHouse is not built here for $(uname -m)" >&2; exit 1 ;;
+esac
+
+if [ ! -x ./clickhouse ]; then
+    sudo apt-get update -y
+    sudo apt-get install -y docker.io git
+
+    mkdir -p build-clickhouse/out
+    if [ ! -d build-clickhouse/src/.git ]; then
+        git init -q build-clickhouse/src
+        git -C build-clickhouse/src remote add origin https://github.com/ClickHouse/ClickHouse.git
+    fi
+    git -C build-clickhouse/src fetch -q --depth 1 origin "$COMMIT"
+    git -C build-clickhouse/src checkout -q --force FETCH_HEAD
+    # The libraries: every submodule at the commit that ClickHouse refers to, without history.
+    build-clickhouse/src/contrib/update-submodules.sh > build-clickhouse/submodules.log 2>&1 \
+        || { tail -n 50 build-clickhouse/submodules.log >&2; exit 1; }
+
+    sudo docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
+        -v "$PWD/build-clickhouse:/build" --workdir /build/out --entrypoint /bin/bash "$BUILDER_IMAGE" -c "
+            cmake -G Ninja -S /build/src -B /build/out \
+                -DCMAKE_BUILD_TYPE=None -DENABLE_THINLTO=1 \
+                -DCMAKE_TOOLCHAIN_FILE=/build/src/cmake/linux/toolchain-${toolchain}.cmake \
+                -DDISABLE_ALL_DEBUG_SYMBOLS=1 -DCOMPILER_CACHE=disabled -DENABLE_BUILD_PROFILING=0 \
+                -DENABLE_TESTS=0 -DENABLE_UTILS=0 -DENABLE_RUST=0 -DCMAKE_FIND_PACKAGE_NO_PACKAGE_REGISTRY=ON \
+            && ninja clickhouse" > build-clickhouse/build.log 2>&1 \
+        || { tail -n 100 build-clickhouse/build.log >&2; exit 1; }
+
+    cp build-clickhouse/out/programs/clickhouse clickhouse
+    # The sources and the object files take tens of gigabytes.
+    rm -rf build-clickhouse
+fi
+
+./clickhouse --version
