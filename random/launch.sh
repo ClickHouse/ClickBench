@@ -104,7 +104,7 @@ done
 
 for s in ${SYSTEMS}; do
     python3 "${HERE}/lib/payload.py" make "${group}" "${s}" "${OUT}/queries.json" "${OUT}/translated/${s}.json" \
-        "${OUT}/payload/${s}.json" > "${OUT}/payload/${s}.sha256"
+        "${OUT}/payload/${s}.json" "${MACHINES}" > "${OUT}/payload/${s}.sha256"
 done
 
 if [ -n "${DRY_RUN:-}" ]; then

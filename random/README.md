@@ -151,6 +151,60 @@ every run, the errors and the beginning of the outputs. The workflow **Report th
 on pastila.nl (`--publish`), links it in the job summary, and keeps it in the
 artifact.
 
+## The whitepaper
+
+When a group is finished, the workflow **Write the whitepaper of the
+randomized benchmark** writes three documents about it, each one a single
+self-contained file:
+
+- `randomized-clickbench-<group>-whitepaper.html`, the report;
+- `randomized-clickbench-<group>-whitepaper.pdf`, the same report on A4 pages,
+  with page numbers in the table of contents and with bookmarks;
+- `randomized-clickbench-<group>-presentation.html`, the slides: they fit the
+  window, the arrow keys or a click turn them, `F` is the full screen.
+
+The report has a table of contents, the abstract with the results, the task
+(the systems, the machines, the dataset, the queries, the procedure and the
+metrics), the summary results (the ranking, the correctness and stability,
+the load and the storage, the requirements of the categories), the analysis
+(the distribution of the relative times, every query of every system on one
+chart, the features of SQL, the systems one by one and against each other,
+the failures), every query in detail (its formatted SQL and the time and
+outcome of every system), the links to the logs of every machine, the
+commands that reproduce the run, and the limitations.
+
+`whitepaper/build.py <results file>` makes the documents from the stored
+results of the group (see below) and from the logs in the sink. The numbers,
+the tables and the charts are computed (`whitepaper/model.py`, `charts.py`).
+A language model writes only the commentary (`whitepaper/prose.py`): the
+abstract, the findings, the notes about the systems and about the queries
+worth a look. It gets a digest of the results and the install part of the
+logs, and its answer is checked before it is used: every figure it cites has
+to be in the digest, the version of a system has to quote a line of its log,
+and the systems and queries it names have to exist. What fails goes back to
+the model, up to three rounds; then the build fails. `commentary.json` keeps
+the accepted commentary, `--commentary <file>` renders the documents again
+with it, and `--no-commentary` makes them without a model.
+
+```bash
+pip install weasyprint    # for the PDF; it needs Pango
+random/whitepaper/build.py random/results/YYYYMMDD/<group>.json --output whitepaper
+```
+
+The workflow runs every hour, after the collector. A group is finished when
+every machine of it has sent a result or a log, or 28 hours after the launch.
+The three documents are the artifacts of the run, not archived, so each one
+downloads as it is; the two HTML documents are also posted to pastila.nl, with
+the links in the job summary. The whitepaper is written once for a state of
+the results of a group: an artifact named after the group and the fingerprint
+of its results marks it, so a later attempt of a system makes a new
+whitepaper, and a build that fails is tried three times and then left
+(`whitepaper/find-groups.sh`). To write the whitepaper of a group again, run
+the workflow with the group id.
+
+The documents embed subsets of Source Sans 3 and Source Code Pro (SIL Open
+Font License, see `whitepaper/fonts/README.md`).
+
 ## Production and Challenger requirements
 
 The benchmark is meant to find immature systems, so it is not adjusted to the
@@ -193,9 +247,18 @@ their SQL, features and descriptions, and for every system and machine the
 translations, the load time, the data size, the total and penalized time, the
 geomean, the reference times and every run of every query (status, start,
 time, the time reported by the system, the error, and the beginning of the
-output of a wrong result). Systems without a result are listed with the error
-from the log of their machine. `production` has the verdicts of the Production
-requirements for every system and machine type.
+output of a wrong result). The queries also have their adaptation for
+ClickHouse, the reference. A system without a result on a machine is listed
+with its translations and with the error from the log of that machine, or as
+`pending` while the machine has sent neither a result nor a log. `machines`
+has the machine types of the group and `launch_url` the workflow run that
+launched it. `production` has the verdicts of the Production requirements for
+every system and machine type.
+
+`lib/payload.py restore <results file> <system> <dir>` writes the queries and
+the translations of a system back from this file, in the form that
+`lib/run-system.sh` takes, so a run can be repeated after the group is gone
+from the sink.
 
 The workflow **Collect the randomized benchmark results** runs every hour. It
 writes again the files of the groups with new results in the sink
