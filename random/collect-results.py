@@ -47,9 +47,10 @@ import metrics  # noqa: E402
 import production  # noqa: E402
 import revalidate  # noqa: E402
 
-GROUP_RE = re.compile(r"^[0-9a-f-]{36}$")
-MACHINE_RE = re.compile(r"^[a-z0-9][a-z0-9.-]{1,30}$")
-LAUNCH_RE = re.compile(r"^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/actions/runs/[0-9]+$")
+# Used with fullmatch: "$" would accept a line break at the end.
+GROUP_RE = re.compile(r"[0-9a-f-]{36}")
+MACHINE_RE = re.compile(r"[a-z0-9][a-z0-9.-]{1,30}")
+LAUNCH_RE = re.compile(r"https://github\.com/[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}/actions/runs/[0-9]{1,20}")
 
 
 def query(sink, sql):
@@ -71,14 +72,15 @@ def recent_groups(sink, since_hours):
         FROM sink.data
         WHERE time >= now() - INTERVAL {int(since_hours)} HOUR
           AND (JSONExtractString(content, 'kind') = 'random-benchmark'
-               OR startsWith(content, 'Randomized benchmark group: '))""") if GROUP_RE.match(r["g"])]
+               OR startsWith(content, 'Randomized benchmark group: '))""") if GROUP_RE.fullmatch(r["g"])]
 
 
 last_error = attempts.last_error
 
 
 def collect(sink, group):
-    assert GROUP_RE.match(group)
+    if not GROUP_RE.fullmatch(group):
+        raise ValueError("not the id of a group")
     payload_rows = rows(sink, f"""
         SELECT content, toString(time) AS t FROM sink.data
         WHERE time >= now() - INTERVAL 60 DAY
@@ -100,8 +102,8 @@ def collect(sink, group):
             # the launcher stored them: from the first row of the group only,
             # which is in the sink before anyone can know the id of the group.
             if isinstance(p.get("machines"), list):
-                expected = sorted({m for m in p["machines"] if isinstance(m, str) and MACHINE_RE.match(m)})
-            if isinstance(p.get("launch_url"), str) and LAUNCH_RE.match(p["launch_url"]):
+                expected = sorted({m for m in p["machines"] if isinstance(m, str) and MACHINE_RE.fullmatch(m)})
+            if isinstance(p.get("launch_url"), str) and LAUNCH_RE.fullmatch(p["launch_url"]):
                 launch_url = p["launch_url"]
         launched = launched or row["t"]
     results = [(r["t"], json.loads(r["content"])) for r in rows(sink, f"""

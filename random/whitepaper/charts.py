@@ -126,7 +126,8 @@ def dots(rows, label, width=760, size=13, row_height=28):
     left = label_column(rows, size)
     values = [r["value"] for r in rows if r.get("value") is not None]
     top = max(max(values, default=1), 2)
-    upper = next(t for t in (2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10 ** 4, 10 ** 5, 10 ** 6) if t >= top)
+    upper = next((t for t in (2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000) if t >= top),
+                 10 ** math.ceil(math.log10(top)))
     right = 5 * size
     plot = width - left - right
     head = 1.7 * size
@@ -174,6 +175,8 @@ def segments(counts, total, width=220, height=10):
     """The outcomes of the runs of a system as one thin bar."""
     body, x, gap = [], 0.0, 2
     shown = [(status, counts.get(status, 0)) for status in STATUS if counts.get(status, 0)]
+    if not shown or not total:
+        return ""
     usable = width - gap * (len(shown) - 1)
     for status, n in shown:
         w = max(usable * n / total, 1.5)

@@ -20,7 +20,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 RANDOM_DIR = os.path.dirname(HERE)
 CLICKBENCH_DIR = os.path.dirname(RANDOM_DIR)
 sys.path.insert(0, os.path.join(RANDOM_DIR, "lib"))
+sys.path.insert(0, CLICKBENCH_DIR)
+sys.path.insert(0, HERE)
+import check  # noqa: E402
 import metrics  # noqa: E402
+import result_checks  # noqa: E402
 
 REPOSITORY = "https://github.com/ClickHouse/ClickBench"
 FAILED = metrics.FAILED
@@ -61,8 +65,10 @@ FEATURES = {
 
 
 def load(path):
-    with open(path) as f:
-        return json.load(f)
+    """The group file, checked: only what check.py knows, in the form it
+    knows, reaches the documents. Raises check.Invalid (a ValueError)."""
+    with open(path, encoding="utf-8") as f:
+        return check.conform(result_checks.loads_strict(f.read()))
 
 
 def seconds(t):
@@ -130,9 +136,10 @@ def system_name(directory):
     """The name of a system without a result, from its template in the repository."""
     try:
         with open(os.path.join(CLICKBENCH_DIR, directory, "template.json")) as f:
-            return json.load(f).get("system") or directory
-    except (OSError, ValueError):
+            name = json.load(f).get("system")
+    except (OSError, ValueError, AttributeError):
         return directory
+    return name if result_checks.is_plain_text(name, 100) and name.strip() else directory
 
 
 def signature(detail):
@@ -326,9 +333,7 @@ def build(group):
 def launch_url(group):
     """The run of the workflow that launched the group, if the file has it."""
     url = group.get("launch_url")
-    if isinstance(url, str) and re.match(r"^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/actions/runs/[0-9]+$", url):
-        return url
-    return None
+    return url if isinstance(url, str) and re.fullmatch(check.LAUNCH_URL, url) else None
 
 
 def fingerprint(group):

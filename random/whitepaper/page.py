@@ -90,13 +90,29 @@ def table(head, rows, cls="", caption=None, foot=None):
     return f'<div class="scroll{" long" if len(rows) > 16 else ""}">' + "".join(parts) + "</div>"
 
 
+def css_string(text):
+    """A text as the content of a CSS string: everything but letters, digits
+    and spaces is written as an escape, so it can end neither the string nor
+    the <style> element."""
+    return "".join(c if c.isascii() and (c.isalnum() or c == " ") else f"\\{ord(c):06x}" for c in str(text))
+
+
+def num(value):
+    """A count for a table cell; a dash when there is none."""
+    return "–" if value is None else esc(value)
+
+
 def link(url, text, cls=None):
+    """text is HTML: the caller escapes what it puts there."""
     attr = f' class="{cls}"' if cls else ""
     return f'<a href="{esc(url)}"{attr}>{text}</a>'
 
 
 def repository(path="", commit=None, kind="tree"):
-    return f"{data.REPOSITORY}/{kind}/{commit or 'main'}/{path}".rstrip("/")
+    """A URL in the ClickBench repository; the commit is a hash, or main."""
+    if commit is not None and not re.fullmatch(r"[0-9a-f]{7,40}", commit):
+        raise ValueError("not a commit")
+    return f"{data.REPOSITORY}/{kind}/{commit or 'main'}/{urllib.parse.quote(path)}".rstrip("/")
 
 
 def sink_url(query):

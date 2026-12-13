@@ -21,11 +21,13 @@ import re
 
 INDENT = 4
 
+# A comment, a string or a quoted name that the source does not close runs to
+# its end (\Z): so every character is looked at once, whatever the source is.
 TOKEN = re.compile(r"""
     (?P<space>\s+)
-  | (?P<comment>--[^\n]*|/\*.*?\*/)
-  | (?P<string>'(?:[^'\\]|\\.|'')*')
-  | (?P<quoted>"(?:[^"]|"")*"|`[^`]*`)
+  | (?P<comment>--[^\n]*|/\*(?:[^*]|\*(?!/))*(?:\*/|\Z))
+  | (?P<string>'(?:[^'\\]|\\.|'')*(?:'|\Z))
+  | (?P<quoted>"(?:[^"]|"")*(?:"|\Z)|`[^`]*(?:`|\Z))
   | (?P<number>(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)
   | (?P<word>[^\W\d]\w*)
   | (?P<operator><>|!=|<=|>=|\|\||::|->|=>|==)
@@ -80,24 +82,32 @@ def tokenize(sql):
     return tokens
 
 
+# Blocks nested deeper than this stay a flat run of tokens: the layout
+# descends into the blocks, and no query written for a benchmark is that deep.
+MAX_DEPTH = 40
+
+
 def parse(tokens):
     """The tokens as a tree: [Token | Block]."""
     root = Block("root", Token("other", "", False))
     stack = [root]
+    flat = []  # The kinds of the blocks opened beyond MAX_DEPTH.
     for token in tokens:
         top = stack[-1]
-        if token.text == "(" and token.kind == "other":
-            block = Block("paren", token)
+        opens = ("paren" if token.text == "(" and token.kind == "other" else "case" if token.is_word("CASE") else None)
+        closes = ("paren" if token.text == ")" and token.kind == "other" else "case" if token.is_word("END") else None)
+        if opens and len(stack) > MAX_DEPTH:
+            flat.append(opens)
+            top.children.append(token)
+        elif closes and flat:
+            if flat[-1] == closes:
+                flat.pop()
+            top.children.append(token)
+        elif opens:
+            block = Block(opens, token)
             top.children.append(block)
             stack.append(block)
-        elif token.text == ")" and token.kind == "other" and top.kind == "paren":
-            top.closing = token
-            stack.pop()
-        elif token.is_word("CASE"):
-            block = Block("case", token)
-            top.children.append(block)
-            stack.append(block)
-        elif token.is_word("END") and top.kind == "case":
+        elif closes and top.kind == closes:
             top.closing = token
             stack.pop()
         else:

@@ -3,7 +3,7 @@
 of its systems as a report (HTML and PDF) and as a presentation (HTML).
 
   build.py <random/results/YYYYMMDD/group.json> [--output dir]
-      [--formats html,pdf,slides] [--commentary file | --no-commentary]
+      [--formats html,pdf,slides | commentary] [--commentary file | --no-commentary]
       [--logs-file file | --no-logs] [--sink URL] [--publish]
   build.py --pending [--days 7] [--built file] [--group id]
       Prints, as JSON, the groups that are finished and have no whitepaper yet
@@ -28,6 +28,14 @@ model); --logs-file takes them from a file of JSON rows instead, --no-logs
 does without. --publish posts the two HTML documents to pastila.nl and
 prints the links (to the job summary, in a workflow).
 
+The group file and the logs come from a table that anyone can insert into,
+and the documents are published. So the file is checked (check.py), the
+commentary is checked against the data (prose.py), also the one of
+--commentary, and what renders the documents needs no key: the workflow
+asks the model in one step (--formats commentary: commentary.json and
+logs.jsonl are written and nothing else) and renders in the next one
+(--commentary, --logs-file), which has no secrets.
+
 The PDF needs WeasyPrint (pip install weasyprint); the commentary needs a
 key of a model provider, see ../llm.py.
 """
@@ -46,15 +54,18 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 RANDOM_DIR = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(RANDOM_DIR))
+import check  # noqa: E402
 import model as data  # noqa: E402
 import page  # noqa: E402
 import paper  # noqa: E402
 
-GROUP_RE = re.compile(r"^[0-9a-f-]{36}$")
 # A machine has a day for its run, and two hours more to shut down.
 FINISHED_AFTER_HOURS = 28
 RUN_LOG = "Randomized benchmark group: {group}, system: "
 CLOUD_LOG = "Randomized benchmark cloud-init log: group {group}, system: "
+# The last line of a run log. The numbers are bounded: a log is not trusted.
+LOG_STATUS = re.compile(r"Exit status: (\d{1,3}), instance type: [a-z0-9.-]{1,31}, total time: (\d{1,7})s")
+LOG_TIME = re.compile(check.DATE + r" [0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,9})?")
 
 
 def note(text):
@@ -63,7 +74,8 @@ def note(text):
 
 def fetch_logs(sink, group):
     """The logs that the machines of the group sent: [{system, machine, cloud, t, content}]."""
-    assert GROUP_RE.match(group)
+    if not re.fullmatch(check.GROUP, group):
+        raise ValueError("not the id of a group")
     run, cloud = RUN_LOG.format(group=group), CLOUD_LOG.format(group=group)
     query = f"""SELECT extract(content, 'system: ([a-z0-9_.-]+)') AS system,
                extract(content, 'Exit status: [0-9]+, instance type: ([a-z0-9.-]+),') AS machine,
@@ -76,29 +88,60 @@ def fetch_logs(sink, group):
         return [json.loads(line) for line in response.read().decode().splitlines() if line]
 
 
+def attempts(rows):
+    """The rows of the logs, each checked, with what its last line says:
+    [{kind, system, machine, t, start, exit, seconds, content}]. start is the
+    time the machine started, by which the attempts of a system are ordered,
+    as in lib/attempts.py: the attempt that was launched last counts, not the
+    one that reported last. A row that is not of the known form is left out:
+    the rows come from the sink, or from a file."""
+    out = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        system, machine, t, content = row.get("system"), row.get("machine"), row.get("t"), row.get("content")
+        if not (isinstance(system, str) and re.fullmatch(check.DIRECTORY, system)
+                and isinstance(t, str) and LOG_TIME.fullmatch(t) and isinstance(content, str)):
+            continue
+        if not (isinstance(machine, str) and re.fullmatch(check.MACHINE, machine)):
+            machine = ""
+        try:
+            received = datetime.datetime.strptime(t[:19], "%Y-%m-%d %H:%M:%S")
+        except ValueError:
+            continue
+        entry = {"kind": "cloud" if str(row.get("cloud")) == "1" else "run", "system": system, "machine": machine,
+                 "t": t, "start": received, "exit": None, "seconds": None, "content": content}
+        status = LOG_STATUS.search(content)
+        if status:
+            entry["exit"], entry["seconds"] = int(status.group(1)), int(status.group(2))
+            entry["start"] = received - datetime.timedelta(seconds=entry["seconds"])
+        out.append(entry)
+    return out
+
+
+def latest_logs(rows):
+    """{(system, machine, kind): the log of the attempt that was launched last}"""
+    best = {}
+    for entry in attempts(rows):
+        key = (entry["system"], entry["machine"], entry["kind"])
+        if key not in best or best[key]["start"] <= entry["start"]:
+            best[key] = entry
+    return best
+
+
 def log_links(rows, group):
     """{(system, machine): {"run": {url, time, exit, seconds}, "cloud": {url, time}}}:
     the latest log of every kind of every machine. A link reads the one row
     of the sink, by its time and its first line."""
     links = {}
-    for row in rows:
-        if not row.get("system") or not row.get("machine"):
+    for (system, machine, kind), entry in latest_logs(rows).items():
+        if not machine:
             continue
-        kind = "cloud" if int(row["cloud"]) else "run"
-        first = (CLOUD_LOG if kind == "cloud" else RUN_LOG).format(group=group) + row["system"]
-        query = (f"SELECT content FROM sink.data WHERE time = '{row['t']}' "
+        first = (CLOUD_LOG if kind == "cloud" else RUN_LOG).format(group=group) + system
+        query = (f"SELECT content FROM sink.data WHERE time = '{entry['t']}' "
                  f"AND startsWith(content, '{first}\\n') LIMIT 1 FORMAT RawBLOB")
-        entry = {"url": page.sink_url(query), "time": row["t"], "start": row["t"]}
-        status = re.search(r"Exit status: (\d+), instance type: [a-z0-9.-]+, total time: (\d+)s", row["content"])
-        if status:
-            entry["exit"], entry["seconds"] = int(status.group(1)), int(status.group(2))
-            # The attempt that was launched last counts, as in lib/attempts.py:
-            # by the time its machine started, not by the time it reported.
-            received = datetime.datetime.strptime(row["t"][:19], "%Y-%m-%d %H:%M:%S")
-            entry["start"] = str(received - datetime.timedelta(seconds=entry["seconds"]))
-        slot = links.setdefault((row["system"], row["machine"]), {})
-        if kind not in slot or slot[kind]["start"] <= entry["start"]:
-            slot[kind] = entry
+        links.setdefault((system, machine), {})[kind] = {
+            "url": page.sink_url(query), "time": entry["t"], "exit": entry["exit"], "seconds": entry["seconds"]}
     return links
 
 
@@ -106,31 +149,21 @@ def install_excerpts(rows):
     """{system: the install part of its run log}, of the attempt that counts."""
     import prose
     out = {}
-    for (system, _), entry in sorted(links_of(rows).items()):
-        excerpt = prose.install_excerpt(entry["content"])
-        if excerpt:
-            out.setdefault(system, excerpt)
+    for (system, _, kind), entry in sorted(latest_logs(rows).items(), key=lambda item: item[0]):
+        if kind == "run":
+            excerpt = prose.install_excerpt(entry["content"])
+            if excerpt:
+                out.setdefault(system, excerpt)
     return out
 
 
-def links_of(rows):
-    """{(system, machine): the run log row of the attempt that was launched last}"""
-    best = {}
-    for row in rows:
-        if int(row["cloud"]) or not row.get("system"):
-            continue
-        status = re.search(r"total time: (\d+)s", row["content"])
-        received = datetime.datetime.strptime(row["t"][:19], "%Y-%m-%d %H:%M:%S")
-        start = received - datetime.timedelta(seconds=int(status.group(1)) if status else 0)
-        key = (row["system"], row.get("machine") or "")
-        if key not in best or best[key][0] <= start:
-            best[key] = (start, row)
-    return {key: row for key, (_, row) in best.items()}
-
-
 def write_pdf(html, path):
+    """The document is one file: its fonts are data URLs. So the renderer may
+    fetch nothing else - neither a file of this machine nor a URL - whatever
+    the document says."""
     import weasyprint
-    weasyprint.HTML(string=html, base_url=HERE).write_pdf(path)
+    from weasyprint.urls import URLFetcher
+    weasyprint.HTML(string=html, url_fetcher=URLFetcher(allowed_protocols=("data",))).write_pdf(path)
 
 
 def entry(path, group):
@@ -140,11 +173,16 @@ def entry(path, group):
 
 
 def stored():
-    """The stored groups that can have a whitepaper: (path, group)."""
+    """The stored groups that can have a whitepaper: (path, group). A file
+    that fails the check is reported and left out; it does not stop the
+    others."""
     for path in sorted(glob.glob(os.path.join(RANDOM_DIR, "results", "*", "*.json"))):
-        group = data.load(path)
-        # The id becomes a part of the name of an artifact and of a URL.
-        if GROUP_RE.match(str(group.get("group"))) and group.get("systems"):
+        try:
+            group = data.load(path)
+        except (ValueError, RecursionError) as e:
+            note(f"whitepaper: {os.path.relpath(path, os.path.dirname(RANDOM_DIR))} is left out: {str(e)[:300]}")
+            continue
+        if group["systems"]:
             yield path, group
 
 
@@ -173,7 +211,7 @@ def pending(days, built):
 
 def named(prefix):
     """The group with this id, or with an id that starts so."""
-    if not re.match(r"^[0-9a-f-]{8,36}$", prefix):
+    if not re.fullmatch(r"[0-9a-f-]{8,36}", prefix):
         sys.exit("A group is named by its id or by the first characters of it, 8 or more")
     found = [entry(path, group) for path, group in stored() if group["group"].startswith(prefix)]
     if len(found) != 1:
@@ -208,11 +246,16 @@ def main():
     if not args.group:
         parser.error("the group file is required")
 
-    group = data.load(args.group)
-    if not group.get("systems"):
-        sys.exit("No system of the group has a result: there is nothing to compare")
-    m = data.build(group)
     formats = set(args.formats.split(","))
+    if formats - {"html", "pdf", "slides", "commentary"} or (len(formats) > 1 and "commentary" in formats):
+        parser.error("--formats takes html, pdf and slides, or commentary alone")
+    try:
+        group = data.load(args.group)
+    except ValueError as e:
+        sys.exit(f"whitepaper: the group file fails the check: {e}")
+    if not group["systems"]:
+        sys.exit("whitepaper: no system of the group has a result: there is nothing to compare")
+    m = data.build(group)
     os.makedirs(args.output, exist_ok=True)
 
     rows = []
@@ -222,18 +265,29 @@ def main():
     elif not args.no_logs:
         rows = fetch_logs(args.sink, m["group"])
     logs = log_links(rows, m["group"])
+    excerpts = install_excerpts(rows)
     note(f"whitepaper: group {m['group']}, {len(m['order'])} systems, {len(rows)} logs")
 
     commentary = None
     if args.commentary:
+        import prose
         with open(args.commentary) as f:
-            commentary = json.load(f)
+            try:
+                commentary = prose.checked(json.load(f), m, excerpts)
+            except ValueError as e:
+                sys.exit(f"whitepaper: {args.commentary}: {e}")
     elif not args.no_commentary:
         import prose
-        commentary = prose.write(m, install_excerpts(rows))
-    if commentary is not None:
+        commentary = prose.write(m, excerpts)
         with open(os.path.join(args.output, "commentary.json"), "w") as f:
             json.dump(commentary, f, indent=1, ensure_ascii=False)
+    if formats == {"commentary"}:
+        # The logs that the commentary was checked against, for the step that
+        # renders (--logs-file): it checks the commentary again.
+        with open(os.path.join(args.output, "logs.jsonl"), "w") as f:
+            for row in rows:
+                f.write(json.dumps(row) + "\n")
+        return
 
     generated = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
     name = f"randomized-clickbench-{m['group'][:8]}"
@@ -255,7 +309,10 @@ def main():
     for path in written.values():
         note(f"whitepaper: wrote {path} ({os.path.getsize(path):,} bytes)")
 
-    summary = [f"### Whitepaper of the group `{m['group']}`", "", f"{page.title(m)}, launched on {m['date']}.", ""]
+    # The summary is Markdown: it gets only what has a fixed form, not the names of the systems.
+    summary = [f"### Whitepaper of the group `{m['group']}`", "",
+               f"{len(m['order'])} systems on {data.join_names(mm['machine'] for mm in m['machines'])}, "
+               f"launched on {m['date']}.", ""]
     if args.publish:
         import pastila
         for key, title in (("report", "The report"), ("slides", "The presentation")):

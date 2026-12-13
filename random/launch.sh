@@ -112,6 +112,13 @@ if [ -n "${DRY_RUN:-}" ]; then
     exit 0
 fi
 
+# The group starts here. In a workflow, its id becomes an output of the step:
+# the launcher workflow keeps it as an artifact, the record that this
+# repository launched the group (the sink accepts rows from anyone; see
+# whitepaper/find-groups.sh).
+echo "${group}" > "${OUT}/group"
+if [ -n "${GITHUB_OUTPUT:-}" ]; then echo "group=${group}" >> "${GITHUB_OUTPUT}"; fi
+
 for s in ${SYSTEMS}; do
     curl -sSf --max-time 300 "${RANDOM_SINK}&query=INSERT+INTO+data+FORMAT+RawBLOB" --data-binary @"${OUT}/payload/${s}.json"
 done

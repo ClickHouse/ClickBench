@@ -92,7 +92,7 @@ def facts(m, generated):
             ("Systems", str(systems)),
             ("Machine" + ("s" if len(m["machines"]) > 1 else ""), esc(machines)),
             ("Dataset", f"{data.rows_in_words(m['rows'])} rows" if m["rows"] else "–"),
-            ("Queries", f"{queries}, each run {m['repeats']} times" if m["repeats"] else str(queries)),
+            ("Queries", f"{queries}, each run {esc(m['repeats'])} times" if m["repeats"] else str(queries)),
             ("Published", esc(generated))]
     return '<dl class="facts">' + "".join(f"<div><dt>{k}</dt><dd>{v}</dd></div>" for k, v in rows) + "</dl>"
 
@@ -257,9 +257,12 @@ def task(doc, m, prose):
     made = ""
     if g.get("model"):
         rejected = g.get("rejected") or {}
-        reasons = "; ".join(f"{esc(k)}: {v}" for k, v in sorted(rejected.items(), key=lambda kv: -kv[1]))
-        made = (f" The model ({esc(g['model'])}) wrote {g.get('generated')} candidates, {g.get('valid')} of them passed "
-                "the checks" + (f" (dropped: {reasons})" if reasons else "") + ".")
+        reasons = "; ".join(f"{esc(k)}: {esc(v)}" for k, v in sorted(rejected.items(), key=lambda kv: -kv[1]))
+        made = f" The model ({esc(g['model'])}) wrote the candidates"
+        if g.get("generated") is not None and g.get("valid") is not None:
+            made = (f" The model ({esc(g['model'])}) wrote {esc(g['generated'])} candidates, {esc(g['valid'])} of them "
+                    "passed the checks")
+        made += (f" (dropped: {reasons})" if reasons else "") + "."
     out.append(
         f"<p>The {len(m['queries'])} queries were written by a language model for this group, from prompts with randomly "
         f"drawn parameters: a persona, the SQL features to use, the columns to prefer.{made} A candidate is dropped if "
@@ -282,9 +285,9 @@ def task(doc, m, prose):
         "<li>The dataset is generated and written in the format of the system.</li>"
         "<li>The system loads the data with its own load script; this is the <i>load time</i>. It is restarted "
         "after the load, as in the main benchmark.</li>"
-        f"<li>Every query runs {m['repeats']} times. The executions are ordered pseudorandomly, in the same order on "
-        f"every system, and handed to {m['parallel']} concurrent workers, so {m['parallel']} queries run at once. An "
-        f"execution has {m['query_timeout']} s. There are no separate cold and hot runs. A system that stops "
+        f"<li>Every query runs {esc(m['repeats'])} times. The executions are ordered pseudorandomly, in the same order on "
+        f"every system, and handed to {esc(m['parallel'])} concurrent workers, so {esc(m['parallel'])} queries run at once. An "
+        f"execution has {esc(m['query_timeout'])} s. There are no separate cold and hot runs. A system that stops "
         "answering is restarted, and the restart is counted.</li>"
         "<li>The system is stopped. ClickHouse computes the reference results on the same data, and every output of "
         "the system is compared with them.</li>"
@@ -317,7 +320,7 @@ def task(doc, m, prose):
         "better.</li>"
         "</ol>"
         "<p>The <b>total time</b> is the wall clock time of all executions with the concurrent workers. The times of "
-        f"a query are measured by the benchmark around the call of the system, with {m['parallel']} queries running "
+        f"a query are measured by the benchmark around the call of the system, with {esc(m['parallel'])} queries running "
         "at once, so they include the contention between them.</p>")
     return "".join(out)
 
@@ -326,9 +329,9 @@ def outcomes_table(doc, mm):
     rows = []
     for s in mm["systems"]:
         c = s["counts"]
-        rows.append([esc(s["name"]), (charts.segments(c, s["executions"]), "segcell"), (str(c["ok"]), "n"),
-                     (str(c["wrong"]), "n"), (str(c["error"]), "n"), (str(c["timeout"]), "n"),
-                     (str(c["unsupported"]), "n"), (str(c["unverified"]), "n"), (str(s["restarts"]), "n")])
+        rows.append([esc(s["name"]), (charts.segments(c, s["executions"]), "segcell"), (page.num(c["ok"]), "n"),
+                     (page.num(c["wrong"]), "n"), (page.num(c["error"]), "n"), (page.num(c["timeout"]), "n"),
+                     (page.num(c["unsupported"]), "n"), (page.num(c["unverified"]), "n"), (page.num(s["restarts"]), "n")])
     for x in mm["missing"]:
         rows.append([esc(x["name"]), ('<span class="muted">no result</span>', "")] + [("–", "n")] * 7)
     return table(["System", "Runs", ("Correct", "n"), ("Wrong", "n"), ("Error", "n"), ("Timeout", "n"),
@@ -360,8 +363,8 @@ def production_table(doc, mm, names):
     for v in verdicts:
         name = names.get(v["directory"], v["directory"])
         gap = lambda x: "–" if x is None else data.ratio(x)  # noqa: E731
-        rows.append([esc(name), esc(v.get("category") or "–"), (str(v.get("restarts", "–")), "n"),
-                     (str(v.get("crashed", "–")), "n"), (str(v.get("timeouts", "–")), "n"),
+        rows.append([esc(name), esc(v.get("category") or "–"), (page.num(v.get("restarts")), "n"),
+                     (page.num(v.get("crashed")), "n"), (page.num(v.get("timeouts")), "n"),
                      (gap(v.get("random_gap")), "n"), (gap(v.get("standard_gap")), "n"), (gap(v.get("widening")), "n"),
                      f"<b>{esc(v.get('level') or '–')}</b>"])
         if v.get("reasons"):
@@ -460,7 +463,7 @@ def failure_table(doc, mm):
     for s in mm["systems"]:
         kinds = s["failure_kinds"]
         for k in kinds[:4]:
-            ids = ", ".join(link(f"#{q}", q) for q in k["queries"][:6]) + (" …" if len(k["queries"]) > 6 else "")
+            ids = ", ".join(link(f"#{q}", esc(q)) for q in k["queries"][:6]) + (" …" if len(k["queries"]) > 6 else "")
             rows.append([esc(s["name"]), f'<span class="st st-{k["status"]}"></span>{page.STATUS_WORDS[k["status"]]}',
                          (str(k["runs"]), "n"), ids,
                          f'<span class="message">{esc(page.one_line(k["detail"], 200)) or "–"}</span>'])
@@ -600,7 +603,7 @@ def details(doc, m, prose):
         "with the result of every system: the outcome, the average time of the correct runs, its ratio to the best "
         "system, and the time of every run. The systems are in the order of their time on the query. A ratio in "
         "parentheses belongs to a failure, which counts as 5 times the slowest correct run of the query.</p>")
-    index = "".join(link(f"#{q['id']}", q["id"][1:]) for q in m["queries"])
+    index = "".join(link(f"#{q['id']}", esc(q["id"][1:])) for q in m["queries"])
     out.append(f'<nav class="qindex" aria-label="Queries">{index}</nav>')
     for q in m["queries"]:
         tags = "".join(f"<li>{esc(data.FEATURES.get(f, f))}</li>" for f in q.get("features") or [])
@@ -777,7 +780,7 @@ def render(m, prose, logs, generated):
             about(doc, m, generated)]
     title = page.title(m)
     running = f"Randomized ClickBench · group {m['group'][:8]} · {m['date']}"
-    css = page.fonts_css() + page.read("paper.css").replace("@RUNNING@", running)
+    css = page.fonts_css() + page.read("paper.css").replace("@RUNNING@", page.css_string(running))
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>

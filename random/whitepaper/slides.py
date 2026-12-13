@@ -49,6 +49,8 @@ def title_slide(m, prose, generated):
     ranked = [s for s in first["systems"] if not s["dead"]]
     if prose:
         lead = inline(prose["headline"])
+    elif not ranked:
+        lead = "No system of the group returned a correct result."
     else:
         lead = esc("Relative time, lower is better: " + ", ".join(f"{s['name']} {data.ratio(s['geomean'])}" for s in ranked[:5]))
     facts = [("Launched", m["date"]), ("Systems", len(m["order"])),
@@ -183,9 +185,9 @@ def correctness_slide(m, mm):
     rows = []
     for s in mm["systems"]:
         c = s["counts"]
-        rows.append([esc(s["name"]), (charts.segments(c, s["executions"]), "segcell"), (str(c["ok"]), "n"),
-                     (str(c["wrong"]), "n"), (str(c["error"]), "n"), (str(c["timeout"]), "n"),
-                     (str(c["unsupported"]), "n"), (str(s["restarts"]), "n")])
+        rows.append([esc(s["name"]), (charts.segments(c, s["executions"]), "segcell"), (page.num(c["ok"]), "n"),
+                     (page.num(c["wrong"]), "n"), (page.num(c["error"]), "n"), (page.num(c["timeout"]), "n"),
+                     (page.num(c["unsupported"]), "n"), (page.num(s["restarts"]), "n")])
     for x in mm["missing"]:
         rows.append([esc(x["name"]), ('<span class="muted">no result</span>', "")] + [("–", "n")] * 6)
     body = (table(["System", "Runs", ("Correct", "n"), ("Wrong", "n"), ("Error", "n"), ("Timeout", "n"),
@@ -268,9 +270,11 @@ def failures_slide(m, mm):
     for s in mm["systems"]:
         if not s["failures"]:
             continue
+        if not s["failure_kinds"]:
+            continue
         kind = s["failure_kinds"][0]
-        rows.append([esc(s["name"]), (str(s["failures"]), "n"),
-                     f'<span class="st st-{kind["status"]}"></span>{page.STATUS_WORDS[kind["status"]]}, {kind["runs"]} runs: '
+        rows.append([esc(s["name"]), (page.num(s["failures"]), "n"),
+                     f'<span class="st st-{kind["status"]}"></span>{page.STATUS_WORDS[kind["status"]]}, {page.num(kind["runs"])} runs: '
                      f'<span class="message">{esc(page.one_line(kind["detail"], 110)) or "no message"}</span>'])
     for x in mm["missing"]:
         rows.append([esc(x["name"]), ("–", "n"),
@@ -278,9 +282,10 @@ def failures_slide(m, mm):
                      f'no result: <span class="message">{esc(page.one_line(x["error"], 130))}</span>'])
     if not rows:
         return ""
+    more = f" The report has the other {len(rows) - 9} systems with failures." if len(rows) > 9 else ""
     rows = rows[:9]
     body = (table(["System", ("Failed runs", "n"), "The most frequent failure"], rows, cls=f"failures rows{len(rows)}")
-            + '<p class="caption">A failure is a result: a system is not run again with other settings.</p>')
+            + f'<p class="caption">A failure is a result: a system is not run again with other settings.{more}</p>')
     return slide("Failures", body, where(m, mm))
 
 
@@ -288,16 +293,17 @@ def requirements_slide(m, mm):
     if not mm["production"]:
         return ""
     rows = []
+    more = (f" The report has the other {len(mm['production']) - 14} systems." if len(mm["production"]) > 14 else "")
     for v in mm["production"][:14]:
         gap = lambda x: "–" if x is None else data.ratio(x)  # noqa: E731
         rows.append([esc(m["names"].get(v["directory"], v["directory"])), esc(v.get("category") or "–"),
-                     (str(v.get("restarts", "–")), "n"), (str(v.get("timeouts", "–")), "n"),
+                     (page.num(v.get("restarts")), "n"), (page.num(v.get("timeouts")), "n"),
                      (gap(v.get("widening")), "n"), f"<b>{esc(v.get('level') or '–')}</b>"])
     body = (table(["System", "Category in ClickBench", ("Restarts", "n"), ("Timeouts", "n"), ("Widening of the gap", "n"),
                    "Requirements passed"], rows, cls=f"rows{len(rows)}")
             + '<p class="caption">The Production category of ClickBench requires that changed queries do not lead to '
             "crashes or deadlocks and do not widen the gap to ClickHouse by more than two times; Challenger allows ten "
-            "times. The widening is the gap on these random queries over the gap on the 43 standard queries.</p>")
+            f"times. The widening is the gap on these random queries over the gap on the 43 standard queries.{more}</p>")
     return slide("Category requirements", body, where(m, mm))
 
 

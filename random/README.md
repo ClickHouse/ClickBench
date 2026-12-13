@@ -184,7 +184,8 @@ to be in the digest, the version of a system has to quote a line of its log,
 and the systems and queries it names have to exist. What fails goes back to
 the model, up to three rounds; then the build fails. `commentary.json` keeps
 the accepted commentary, `--commentary <file>` renders the documents again
-with it, and `--no-commentary` makes them without a model.
+with it (after the same check), and `--no-commentary` makes them without a
+model.
 
 ```bash
 pip install weasyprint    # for the PDF; it needs Pango
@@ -201,6 +202,24 @@ of its results marks it, so a later attempt of a system makes a new
 whitepaper, and a build that fails is tried three times and then left
 (`whitepaper/find-groups.sh`). To write the whitepaper of a group again, run
 the workflow with the group id.
+
+The results come from the sink, which accepts rows from anyone, and the
+documents are published, so nothing of a group is trusted:
+
+- The workflow writes by itself only about a group that this repository
+  launched: the launcher workflow leaves an artifact named
+  `random-group-<group>`, and a group without it (one launched from a
+  checkout, or one that exists only as rows in the sink) gets a whitepaper
+  only when somebody runs the workflow with its id.
+- The group file is checked before anything is made of it
+  (`whitepaper/check.py`): the documents are built from a copy that has the
+  known fields only, each of its type and form - numbers are numbers, the
+  identifiers, hashes and names have their form, the free texts (SQL,
+  descriptions, error messages) are limited in length and are escaped where
+  they are shown. A file that fails the check gets no whitepaper.
+- The key of the model provider is given only to the step that asks the
+  model. The step that renders the documents has no secrets, and the PDF
+  renderer may fetch nothing: neither a file of the runner nor a URL.
 
 The documents embed subsets of Source Sans 3 and Source Code Pro (SIL Open
 Font License, see `whitepaper/fonts/README.md`).

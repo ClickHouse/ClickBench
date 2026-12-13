@@ -16,9 +16,16 @@ run-name: "Randomized benchmark whitepaper${{ inputs.group && format(': {0}', in
 # results: an artifact named after the group and the fingerprint of its
 # results marks it (random/whitepaper/find-groups.sh).
 #
+# The results come from a sink that accepts rows from anyone. So the workflow
+# writes by itself only about the groups that the launcher workflow of this
+# repository started (it leaves an artifact named after the group); any other
+# group gets a whitepaper when somebody runs this workflow with its id. The
+# group file is checked before it is used (random/whitepaper/check.py).
+#
 # The commentary of the documents is written by a language model, so the
 # workflow needs the key of a model provider; the numbers, the tables and the
-# charts are computed.
+# charts are computed. The key is given only to the step that asks the model:
+# the step that renders the documents has no secrets.
 
 on:
   workflow_dispatch:
@@ -79,6 +86,8 @@ jobs:
         include: ${{ fromJSON(needs.find.outputs.groups) }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-python@v5
         with:
@@ -90,7 +99,9 @@ jobs:
           sudo apt-get install -y --no-install-recommends libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0
           pip install 'weasyprint>=70,<71' anthropic openai
 
-      - name: Write the whitepaper
+      # The only step with the key of the model. It writes commentary.json,
+      # checked against the data, and logs.jsonl, the logs it was checked with.
+      - name: Ask the model for the commentary
         shell: bash
         env:
           FILE: ${{ matrix.file }}
@@ -100,7 +111,17 @@ jobs:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
         run: |
           mkdir -p random-whitepaper
-          python3 random/whitepaper/build.py "${FILE}" --output random-whitepaper --publish 2>&1 | tee random-whitepaper/build.log
+          python3 random/whitepaper/build.py "${FILE}" --output random-whitepaper --formats commentary 2>&1 | tee random-whitepaper/build.log
+
+      # No secrets here: this step renders text that came from the sink.
+      - name: Write the documents
+        shell: bash
+        env:
+          FILE: ${{ matrix.file }}
+        run: |
+          python3 random/whitepaper/build.py "${FILE}" --output random-whitepaper \
+              --commentary random-whitepaper/commentary.json --logs-file random-whitepaper/logs.jsonl \
+              --publish 2>&1 | tee -a random-whitepaper/build.log
 
       # One artifact per document, not archived: its name is the name of the file.
       - id: report
