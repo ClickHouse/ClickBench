@@ -1,0 +1,65 @@
+#!/bin/bash
+# Start the TQEX ClickBench HTTP server in the background.
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PIDFILE="${BENCH_TQEX_PIDFILE:-server.pid}"
+LOGFILE="${BENCH_TQEX_LOGFILE:-server.log}"
+
+# Idempotent: if already running, leave it alone.
+if [ -f "${PIDFILE}" ]; then
+    existing_pid="$(cat "${PIDFILE}" 2>/dev/null || true)"
+    if [ -n "${existing_pid}" ] && kill -0 "${existing_pid}" 2>/dev/null; then
+        exit 0
+    fi
+    rm -f "${PIDFILE}"
+fi
+
+# Resolve TenzzaDB repo root (in-repo checkout or standalone drop-in clone).
+if [ -n "${TENZZA_PROJECT_ROOT:-}" ] && [ -f "${TENZZA_PROJECT_ROOT}/tenzza/__init__.py" ]; then
+    REPO_ROOT="$(cd "${TENZZA_PROJECT_ROOT}" && pwd)"
+elif [ -n "${TQEX_PROJECT_ROOT:-}" ] && [ -f "${TQEX_PROJECT_ROOT}/tqex/__init__.py" ]; then
+    REPO_ROOT="$(cd "${TQEX_PROJECT_ROOT}" && pwd)"
+elif [ -f "${SCRIPT_DIR}/../../tenzza/__init__.py" ] || [ -f "${SCRIPT_DIR}/../../tqex/__init__.py" ]; then
+    REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+elif [ -f "${SCRIPT_DIR}/tenzzadb_repo/tenzza/__init__.py" ] || [ -f "${SCRIPT_DIR}/tenzzadb_repo/tqex/__init__.py" ]; then
+    REPO_ROOT="$(cd "${SCRIPT_DIR}/tenzzadb_repo" && pwd)"
+elif [ -f "${SCRIPT_DIR}/tqex_repo/tqex/__init__.py" ]; then
+    REPO_ROOT="$(cd "${SCRIPT_DIR}/tqex_repo" && pwd)"
+else
+    REPO_ROOT=""
+fi
+
+if [ -n "${TQEX_PYTHON:-}" ]; then
+    PY="${TQEX_PYTHON}"
+elif [ -n "${REPO_ROOT}" ] && [ -x "${REPO_ROOT}/.venv/bin/python" ]; then
+    PY="${REPO_ROOT}/.venv/bin/python"
+elif [ -x "${SCRIPT_DIR}/.venv/bin/python" ]; then
+    PY="${SCRIPT_DIR}/.venv/bin/python"
+else
+    PY="$(command -v python3)"
+fi
+
+if [ -n "${REPO_ROOT}" ]; then
+    export TQEX_PROJECT_ROOT="${REPO_ROOT}"
+    export PYTHONPATH="${REPO_ROOT}${PYTHONPATH:+:${PYTHONPATH}}"
+fi
+
+mkdir -p "$(dirname "${PIDFILE}")" "$(dirname "${LOGFILE}")"
+
+SERVER_MODE="${BENCH_TQEX_SERVER:-auto}"
+CPP_SERVER_BIN=""
+if [ -n "${REPO_ROOT}" ] && [ -x "${REPO_ROOT}/native/server/build/tenzza_http_server" ]; then
+    CPP_SERVER_BIN="${REPO_ROOT}/native/server/build/tenzza_http_server"
+fi
+
+if { [ "${SERVER_MODE}" = "auto" ] || [ "${SERVER_MODE}" = "cpp" ]; } && [ -n "${CPP_SERVER_BIN}" ]; then
+    BENCH_TQEX_DB="${BENCH_TQEX_DB:-hits.db}" \
+    BENCH_TQEX_PARQUET="${BENCH_TQEX_PARQUET:-hits.parquet}" \
+    TENZZA_TRACE_STATUS="${TQEX_CLICKBENCH_TRACE_STATUS:-}" \
+    TENZZA_REQUIRE_NATIVE="${TQEX_CLICKBENCH_REQUIRE_NATIVE:-0}" \
+    nohup "${CPP_SERVER_BIN}" >"${LOGFILE}" 2>&1 </dev/null &
+else
+    nohup "${PY}" "${SCRIPT_DIR}/server.py" >"${LOGFILE}" 2>&1 </dev/null &
+fi
+echo $! > "${PIDFILE}"

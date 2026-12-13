@@ -1,0 +1,190 @@
+#!/bin/bash
+# Idempotent ClickBench load script for TQEX (BENCH_DURABLE=yes).
+# - If BENCH_TQEX_DB (default hits.db) does NOT exist yet: stops any running
+#   server, builds hits.db from BENCH_TQEX_PARQUET (default hits.parquet) via
+#   create.sql + load.sql using DuckDB with threads=8, restarts server + waits
+#   for ./check, then calls POST /load.
+# - If hits.db ALREADY exists (e.g. idempotent rerun under BENCH_DURABLE=yes):
+#   does NOT stop the server or rebuild hits.db — only calls POST /load.
+# - Never hardcodes any row-count check (works on bounded or randomized datasets).
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+HOST="${BENCH_TQEX_HOST:-127.0.0.1}"
+PORT="${BENCH_TQEX_PORT:-8000}"
+DB_PATH="${BENCH_TQEX_DB:-hits.db}"
+PARQUET_PATH="${BENCH_TQEX_PARQUET:-hits.parquet}"
+CHECK_TIMEOUT="${BENCH_CHECK_TIMEOUT:-60}"
+STORAGE_MODE="${BENCH_TQEX_STORAGE_MODE:-duckdb}"
+ZERO_INGEST_PARQUET=0
+if [ "${STORAGE_MODE}" = "parquet" ] || [ "${BENCH_TQEX_ZERO_INGEST_PARQUET:-0}" = "1" ]; then
+    ZERO_INGEST_PARQUET=1
+fi
+
+if [ -n "${TENZZA_PROJECT_ROOT:-}" ] && [ -f "${TENZZA_PROJECT_ROOT}/tenzza/__init__.py" ]; then
+    REPO_ROOT="$(cd "${TENZZA_PROJECT_ROOT}" && pwd)"
+elif [ -n "${TQEX_PROJECT_ROOT:-}" ] && [ -f "${TQEX_PROJECT_ROOT}/tqex/__init__.py" ]; then
+    REPO_ROOT="$(cd "${TQEX_PROJECT_ROOT}" && pwd)"
+elif [ -f "${SCRIPT_DIR}/../../tenzza/__init__.py" ] || [ -f "${SCRIPT_DIR}/../../tqex/__init__.py" ]; then
+    REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+elif [ -f "${SCRIPT_DIR}/tenzzadb_repo/tenzza/__init__.py" ] || [ -f "${SCRIPT_DIR}/tenzzadb_repo/tqex/__init__.py" ]; then
+    REPO_ROOT="$(cd "${SCRIPT_DIR}/tenzzadb_repo" && pwd)"
+elif [ -f "${SCRIPT_DIR}/tqex_repo/tqex/__init__.py" ]; then
+    REPO_ROOT="$(cd "${SCRIPT_DIR}/tqex_repo" && pwd)"
+else
+    REPO_ROOT=""
+fi
+
+if [ -n "${TQEX_PYTHON:-}" ]; then
+    PY="${TQEX_PYTHON}"
+elif [ -n "${REPO_ROOT}" ] && [ -x "${REPO_ROOT}/.venv/bin/python" ]; then
+    PY="${REPO_ROOT}/.venv/bin/python"
+elif [ -x "${SCRIPT_DIR}/.venv/bin/python" ]; then
+    PY="${SCRIPT_DIR}/.venv/bin/python"
+else
+    PY="$(command -v python3)"
+fi
+
+if [ ! -f "${DB_PATH}" ]; then
+    if [ ! -f "${PARQUET_PATH}" ]; then
+        echo "load: source parquet not found: ${PARQUET_PATH}" >&2
+        exit 1
+    fi
+
+    mkdir -p "$(dirname "${DB_PATH}")"
+    if [ "${ZERO_INGEST_PARQUET}" -eq 1 ]; then
+        "${PY}" - "${DB_PATH}" "${PARQUET_PATH}" "${SCRIPT_DIR}/load_parquet.sql" <<'PY'
+import os
+import pathlib
+import sys
+import duckdb
+
+db_path, parquet_path, load_parquet_sql_path = sys.argv[1:4]
+db_file = pathlib.Path(db_path)
+tmp_db = db_file.with_name(db_file.name + ".building")
+for p in (tmp_db, pathlib.Path(str(tmp_db) + ".wal")):
+    if p.exists():
+        p.unlink()
+
+view_sql = pathlib.Path(load_parquet_sql_path).read_text(encoding="utf-8")
+resolved_parquet = str(pathlib.Path(parquet_path).resolve()).replace("'", "''")
+view_sql = view_sql.replace("'hits.parquet'", f"'{resolved_parquet}'")
+
+conn = duckdb.connect(os.fspath(tmp_db), config={"threads": "4"})
+try:
+    conn.execute(view_sql)
+    conn.execute("CHECKPOINT")
+except Exception:
+    conn.close()
+    for p in (tmp_db, pathlib.Path(str(tmp_db) + ".wal")):
+        if p.exists():
+            p.unlink()
+    raise
+conn.close()
+with open(tmp_db, "rb") as fh:
+    os.fsync(fh.fileno())
+os.replace(tmp_db, db_file)
+PY
+    else
+        "${SCRIPT_DIR}/stop" || true
+
+        "${PY}" - "${DB_PATH}" "${PARQUET_PATH}" "${SCRIPT_DIR}/create.sql" "${SCRIPT_DIR}/load.sql" <<'PY'
+import os
+import pathlib
+import sys
+import duckdb
+
+db_path, parquet_path, create_sql_path, load_sql_path = sys.argv[1:5]
+db_file = pathlib.Path(db_path)
+tmp_db = db_file.with_name(db_file.name + ".building")
+for p in (tmp_db, pathlib.Path(str(tmp_db) + ".wal")):
+    if p.exists():
+        p.unlink()
+
+create_sql = pathlib.Path(create_sql_path).read_text(encoding="utf-8")
+load_sql = pathlib.Path(load_sql_path).read_text(encoding="utf-8")
+resolved_parquet = str(pathlib.Path(parquet_path).resolve()).replace("'", "''")
+load_sql = load_sql.replace("'hits.parquet'", f"'{resolved_parquet}'")
+
+conn = duckdb.connect(os.fspath(tmp_db), config={"threads": "8"})
+try:
+    conn.execute(create_sql)
+    conn.execute("SET preserve_insertion_order=false")
+    conn.execute(load_sql)
+    conn.execute("CHECKPOINT")
+except Exception:
+    conn.close()
+    for p in (tmp_db, pathlib.Path(str(tmp_db) + ".wal")):
+        if p.exists():
+            p.unlink()
+    raise
+conn.close()
+os.replace(tmp_db, db_file)
+PY
+
+        if [ -z "${RANDOM_SKIP_SYNC:-}" ]; then
+            sync
+        fi
+    fi
+
+    if ! "${SCRIPT_DIR}/check" >/dev/null 2>&1; then
+        "${SCRIPT_DIR}/start"
+        ready=0
+        polls=$((CHECK_TIMEOUT * 20))
+        for _ in $(seq 1 "${polls}"); do
+            if "${SCRIPT_DIR}/check" >/dev/null 2>&1; then
+                ready=1
+                break
+            fi
+            sleep 0.05
+        done
+        if [ "${ready}" -ne 1 ]; then
+            echo "load: server did not pass ./check within ${CHECK_TIMEOUT}s" >&2
+            if [ -f "${BENCH_TQEX_LOGFILE:-server.log}" ]; then
+                tail -n 40 "${BENCH_TQEX_LOGFILE:-server.log}" >&2 || true
+            fi
+            exit 1
+        fi
+    fi
+elif ! "${SCRIPT_DIR}/check" >/dev/null 2>&1; then
+    "${SCRIPT_DIR}/start"
+    ready=0
+    polls=$((CHECK_TIMEOUT * 20))
+    for _ in $(seq 1 "${polls}"); do
+        if "${SCRIPT_DIR}/check" >/dev/null 2>&1; then
+            ready=1
+            break
+        fi
+        sleep 0.05
+    done
+    if [ "${ready}" -ne 1 ]; then
+        echo "load: server did not pass ./check within ${CHECK_TIMEOUT}s" >&2
+        if [ -f "${BENCH_TQEX_LOGFILE:-server.log}" ]; then
+            tail -n 40 "${BENCH_TQEX_LOGFILE:-server.log}" >&2 || true
+        fi
+        exit 1
+    fi
+fi
+
+tmp_resp="$(mktemp)"
+trap 'rm -f "${tmp_resp}"' EXIT
+http_code="$(curl -sS -o "${tmp_resp}" -w '%{http_code}' -X POST "http://${HOST}:${PORT}/load")" || {
+    echo "load: curl to http://${HOST}:${PORT}/load failed" >&2
+    exit 1
+}
+
+if [ "${http_code}" != "200" ]; then
+    echo "load: /load failed with HTTP ${http_code}:" >&2
+    cat "${tmp_resp}" >&2
+    exit 1
+fi
+
+elapsed="$(sed -nE 's/.*"elapsed"[[:space:]]*:[[:space:]]*([0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?).*/\1/p' "${tmp_resp}")"
+elapsed="${elapsed%%$'\n'*}"
+if [ -z "${elapsed}" ]; then
+    echo "load: /load returned invalid JSON:" >&2
+    cat "${tmp_resp}" >&2
+    exit 1
+fi
+
+echo "Load (server-reported): ${elapsed}s"

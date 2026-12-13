@@ -1,0 +1,51 @@
+#!/bin/bash
+# Install/build TenzzaDB for ClickBench (works both inside a TenzzaDB checkout
+# and when dropped standalone into ClickHouse/ClickBench/tenzzadb/).
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+if [ -n "${TENZZA_PROJECT_ROOT:-}" ] && [ -f "${TENZZA_PROJECT_ROOT}/tenzza/__init__.py" ]; then
+    REPO_ROOT="$(cd "${TENZZA_PROJECT_ROOT}" && pwd)"
+elif [ -n "${TQEX_PROJECT_ROOT:-}" ] && [ -f "${TQEX_PROJECT_ROOT}/tqex/__init__.py" ]; then
+    REPO_ROOT="$(cd "${TQEX_PROJECT_ROOT}" && pwd)"
+elif [ -f "${SCRIPT_DIR}/../../tenzza/__init__.py" ] || [ -f "${SCRIPT_DIR}/../../tqex/__init__.py" ]; then
+    REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+else
+    if [ -d "${SCRIPT_DIR}/tqex_repo" ] && [ ! -d "${SCRIPT_DIR}/tenzzadb_repo" ]; then
+        REPO_ROOT="${SCRIPT_DIR}/tqex_repo"
+    else
+        REPO_ROOT="${SCRIPT_DIR}/tenzzadb_repo"
+    fi
+    TQEX_REPO_URL="${TQEX_REPO_URL:-https://github.com/TenzzaLab/TenzzaDB.git}"
+    if command -v apt-get >/dev/null 2>&1; then
+        if [ "$(id -u)" -eq 0 ]; then
+            DEBIAN_FRONTEND=noninteractive apt-get update -y
+            DEBIAN_FRONTEND=noninteractive apt-get install -y git curl build-essential cmake ninja-build pkg-config libdrm-dev python3-pip python3-venv
+        elif command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
+            sudo DEBIAN_FRONTEND=noninteractive apt-get update -y
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y git curl build-essential cmake ninja-build pkg-config libdrm-dev python3-pip python3-venv
+        fi
+    fi
+    if [ ! -d "${REPO_ROOT}" ]; then
+        git clone "${TQEX_REPO_URL}" "${REPO_ROOT}"
+    fi
+    if [ -n "${TQEX_REPO_REF:-}" ]; then
+        git -C "${REPO_ROOT}" checkout "${TQEX_REPO_REF}"
+    fi
+fi
+
+cd "${REPO_ROOT}"
+if [ -f Makefile ] && grep -q '^setup:' Makefile && grep -q '^build:' Makefile; then
+    make setup
+    make build
+else
+    if [ ! -x .venv/bin/python ]; then
+        python3 -m venv .venv
+        .venv/bin/pip install --upgrade pip
+        .venv/bin/pip install -r requirements.txt cmake ninja pytest
+        .venv/bin/pip install --no-deps --no-build-isolation -e .
+    fi
+    make -C native
+    PATH="${REPO_ROOT}/.venv/bin:${PATH}" make -C duckdb_extension
+fi
