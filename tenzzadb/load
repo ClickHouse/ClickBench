@@ -106,7 +106,14 @@ load_sql = pathlib.Path(load_sql_path).read_text(encoding="utf-8")
 resolved_parquet = str(pathlib.Path(parquet_path).resolve()).replace("'", "''")
 load_sql = load_sql.replace("'hits.parquet'", f"'{resolved_parquet}'")
 
-conn = duckdb.connect(os.fspath(tmp_db), config={"threads": "8"})
+load_threads = os.environ.get("BENCH_TQEX_LOAD_THREADS") or str(os.cpu_count() or 8)
+conn = duckdb.connect(
+    os.fspath(tmp_db),
+    config={
+        "threads": load_threads,
+        "storage_compatibility_version": "latest",
+    },
+)
 try:
     conn.execute(create_sql)
     conn.execute("SET preserve_insertion_order=false")

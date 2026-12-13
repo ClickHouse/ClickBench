@@ -27,9 +27,9 @@
 - **GPU**: 1× AMD Instinct MI325X 256 GB HBM3E (`gfx942`, 304 CUs), ROCm 10.0 / HIP 7.15
 - **Host**: 20 vCPU AMD EPYC 9575F, 157 GiB RAM, 5 TB DOSCRATCH NVMe, Ubuntu 24.04.5 LTS
 - **Measured Results (`2026-12-13`, `BENCH_DURABLE=yes`, `43/43` genuine `drop_caches=3`)**:
-  - **Load Time**: `46.11 s` (`data_size = 23,589,826,560 B` / `21.97 GiB`)
-  - **Cold Total (43Q)**: `19.59 s` (shifted geomean `264.63 ms`)
-  - **Hot Total (43Q, best of tries 2–3)**: `0.262 s` (`0.2619 s`, shifted geomean `5.41 ms`)
+  - **Load Time**: `23.59 s` (`data_size = 18,242,351,104 B` / `16.99 GiB`, `storage_compatibility_version='latest'`)
+  - **Cold Total (43Q)**: `11.03 s` (`11.0251 s`, shifted geomean `180.34 ms`)
+  - **Hot Total (43Q, best of tries 2–3)**: `0.160 s` (`0.1597 s`, shifted geomean `3.50 ms`)
 - **Correctness**: 43/43 verified against live stock DuckDB 1.3.0 via 3-stage tie-aware SQL oracle (`0` mismatches, `0` fallbacks, `0` segment-scan fallbacks, zero-LibTorch `libtqex_rocm_fast.so`).
 
 ## Running the Benchmark
