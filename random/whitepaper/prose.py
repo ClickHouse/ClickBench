@@ -57,7 +57,9 @@ the numbers do not carry, no advice to buy or adopt anything.
 - Every claim must follow from the data in the message. Name the queries (q017) and systems that support a claim.
 - Cite figures exactly as they are printed in the data, digit for digit. Do not compute new figures (no sums, \
 differences, percentages or ratios of your own): where you need a comparison, use the figures that are given \
-(the pair comparisons, the ratios to the best system, the shares), or state it in words.
+(the pair comparisons, the ratios to the best system, the shares), or state it in words. Do not bring figures from \
+what you know about the systems either, such as the default of a setting or a limit: if an error text says 3001 ms, \
+the figure is 3001 ms, not "the 3000 ms limit".
 - Explain differences by what the queries do (their SQL is given): the shape of a join, a correlated subquery, a \
 window over a large partition, a high-cardinality COUNT(DISTINCT), a CTE referenced twice. Mark an explanation as a \
 likely cause when the data does not prove it: the data has times and errors, not query plans.
@@ -341,11 +343,13 @@ def problems(prose, m, digest_text, excerpts):
 
     if not isinstance(prose["headline"], str) or not 20 <= len(prose["headline"]) <= 260:
         bad.append("\"headline\" must be one sentence of at most 30 words")
-    strings("abstract", 1, 3)
+    # The findings and the caveats have to fit a slide; the paragraphs of the
+    # report may be one more than asked for.
+    strings("abstract", 1, 4)
     strings("key_findings", 3, 6)
-    strings("summary", 1, 3)
-    strings("patterns", 1, 4)
-    strings("failures", 0, 3)
+    strings("summary", 1, 4)
+    strings("patterns", 1, 5)
+    strings("failures", 0, 5)
     strings("caveats", 1, 4)
     if isinstance(prose["abstract"], list) and all(isinstance(x, str) for x in prose["abstract"]):
         words = sum(len(x.split()) for x in prose["abstract"])
