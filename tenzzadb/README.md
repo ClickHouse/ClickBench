@@ -19,7 +19,18 @@
   - **Load Time**: `76.4 s` (`data_size = 23,774,375,936 B` / `22.14 GiB`)
   - **Cold Total (43Q)**: `25.76 s` (shifted geomean `348.41 ms`)
   - **Hot Total (43Q, best of tries 2–3)**: `0.223 s` (`0.2226 s`, shifted geomean `4.76 ms`)
-- **Correctness**: 43/43 verified against live stock DuckDB 1.3.0 via 3-stage tie-aware SQL oracle (`0` mismatches, `0` fallbacks, zero-LibTorch `libtqex_rocm_fast.so`).
+- **Correctness**: 43/43 verified against live stock DuckDB 1.3.0 via 3-stage tie-aware SQL oracle (`0` mismatches, `0` fallbacks, `0` segment-scan fallbacks, zero-LibTorch `libtqex_rocm_fast.so`).
+
+### DigitalOcean — AMD Instinct MI325X 256 GB (`digitalocean-mi325x-256gb`)
+
+- **Instance**: DigitalOcean GPU Droplet (`gpu-mi325x1-256gb-nyc2`)
+- **GPU**: 1× AMD Instinct MI325X 256 GB HBM3E (`gfx942`, 304 CUs), ROCm 10.0 / HIP 7.15
+- **Host**: 20 vCPU AMD EPYC 9575F, 157 GiB RAM, 5 TB DOSCRATCH NVMe, Ubuntu 24.04.5 LTS
+- **Measured Results (`2026-12-13`, `BENCH_DURABLE=yes`, `43/43` genuine `drop_caches=3`)**:
+  - **Load Time**: `46.11 s` (`data_size = 23,589,826,560 B` / `21.97 GiB`)
+  - **Cold Total (43Q)**: `19.59 s` (shifted geomean `264.63 ms`)
+  - **Hot Total (43Q, best of tries 2–3)**: `0.262 s` (`0.2619 s`, shifted geomean `5.41 ms`)
+- **Correctness**: 43/43 verified against live stock DuckDB 1.3.0 via 3-stage tie-aware SQL oracle (`0` mismatches, `0` fallbacks, `0` segment-scan fallbacks, zero-LibTorch `libtqex_rocm_fast.so`).
 
 ## Running the Benchmark
 
