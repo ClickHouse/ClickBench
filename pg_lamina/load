@@ -1,0 +1,17 @@
+#!/bin/bash
+set -eu
+
+PGVERSION=${PGVERSION:-17}
+PARQUET_PATH="${PWD}/hits.parquet"
+if [ ! -f "$PARQUET_PATH" ]; then
+    curl -fsSL -o "$PARQUET_PATH" https://datasets.clickhouse.com/hits_compatible/hits.parquet
+fi
+chmod a+r "$PARQUET_PATH"
+
+sudo -u postgres psql -t -c "DROP DATABASE IF EXISTS test"
+sudo -u postgres psql -t -c "CREATE DATABASE test"
+sudo -u postgres psql -v ON_ERROR_STOP=1 test -t < create.sql
+
+sudo -u postgres psql -v ON_ERROR_STOP=1 test -t -c \
+    "SELECT lamina.ingest_parquet('${PARQUET_PATH}', 'hits', ARRAY['CounterID','EventDate','UserID','EventTime','WatchID'], 'hits'::regclass);"
+sync

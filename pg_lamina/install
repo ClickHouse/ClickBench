@@ -1,0 +1,39 @@
+#!/bin/bash
+set -eu
+
+PGVERSION=${PGVERSION:-17}
+PG_LAMINA_VERSION=${PG_LAMINA_VERSION:-v0.4.0}
+PG_LAMINA_RELEASE_BASE_URL=${PG_LAMINA_RELEASE_BASE_URL:-https://github.com/justusepostgres/pg_lamina/releases/download/${PG_LAMINA_VERSION}}
+
+export DEBIAN_FRONTEND=noninteractive
+
+sudo apt-get update -y
+sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+    ca-certificates curl gnupg postgresql-common python3-psycopg2
+sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+
+sudo apt-get update -y
+sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+    "postgresql-${PGVERSION}"
+
+ARCH=$(dpkg --print-architecture)
+TARBALL="pg_lamina-${PG_LAMINA_VERSION}-pg${PGVERSION}-ubuntu24.04-${ARCH}.tar.gz"
+TMP_DIR=$(mktemp -d)
+trap 'rm -rf "$TMP_DIR"' EXIT
+
+curl -fsSL -o "${TMP_DIR}/${TARBALL}" "${PG_LAMINA_RELEASE_BASE_URL}/${TARBALL}"
+curl -fsSL -o "${TMP_DIR}/SHA256SUMS" "${PG_LAMINA_RELEASE_BASE_URL}/SHA256SUMS"
+(
+    cd "$TMP_DIR"
+    sha256sum --ignore-missing --check SHA256SUMS
+    tar -xzf "${TARBALL}"
+    sudo bash "pg_lamina-${PG_LAMINA_VERSION}-pg${PGVERSION}-ubuntu24.04-${ARCH}/install.sh"
+)
+
+sudo tee "/etc/postgresql/${PGVERSION}/main/conf.d/clickbench.conf" >/dev/null <<'EOF'
+shared_preload_libraries = 'pg_lamina'
+shared_buffers = '1GB'
+max_worker_processes = 32
+EOF
+
+sudo systemctl restart "postgresql@${PGVERSION}-main"
