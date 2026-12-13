@@ -1,0 +1,21 @@
+#!/bin/bash
+set -e
+
+# The server resolves the paths of the `File` table and of the `kdb` table
+# function relative to its user_files directory.
+mkdir -p server-data/user_files
+ln -sf "$PWD/hits.parquet" server-data/user_files/hits.parquet
+
+# A table over the Parquet file with the types of the dataset: in the file,
+# the dates and the times are numbers.
+./clickhouse client < create.sql
+
+# Write the splayed kdb+ table with compressed files: the directory `hits`
+# with a file of every column, and a file of the strings of every column of
+# strings. The files are in the format of the compressed files of kdb+
+# (`.z.zd`), with LZ4 in blocks of 128 KiB.
+./clickhouse client --query "INSERT INTO FUNCTION kdb('hits', SETTINGS compression_method = 'lz4') SELECT * FROM hits_parquet"
+
+./clickhouse client --query "DROP TABLE hits_parquet"
+rm -f server-data/user_files/hits.parquet hits.parquet
+sync
