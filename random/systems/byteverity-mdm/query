@@ -32,16 +32,23 @@ while rem > 0:
     rem -= len(c)
 s.close()
 
-pay = b"".join(chunks).decode("utf-8", errors="replace")
-if status != 0:
-    sys.stderr.write(pay + ("\n" if pay and not pay.endswith("\n") else ""))
+if rem:
+    sys.stderr.write("mdm-query: short RPC payload\n")
     sys.exit(1)
 
-out_lines = [
-    "\t".join("NULL" if cell == r"\N" else cell for cell in ln.split("\t"))
-    for ln in pay.splitlines()
-]
-if out_lines:
-    sys.stdout.write("\n".join(out_lines) + "\n")
-sys.stdout.flush()
+pay = b"".join(chunks)
+if status != 0:
+    sys.stderr.buffer.write(pay + (b"\n" if pay and not pay.endswith(b"\n") else b""))
+    sys.exit(1)
+
+# Only LF separates records. Give SQL NULL and the string 'NULL' distinct
+# spellings. The latter uses the TSV escape for a literal N.
+if b"\\N" in pay or b"NULL" in pay:
+    spellings = {b"\\N": b"NULL", b"NULL": b"\\NULL"}
+    pay = b"\n".join(
+        b"\t".join(spellings.get(cell, cell) for cell in row.split(b"\t"))
+        for row in pay.split(b"\n")
+    )
+sys.stdout.buffer.write(pay)
+sys.stdout.buffer.flush()
 sys.stderr.write(f"{time.monotonic() - t0:.6f}\n")

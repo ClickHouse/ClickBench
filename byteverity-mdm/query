@@ -36,14 +36,18 @@ while rem > 0:
     rem -= len(c)
 s.close()
 
-body = b"".join(chunks).decode("utf-8", errors="replace")
+if rem:
+    sys.stderr.write("mdm-query: short RPC payload\n")
+    sys.exit(1)
+
+body = b"".join(chunks)
 if status != 0:
-    sys.stderr.write(body + ("\n" if body and not body.endswith("\n") else ""))
+    sys.stderr.buffer.write(body + (b"\n" if body and not body.endswith(b"\n") else b""))
     sys.exit(1)
 
 if body:
-    sys.stdout.write(body)
-    if not body.endswith("\n"):
-        sys.stdout.write("\n")
-sys.stdout.flush()
+    sys.stdout.buffer.write(body)
+    if not body.endswith(b"\n"):
+        sys.stdout.buffer.write(b"\n")
+sys.stdout.buffer.flush()
 sys.stderr.write(f"{time.monotonic() - t0:.6f}\n")
