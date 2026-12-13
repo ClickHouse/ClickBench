@@ -245,16 +245,21 @@ def mini_bars(mm, qid):
 
 def notable_slides(m, prose):
     ids = {q["id"] for q in m["queries"]}
-    items = [q for q in prose["notable_queries"] if q["id"] in ids][:9]
     mm = m["machines"][0]
+    items = [q for q in prose["notable_queries"] if q["id"] in ids]
+    # A query takes a row of bars per system (mini_bars shows up to six):
+    # three queries fit a slide with up to three systems, two with more.
+    bars = max((sum(1 for s in mm["systems"][:6] if s["cells"][q["id"]]["outcome"] != "none") for q in items), default=0)
+    per = 3 if bars <= 3 else 2
+    items = items[:3 * per]
     out = []
-    for start in range(0, len(items), 3):
-        part = items[start:start + 3]
+    for start in range(0, len(items), per):
+        part = items[start:start + per]
         body = "".join(
             f'<div class="notable"><div class="what"><h3><span class="qid">{esc(q["id"])}</span>{inline(q["title"])}</h3>'
             f'{mini_bars(mm, q["id"])}</div><p>{inline(q["comment"])}</p></div>' for q in part)
         out.append(slide("Notable queries", f'<div class="notables n{len(part)}">{body}</div>',
-                         where(m, mm) or (f"{start // 3 + 1} of {(len(items) + 2) // 3}" if len(items) > 3 else "")))
+                         where(m, mm) or (f"{start // per + 1} of {(len(items) + per - 1) // per}" if len(items) > per else "")))
     return out
 
 
