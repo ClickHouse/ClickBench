@@ -6,40 +6,40 @@
 
 - **Category**: `enthusiast`
 - **Tuning**: `"tuned": "no"` — default `mode="auto"`, zero custom tuning environment variables, standard DuckDB `create.sql` and `queries.sql` (byte-identical to `duckdb/`), zero query-ID lookup or query-result caching, full untruncated TSV result serialization included in every query timing.
-- **Durability & Lifecycle**: Uses `../lib/benchmark-common.sh` with `BENCH_DOWNLOAD_SCRIPT="download-hits-parquet-single"`, `BENCH_DURABLE=yes`, and `BENCH_CONCURRENT_DURATION=0`. `./load` ingests `hits.parquet` once into persistent `hits.db` on disk; every query restart drops OS page caches (`drop_caches=3`) and restarts `tenzza_http_server` without reloading data.
+- **Durability & Lifecycle**: Uses `../lib/benchmark-common.sh` with `BENCH_DOWNLOAD_SCRIPT="download-hits-parquet-single"` and `BENCH_DURABLE=yes` (default `BENCH_STARTUP_TRIES=3`, `BENCH_CONCURRENT_CONNECTIONS=10`, `BENCH_CONCURRENT_DURATION=600`). `./load` ingests `hits.parquet` once into persistent `hits.db` on disk; every query restart drops OS page caches (`drop_caches=3`) and restarts `tenzza_http_server` without reloading data.
+
+## Prerequisites
+
+`./install` builds TenzzaDB from a pinned revision (`TQEX_REPO_REF`, overrideable via environment variable) and installs host build tools (`cmake`, `ninja-build`, Python venv), but **does not install GPU toolkits**:
+
+- **NVIDIA CUDA hosts**: Requires the CUDA toolkit (`nvcc`) and NVIDIA GPU driver preinstalled (for example, Ubuntu 24.04 with CUDA toolkit / DigitalOcean GPU Droplet / AWS Deep Learning Base AMI with CUDA).
+- **AMD ROCm hosts**: Requires ROCm (`hipcc`, e.g., `/opt/rocm`) and the AMD GPU driver preinstalled.
 
 ## Hardware Tested
-
-### DigitalOcean — NVIDIA H100 SXM5 80 GB (`digitalocean-h100-80gb`)
-
-- **Instance**: DigitalOcean GPU Droplet (`ubuntu-gpu-h100x1-80gb-nyc2`)
-- **GPU**: 1× NVIDIA H100 SXM5 80 GB HBM3 (`sm_90` Hopper), CUDA 13.0 / driver 620.70.10
-- **Host**: 20 vCPU Intel Xeon Platinum 8468, 235 GiB RAM, 5 TB NVMe, Ubuntu 24.04 LTS
-- **Measured Results (`2026-12-13`, `BENCH_DURABLE=yes`, `43/43` genuine `drop_caches=3`)**:
-  - **Load Time**: `76.4 s` (`data_size = 23,774,375,936 B` / `22.14 GiB`)
-  - **Cold Total (43Q)**: `25.76 s` (shifted geomean `348.41 ms`)
-  - **Hot Total (43Q, best of tries 2–3)**: `0.223 s` (`0.2226 s`, shifted geomean `4.76 ms`)
-- **Correctness**: 43/43 verified against live stock DuckDB 1.3.0 via 3-stage tie-aware SQL oracle (`0` mismatches, `0` fallbacks, `0` segment-scan fallbacks, zero-LibTorch `libtqex_rocm_fast.so`).
 
 ### DigitalOcean — AMD Instinct MI325X 256 GB (`digitalocean-mi325x-256gb`)
 
 - **Instance**: DigitalOcean GPU Droplet (`gpu-mi325x1-256gb-nyc2`)
 - **GPU**: 1× AMD Instinct MI325X 256 GB HBM3E (`gfx942`, 304 CUs), ROCm 10.0 / HIP 7.15
 - **Host**: 20 vCPU AMD EPYC 9575F, 157 GiB RAM, 5 TB DOSCRATCH NVMe, Ubuntu 24.04.5 LTS
-- **Measured Results (`2026-12-13`, `BENCH_DURABLE=yes`, `43/43` genuine `drop_caches=3`)**:
-  - **Load Time**: `23.59 s` (`data_size = 18,242,351,104 B` / `16.99 GiB`, `storage_compatibility_version='latest'`)
-  - **Cold Total (43Q)**: `11.03 s` (`11.0251 s`, shifted geomean `180.34 ms`)
-  - **Hot Total (43Q, best of tries 2–3)**: `0.160 s` (`0.1597 s`, shifted geomean `3.50 ms`)
+- **Measured Results (`2026-12-13`, full `lib/benchmark-common.sh`, `BENCH_DURABLE=yes`, `43/43` genuine `drop_caches=3`)**:
+  - **Load Time**: `24.283 s` (incl. `sync`; `data_size = 18,243,399,680 B` / `16.99 GiB`, `storage_compatibility_version='latest'`)
+  - **Startup Time**: `0.301 s` (median of 3 cold restarts with `drop_caches=3`)
+  - **Cold Total (43Q)**: `10.00 s` (`10.0040 s`, shifted geomean `164.89 ms`)
+  - **Hot Total (43Q, best of tries 2–3)**: `0.162 s` (`0.1622 s`, shifted geomean `3.55 ms`)
+  - **Concurrent QPS (10 connections × 600 s)**: `362.383 QPS` (`concurrent_error_ratio = 0.000`)
 - **Correctness**: 43/43 verified against live stock DuckDB 1.3.0 via 3-stage tie-aware SQL oracle (`0` mismatches, `0` fallbacks, `0` segment-scan fallbacks, zero-LibTorch `libtqex_rocm_fast.so`).
 
 ## Running the Benchmark
+
+On NVIDIA CUDA hosts (with `nvcc` preinstalled):
 
 ```bash
 cd tenzzadb
 ./benchmark.sh
 ```
 
-For AMD ROCm hosts (e.g., Instinct MI300X / MI325X):
+On AMD ROCm hosts (with ROCm / `hipcc` preinstalled, e.g., Instinct MI300X / MI325X):
 
 ```bash
 export ROCM_PATH=/opt/rocm
