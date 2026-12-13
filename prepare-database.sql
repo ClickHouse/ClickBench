@@ -246,6 +246,9 @@ CREATE TABLE clickbench.results
     data_size Nullable(UInt64),
     concurrent_qps Nullable(Float64),
     concurrent_error_ratio Nullable(Float64),
+    -- The time in seconds to start the system with the data loaded, NULL for
+    -- the files without it. The website adds it to the cold runs.
+    startup_time Nullable(Float64),
     -- [cold, hot, hot] runtimes in seconds for every query, NULL for failed queries.
     result Array(Array(Nullable(Float64))),
     error String
