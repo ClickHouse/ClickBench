@@ -120,7 +120,9 @@ def collect(sink, group):
         WHERE time >= now() - INTERVAL 60 DAY
           AND startsWith(content, 'Randomized benchmark group: {group}, system: ')
         ORDER BY time""")
-    if not results and not logs:
+    # A group is what the launcher stored the queries of: a log alone, which
+    # anyone can send, does not make one.
+    if not results and not (logs and payloads):
         return None
 
     # The latest result of every (system, machine), unless a failed run came
@@ -215,15 +217,28 @@ def main():
     args = parser.parse_args()
     groups = args.group or recent_groups(args.sink, args.since_hours)
     for group in groups:
-        data = collect(args.sink, group)
-        if data is None or not data["date"]:
+        # The rows of the sink come from anyone, and a row that is not what a
+        # machine sends can fail anywhere below. Its group is left as it is
+        # stored, with a warning; the other groups are collected. A sink
+        # that does not answer is another matter: that stops the run.
+        try:
+            data = collect(args.sink, group)
+            # The whole text first: a file is written whole or not at all.
+            text = None if data is None or not data["date"] else \
+                (json.dumps(data, indent=1, ensure_ascii=False) + "\n").encode()
+        except (ValueError, TypeError, LookupError, AttributeError, ArithmeticError) as e:
+            message = " ".join(f"collect: {group} is not collected: {type(e).__name__}: {e}".split())[:500]
+            print(message, file=sys.stderr)
+            if os.environ.get("GITHUB_ACTIONS"):
+                print("::warning::" + message.replace("%", "%25"), file=sys.stderr)
+            continue
+        if text is None:
             print(f"collect: nothing for {group}", file=sys.stderr)
             continue
         path = os.path.join(HERE, "results", data["date"].replace("-", ""), f"{group}.json")
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "w") as f:
-            json.dump(data, f, indent=1, ensure_ascii=False)
-            f.write("\n")
+        with open(path, "wb") as f:
+            f.write(text)
         print(os.path.relpath(path, os.path.dirname(HERE)))
 
 
