@@ -11,7 +11,7 @@ if [ -z "${TQEX_QUERY_DUMP_JSON:-}" ] && [ "${TQEX_CLICKBENCH_TRACE_STATUS:-0}" 
     hdr_tmp="$(mktemp)"
     body_tmp="$(mktemp)"
     trap 'rm -f "${hdr_tmp}" "${body_tmp}"' EXIT
-    http_code="$(curl -sS -o "${body_tmp}" -D "${hdr_tmp}" -w '%{http_code}' \
+    http_code="$(curl -sS --noproxy '*' -o "${body_tmp}" -D "${hdr_tmp}" -w '%{http_code}' \
         -X POST \
         -H "Content-Type: text/plain; charset=utf-8" \
         -H "Accept: text/tab-separated-values" \
@@ -55,7 +55,8 @@ req = urllib.request.Request(
     headers={"Content-Type": "text/plain; charset=utf-8"},
 )
 try:
-    with urllib.request.urlopen(req, timeout=None) as resp:
+    _opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    with _opener.open(req, timeout=None) as resp:
         raw = resp.read()
 except urllib.error.HTTPError as exc:
     body = exc.read().decode("utf-8", errors="replace")

@@ -24,7 +24,7 @@ if [ "${STORAGE_MODE}" = "parquet" ] || [ "${BENCH_TQEX_ZERO_INGEST_PARQUET:-0}"
     ZERO_INGEST_PARQUET=1
 fi
 TENZZA_TZDB_MODE=0
-if [ "${STORAGE_MODE}" = "tenzza" ]; then
+if [ "${STORAGE_MODE}" = "tenzza" ] && [ "${ZERO_INGEST_PARQUET}" -eq 0 ]; then
     TENZZA_TZDB_MODE=1
 fi
 
@@ -313,7 +313,7 @@ fi
 
 tmp_resp="$(mktemp)"
 trap 'rm -f "${tmp_resp}"' EXIT
-http_code="$(curl -sS -o "${tmp_resp}" -w '%{http_code}' -X POST "http://${HOST}:${PORT}/load")" || {
+http_code="$(curl -sS --noproxy '*' -o "${tmp_resp}" -w '%{http_code}' -X POST "http://${HOST}:${PORT}/load")" || {
     echo "load: curl to http://${HOST}:${PORT}/load failed" >&2
     exit 1
 }

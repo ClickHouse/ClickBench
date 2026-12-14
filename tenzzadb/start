@@ -45,7 +45,7 @@ if [ -n "${REPO_ROOT}" ]; then
     export PYTHONPATH="${REPO_ROOT}${PYTHONPATH:+:${PYTHONPATH}}"
 fi
 
-mkdir -p "$(dirname "${PIDFILE}")" "$(dirname "${LOGFILE}")"
+[[ "${PIDFILE}" == */* ]] && mkdir -p "${PIDFILE%/*}"; [[ "${LOGFILE}" == */* ]] && mkdir -p "${LOGFILE%/*}"
 
 SERVER_MODE="${BENCH_TQEX_SERVER:-auto}"
 CPP_SERVER_BIN=""
@@ -58,7 +58,7 @@ if { [ "${SERVER_MODE}" = "auto" ] || [ "${SERVER_MODE}" = "cpp" ]; } && [ -n "$
     BENCH_TQEX_PARQUET="${BENCH_TQEX_PARQUET:-hits.parquet}" \
     TENZZA_TRACE_STATUS="${TQEX_CLICKBENCH_TRACE_STATUS:-}" \
     TENZZA_REQUIRE_NATIVE="${TQEX_CLICKBENCH_REQUIRE_NATIVE:-0}" \
-    nohup "${CPP_SERVER_BIN}" >"${LOGFILE}" 2>&1 </dev/null &
+    "${CPP_SERVER_BIN}" >"${LOGFILE}" 2>&1 </dev/null &
 else
     nohup "${PY}" "${SCRIPT_DIR}/server.py" >"${LOGFILE}" 2>&1 </dev/null &
 fi

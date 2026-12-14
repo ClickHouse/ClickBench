@@ -23,11 +23,11 @@
 - **GPU**: 1× AMD Instinct MI325X 256 GB HBM3E (`gfx942`, 304 CUs), ROCm 10.0 / HIP 7.15
 - **Host**: 20 vCPU AMD EPYC 9575F, 157 GiB RAM, 5 TB DOSCRATCH NVMe, Ubuntu 24.04.5 LTS
 - **Measured Results (`2026-12-14`, full `lib/benchmark-common.sh`, `BENCH_DURABLE=yes`, `43/43` genuine `drop_caches=3`, `emit_agg_stats=false`, `"tuned": "no"`)**:
-  - **Load Time**: `14.086 s` (incl. `sync`; `data_size = 7,839,359,513 B` / `7.30 GiB`, default `.tzdb` v2 columnar compression with standard ZoneMaps only)
-  - **Startup Time**: `0.476 s` (median of 3 cold restarts with `drop_caches=3`)
-  - **Cold Total (43Q)**: `6.16 s` (`6.1590 s`, shifted geomean `103.28 ms`)
-  - **Hot Total (43Q, best of tries 2–3)**: `0.162 s` (`0.1615 s`, shifted geomean `3.54 ms`)
-  - **Concurrent QPS (10 connections × 600 s)**: `464.260 QPS` (`concurrent_error_ratio = 0.000`)
+  - **Load Time**: `13.695 s` (incl. `sync`; `data_size = 7,836,855,938 B` / `7.30 GiB`, default `.tzdb` v2 columnar compression with standard ZoneMaps only)
+  - **Startup Time**: `0.040 s` (median of 3 cold restarts with `drop_caches=3`)
+  - **Cold Total (43Q)**: `11.93 s` (`11.9301 s`, shifted geomean `158.67 ms`; `13.6501 s` incl. `43×` startup)
+  - **Hot Total (43Q, best of tries 2–3)**: `0.191 s` (`0.1911 s`, shifted geomean `4.28 ms`)
+  - **Concurrent QPS (10 connections × 600 s)**: `374.737 QPS` (`concurrent_error_ratio = 0.000`)
 - **Correctness**: 43/43 double-pass verified against live stock DuckDB 1.3.0 via 3-stage tie-aware SQL oracle (`86/86` checks, `0` mismatches, `0` fallbacks, zero-LibTorch `libtqex_rocm_fast.so`).
 
 ## Running the Benchmark
