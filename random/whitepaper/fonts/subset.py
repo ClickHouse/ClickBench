@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Makes the fonts of the whitepaper: Latin subsets of Source Sans 3 and
-Source Code Pro (Adobe, SIL Open Font License 1.1), as WOFF2.
+"""Makes the fonts of the whitepaper: Latin and Cyrillic subsets of Source
+Sans 3 and Source Code Pro (Adobe, SIL Open Font License 1.1), as WOFF2.
 
 Usage: subset.py <dir with SourceSans3-*.ttf and SourceCodePro-*.ttf> <output dir>
 
@@ -19,9 +19,12 @@ import sys
 from fontTools import subset
 from fontTools.ttLib import TTFont
 
+# Cyrillic: the dataset is of a Russian service, so its values come up in the
+# queries and in the rows of the failures.
+CYRILLIC = "U+0400-045F,U+0490-0491"
 TEXT = ("U+0020-007E,U+00A0-017F,U+2010-2015,U+2018-201E,U+2020-2022,U+2026,U+2030,U+2032-2033,"
-        "U+2039-203A,U+20AC,U+2190-2193,U+2212,U+2248,U+2260,U+2264-2265,U+221E,U+25A0,U+25CF")
-CODE = "U+0020-007E,U+00A0-00FF,U+2010-2015,U+2018-201E,U+2022,U+2026,U+2190-2193,U+2212,U+2264-2265"
+        "U+2039-203A,U+20AC,U+2190-2193,U+2212,U+2248,U+2260,U+2264-2265,U+221E,U+25A0,U+25CF," + CYRILLIC)
+CODE = "U+0020-007E,U+00A0-00FF,U+2010-2015,U+2018-201E,U+2022,U+2026,U+2190-2193,U+2212,U+2264-2265," + CYRILLIC
 FONTS = [
     ("SourceSans3-Regular.ttf", "PaperSans-Regular.woff2", "Paper Sans", "Regular", TEXT),
     ("SourceSans3-Semibold.ttf", "PaperSans-Semibold.woff2", "Paper Sans", "Semibold", TEXT),
