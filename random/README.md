@@ -222,7 +222,10 @@ Only reasonably mature systems take part. A system can take part if:
   concurrently,
 - `config`: `TRANSLATE=yes|no` overrides the choice of translation, and
   `QUERY_SUFFIX` is appended to every query: ClickHouse uses it for the
-  settings of the standard semantics (`join_use_nulls` and others),
+  settings of the standard semantics (`join_use_nulls` and others);
+  `QUERY_TABLE='<name>'` makes the queries that the model does not translate
+  read the table under another name than `hits`: `clickhouse-iceberg` keeps it
+  in a catalog, as ``lake.`clickbench.hits` ``,
 - `notes.md`: notes for the translator,
 - `docs`: URLs of the documentation of the system's language, for the
   translator.
