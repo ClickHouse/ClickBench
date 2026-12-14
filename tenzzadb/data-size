@@ -16,20 +16,64 @@ if body="$(curl -sf --max-time 5 "http://${HOST}:${PORT}/data-size" 2>/dev/null)
     fi
 fi
 
-if { [ "${STORAGE_MODE}" = "parquet" ] || [ "${ZERO_INGEST}" = "1" ]; } && [ -f "${PARQUET_PATH}" ]; then
-    parquet_bytes="$(stat -c%s "${PARQUET_PATH}")"
-    if [ -f "${DB_PATH}" ]; then
-        db_bytes="$(stat -c%s "${DB_PATH}")"
-        if [ "${db_bytes}" -lt 10485760 ]; then
-            echo $((db_bytes + parquet_bytes))
-        else
-            echo "${parquet_bytes}"
-        fi
-    else
-        echo "${parquet_bytes}"
-    fi
-elif [ -f "${DB_PATH}" ]; then
-    stat -c%s "${DB_PATH}"
-else
-    echo 0
-fi
+python3 - "${DB_PATH}" "${PARQUET_PATH}" "${STORAGE_MODE}" "${ZERO_INGEST}" <<'PY'
+import os
+import pathlib
+import sys
+
+db_path_str, parquet_path_str, storage_mode, zero_ingest = sys.argv[1:5]
+db_path = pathlib.Path(db_path_str)
+pq_path = pathlib.Path(parquet_path_str)
+
+def file_size(p: pathlib.Path) -> int:
+    try:
+        return int(p.stat().st_size) if p.is_file() else 0
+    except OSError:
+        return 0
+
+def companion_tzdb_bytes(dbp: pathlib.Path) -> int:
+    parent = dbp.parent if str(dbp.parent) else pathlib.Path(".")
+    if not parent.is_dir():
+        return 0
+    stem = dbp.stem
+    candidates = [
+        parent / f"{stem}.tzdb",
+        pathlib.Path(f"{dbp}.tzdb"),
+    ]
+    prefix = f"{stem}."
+    try:
+        for entry in parent.iterdir():
+            name = entry.name
+            if name.startswith(prefix) and name.endswith(".tzdb"):
+                candidates.append(entry)
+    except OSError:
+        pass
+    seen = set()
+    total = 0
+    for cand in candidates:
+        try:
+            st = cand.stat()
+        except OSError:
+            continue
+        if not cand.is_file():
+            continue
+        key = (st.st_dev, st.st_ino)
+        if key in seen:
+            continue
+        seen.add(key)
+        total += int(st.st_size)
+    return total
+
+db_b = file_size(db_path)
+tzdb_b = companion_tzdb_bytes(db_path)
+if tzdb_b > 0:
+    print(db_b + tzdb_b)
+elif (storage_mode.lower() == "parquet" or zero_ingest == "1") and pq_path.is_file():
+    pq_b = file_size(pq_path)
+    if db_b > 0 and db_b < 10485760:
+        print(db_b + pq_b)
+    else:
+        print(pq_b)
+else:
+    print(db_b)
+PY

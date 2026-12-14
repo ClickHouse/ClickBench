@@ -206,6 +206,11 @@ def _warm_fast_gpu_runtime(device: str) -> ctypes.CDLL | None:
             get_store.argtypes = []
             get_store.restype = ctypes.c_void_p
             get_store()
+        warmup_rt = getattr(lib, "tqex_gpu_store_warmup_runtime_v1", None)
+        if warmup_rt is not None:
+            warmup_rt.argtypes = []
+            warmup_rt.restype = ctypes.c_int
+            warmup_rt()
         return lib
     except Exception:
         return None
@@ -349,6 +354,11 @@ class TqexServerState:
         )
         try:
             conn._connection.execute("SELECT 1").fetchall()
+            if self.mode != "duckdb" and chosen_device != "cpu":
+                try:
+                    conn._connection.execute("SELECT tqex_warmup_runtime()").fetchall()
+                except Exception:
+                    pass
         except Exception:
             try:
                 conn.close()
@@ -473,13 +483,48 @@ class TqexServerState:
         finally:
             self._release_cursor(cur, healthy=healthy)
 
+    def _companion_tzdb_bytes(self) -> int:
+        if self._is_memory or not isinstance(self.db_path, pathlib.Path):
+            return 0
+        parent = self.db_path.parent if str(self.db_path.parent) else pathlib.Path(".")
+        if not parent.is_dir():
+            return 0
+        stem = self.db_path.stem
+        candidates = [
+            parent / f"{stem}.tzdb",
+            pathlib.Path(f"{self.db_path}.tzdb"),
+        ]
+        prefix = f"{stem}."
+        try:
+            for entry in parent.iterdir():
+                if entry.name.startswith(prefix) and entry.name.endswith(".tzdb"):
+                    candidates.append(entry)
+        except OSError:
+            pass
+        seen: set[tuple[int, int]] = set()
+        total = 0
+        for cand in candidates:
+            try:
+                if not cand.is_file():
+                    continue
+                st = cand.stat()
+            except OSError:
+                continue
+            key = (st.st_dev, st.st_ino)
+            if key in seen:
+                continue
+            seen.add(key)
+            total += int(st.st_size)
+        return total
+
     def data_size(self) -> int:
         if self._is_memory or not isinstance(self.db_path, pathlib.Path):
             return 0
         try:
-            return int(self.db_path.stat().st_size)
+            db_bytes = int(self.db_path.stat().st_size)
         except OSError:
-            return 0
+            db_bytes = 0
+        return db_bytes + self._companion_tzdb_bytes()
 
     def status_summary(self) -> dict[str, Any]:
         return {

@@ -1,11 +1,13 @@
 #!/bin/bash
 # Idempotent ClickBench load script for TQEX (BENCH_DURABLE=yes).
-# - If BENCH_TQEX_DB (default hits.db) does NOT exist yet: stops any running
-#   server, builds hits.db from BENCH_TQEX_PARQUET (default hits.parquet) via
-#   create.sql + load.sql using DuckDB with threads=8, restarts server + waits
-#   for ./check, then calls POST /load.
-# - If hits.db ALREADY exists (e.g. idempotent rerun under BENCH_DURABLE=yes):
-#   does NOT stop the server or rebuild hits.db — only calls POST /load.
+# - Default storage mode is `tenzza` (durable `.tzdb` v1 columnar file + DuckDB
+#   schema shell `hits.db`); set BENCH_TQEX_STORAGE_MODE=duckdb to build a
+#   standalone DuckDB file instead.
+# - If hits.db / hits.tzdb do NOT exist yet: stops any running server, builds
+#   durable storage from BENCH_TQEX_PARQUET (default hits.parquet) via
+#   create.sql + load.sql, restarts server + waits for ./check, then calls POST /load.
+# - If durable files ALREADY exist (e.g. idempotent rerun under BENCH_DURABLE=yes):
+#   does NOT stop the server or rebuild files — only calls POST /load.
 # - Never hardcodes any row-count check (works on bounded or randomized datasets).
 set -euo pipefail
 
@@ -15,11 +17,25 @@ PORT="${BENCH_TQEX_PORT:-8000}"
 DB_PATH="${BENCH_TQEX_DB:-hits.db}"
 PARQUET_PATH="${BENCH_TQEX_PARQUET:-hits.parquet}"
 CHECK_TIMEOUT="${BENCH_CHECK_TIMEOUT:-60}"
-STORAGE_MODE="${BENCH_TQEX_STORAGE_MODE:-duckdb}"
+STORAGE_MODE="${BENCH_TQEX_STORAGE_MODE:-tenzza}"
+TZDB_CODEC="${BENCH_TQEX_TZDB_CODEC:-auto}"
 ZERO_INGEST_PARQUET=0
 if [ "${STORAGE_MODE}" = "parquet" ] || [ "${BENCH_TQEX_ZERO_INGEST_PARQUET:-0}" = "1" ]; then
     ZERO_INGEST_PARQUET=1
 fi
+TENZZA_TZDB_MODE=0
+if [ "${STORAGE_MODE}" = "tenzza" ]; then
+    TENZZA_TZDB_MODE=1
+fi
+
+DB_DIR="$(dirname "${DB_PATH}")"
+DB_BASE="$(basename "${DB_PATH}")"
+if [[ "${DB_BASE}" == *.* ]]; then
+    DB_STEM="${DB_BASE%.*}"
+else
+    DB_STEM="${DB_BASE}"
+fi
+TZDB_PATH="${DB_DIR}/${DB_STEM}.tzdb"
 
 if [ -n "${TENZZA_PROJECT_ROOT:-}" ] && [ -f "${TENZZA_PROJECT_ROOT}/tenzza/__init__.py" ]; then
     REPO_ROOT="$(cd "${TENZZA_PROJECT_ROOT}" && pwd)"
@@ -45,14 +61,135 @@ else
     PY="$(command -v python3)"
 fi
 
-if [ ! -f "${DB_PATH}" ]; then
+NEEDS_BUILD=0
+if [ "${TENZZA_TZDB_MODE}" -eq 1 ]; then
+    if [ ! -f "${DB_PATH}" ] || [ ! -f "${TZDB_PATH}" ]; then
+        NEEDS_BUILD=1
+    fi
+elif [ ! -f "${DB_PATH}" ]; then
+    NEEDS_BUILD=1
+fi
+
+if [ "${NEEDS_BUILD}" -eq 1 ]; then
     if [ ! -f "${PARQUET_PATH}" ]; then
         echo "load: source parquet not found: ${PARQUET_PATH}" >&2
         exit 1
     fi
 
     mkdir -p "$(dirname "${DB_PATH}")"
-    if [ "${ZERO_INGEST_PARQUET}" -eq 1 ]; then
+    if [ "${TENZZA_TZDB_MODE}" -eq 1 ]; then
+        "${SCRIPT_DIR}/stop" || true
+
+        "${PY}" - "${DB_PATH}" "${TZDB_PATH}" "${PARQUET_PATH}" "${SCRIPT_DIR}/create.sql" "${SCRIPT_DIR}/load.sql" "${REPO_ROOT}" "${TZDB_CODEC}" <<'PY'
+import ctypes
+import os
+import pathlib
+import re
+import sys
+import duckdb
+
+db_path, tzdb_path, parquet_path, create_sql_path, load_sql_path, repo_root, outer_codec = sys.argv[1:8]
+db_file = pathlib.Path(db_path)
+tzdb_file = pathlib.Path(tzdb_path)
+tmp_db = db_file.with_name(db_file.name + ".building")
+tmp_tzdb = tzdb_file.with_name(tzdb_file.name + ".building")
+for p in (tmp_db, pathlib.Path(str(tmp_db) + ".wal"), tmp_tzdb):
+    if p.exists():
+        p.unlink()
+
+ext_candidates = []
+for env_name in (
+    "TENZZA_EXTENSION_PATH",
+    "TENZZA_DUCKDB_EXTENSION",
+    "TQEX_EXTENSION_PATH",
+    "TQEX_DUCKDB_EXTENSION",
+):
+    val = os.environ.get(env_name, "").strip()
+    if val:
+        ext_candidates.append(pathlib.Path(val).expanduser())
+if repo_root:
+    rr = pathlib.Path(repo_root)
+    ext_candidates.append(rr / "duckdb_extension/build/release/extension/tqex_planner/tqex_planner.duckdb_extension")
+    ext_candidates.append(rr / "duckdb_extension/build/reldebug/extension/tqex_planner/tqex_planner.duckdb_extension")
+ext_path = None
+for cand in ext_candidates:
+    try:
+        res = cand.resolve()
+    except OSError:
+        continue
+    if res.is_file():
+        ext_path = res
+        break
+if ext_path is None:
+    raise FileNotFoundError(
+        "tqex_planner.duckdb_extension not found; build extension or set TENZZA_EXTENSION_PATH"
+    )
+
+# Export DuckDB Python wheel symbols globally before LOAD on Linux.
+if hasattr(os, "RTLD_NOLOAD") and hasattr(os, "RTLD_GLOBAL"):
+    from duckdb import duckdb as _duckdb_native
+    ctypes.CDLL(_duckdb_native.__file__, mode=os.RTLD_NOLOAD | os.RTLD_GLOBAL)
+
+create_sql = pathlib.Path(create_sql_path).read_text(encoding="utf-8")
+load_sql_raw = pathlib.Path(load_sql_path).read_text(encoding="utf-8").strip()
+resolved_parquet = str(pathlib.Path(parquet_path).resolve()).replace("'", "''")
+load_sql_sub = load_sql_raw.replace("'hits.parquet'", f"'{resolved_parquet}'")
+
+m_ins = re.match(r"^\s*INSERT\s+INTO\s+(\"[^\"]+\"|[^\s(;]+)\s*", load_sql_sub, flags=re.IGNORECASE)
+if m_ins:
+    table_name = m_ins.group(1).strip().strip('"')
+    select_sql = load_sql_sub[m_ins.end():].strip().rstrip(";").strip()
+else:
+    m_crt = re.search(r"CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(\"[^\"]+\"|[^\s(;]+)", create_sql, flags=re.IGNORECASE)
+    table_name = m_crt.group(1).strip().strip('"') if m_crt else db_file.stem
+    select_sql = load_sql_sub.rstrip(";").strip()
+
+load_threads = os.environ.get("BENCH_TQEX_LOAD_THREADS") or str(min(32, os.cpu_count() or 8))
+mem_gib = 8
+try:
+    pages = os.sysconf("SC_PHYS_PAGES")
+    pgsz = os.sysconf("SC_PAGE_SIZE")
+    if pages > 0 and pgsz > 0:
+        mem_gib = max(4, min(24, int((pages * pgsz * 0.30) // (1024 ** 3))))
+except Exception:
+    pass
+conn = duckdb.connect(
+    os.fspath(tmp_db),
+    config={
+        "threads": load_threads,
+        "memory_limit": f"{mem_gib}GB",
+        "allow_unsigned_extensions": "true",
+        "storage_compatibility_version": "latest",
+    },
+)
+try:
+    conn.execute(create_sql)
+    conn.execute("CHECKPOINT")
+    ext_sql = str(ext_path).replace("'", "''")
+    conn.execute(f"LOAD '{ext_sql}'")
+    conn.execute(
+        "SELECT * FROM tqex_write_tzdb(?, ?, ?, ?)",
+        [os.fspath(tmp_tzdb), table_name, select_sql, outer_codec],
+    ).fetchall()
+except Exception:
+    conn.close()
+    for p in (tmp_db, pathlib.Path(str(tmp_db) + ".wal"), tmp_tzdb):
+        if p.exists():
+            p.unlink()
+    raise
+conn.close()
+
+for p in (tmp_db, tmp_tzdb):
+    with open(p, "rb") as fh:
+        os.fsync(fh.fileno())
+os.replace(tmp_tzdb, tzdb_file)
+os.replace(tmp_db, db_file)
+PY
+
+        if [ -z "${RANDOM_SKIP_SYNC:-}" ]; then
+            sync
+        fi
+    elif [ "${ZERO_INGEST_PARQUET}" -eq 1 ]; then
         "${PY}" - "${DB_PATH}" "${PARQUET_PATH}" "${SCRIPT_DIR}/load_parquet.sql" <<'PY'
 import os
 import pathlib

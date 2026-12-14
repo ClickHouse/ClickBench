@@ -6,7 +6,7 @@
 
 - **Category**: `enthusiast`
 - **Tuning**: `"tuned": "no"` — default `mode="auto"`, zero custom tuning environment variables, standard DuckDB `create.sql` and `queries.sql` (byte-identical to `duckdb/`), zero query-ID lookup or query-result caching, full untruncated TSV result serialization included in every query timing.
-- **Durability & Lifecycle**: Uses `../lib/benchmark-common.sh` with `BENCH_DOWNLOAD_SCRIPT="download-hits-parquet-single"` and `BENCH_DURABLE=yes` (default `BENCH_STARTUP_TRIES=3`, `BENCH_CONCURRENT_CONNECTIONS=10`, `BENCH_CONCURRENT_DURATION=600`). `./load` ingests `hits.parquet` once into persistent `hits.db` on disk; every query restart drops OS page caches (`drop_caches=3`) and restarts `tenzza_http_server` without reloading data.
+- **Durability & Lifecycle**: Uses `../lib/benchmark-common.sh` with `BENCH_DOWNLOAD_SCRIPT="download-hits-parquet-single"` and `BENCH_DURABLE=yes` (default `BENCH_STARTUP_TRIES=3`, `BENCH_CONCURRENT_CONNECTIONS=10`, `BENCH_CONCURRENT_DURATION=600`). `./load` ingests `hits.parquet` once into TenzzaDB's default durable `.tzdb` v1 columnar storage (`hits.tzdb` + `hits.db` schema shell) on disk; every query restart drops OS page caches (`drop_caches=3`) and restarts `tenzza_http_server` without reloading data.
 
 ## Prerequisites
 
@@ -22,13 +22,13 @@
 - **Instance**: DigitalOcean GPU Droplet (`gpu-mi325x1-256gb-nyc2`)
 - **GPU**: 1× AMD Instinct MI325X 256 GB HBM3E (`gfx942`, 304 CUs), ROCm 10.0 / HIP 7.15
 - **Host**: 20 vCPU AMD EPYC 9575F, 157 GiB RAM, 5 TB DOSCRATCH NVMe, Ubuntu 24.04.5 LTS
-- **Measured Results (`2026-12-13`, full `lib/benchmark-common.sh`, `BENCH_DURABLE=yes`, `43/43` genuine `drop_caches=3`)**:
-  - **Load Time**: `24.283 s` (incl. `sync`; `data_size = 18,243,399,680 B` / `16.99 GiB`, `storage_compatibility_version='latest'`)
-  - **Startup Time**: `0.301 s` (median of 3 cold restarts with `drop_caches=3`)
-  - **Cold Total (43Q)**: `10.00 s` (`10.0040 s`, shifted geomean `164.89 ms`)
-  - **Hot Total (43Q, best of tries 2–3)**: `0.162 s` (`0.1622 s`, shifted geomean `3.55 ms`)
-  - **Concurrent QPS (10 connections × 600 s)**: `362.383 QPS` (`concurrent_error_ratio = 0.000`)
-- **Correctness**: 43/43 verified against live stock DuckDB 1.3.0 via 3-stage tie-aware SQL oracle (`0` mismatches, `0` fallbacks, `0` segment-scan fallbacks, zero-LibTorch `libtqex_rocm_fast.so`).
+- **Measured Results (`2026-12-14`, full `lib/benchmark-common.sh`, `BENCH_DURABLE=yes`, `43/43` genuine `drop_caches=3`)**:
+  - **Load Time**: `14.644 s` (incl. `sync`; `data_size = 9,307,590,055 B` / `8.67 GiB`, default `.tzdb` v1 columnar compression)
+  - **Startup Time**: `0.328 s` (median of 3 cold restarts with `drop_caches=3`)
+  - **Cold Total (43Q)**: `7.05 s` (`7.0538 s`, shifted geomean `118.05 ms`)
+  - **Hot Total (43Q, best of tries 2–3)**: `0.155 s` (`0.1549 s`, shifted geomean `3.40 ms`)
+  - **Concurrent QPS (10 connections × 600 s)**: `524.270 QPS` (`concurrent_error_ratio = 0.000`)
+- **Correctness**: 43/43 double-pass verified against live stock DuckDB 1.3.0 via 3-stage tie-aware SQL oracle (`86/86` checks, `0` mismatches, `0` fallbacks, zero-LibTorch `libtqex_rocm_fast.so`).
 
 ## Running the Benchmark
 
