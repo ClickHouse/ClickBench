@@ -209,7 +209,7 @@ footer { padding: 2rem 0; }
 <p class="intro muted">The average time of the runs of every query and its ratio to the best system's average; a failed run counts as 5× the slowest correct run of the query. Hover over a cell for the runs; click a query for its SQL, the translations and the outputs.</p></div>
 <table id="details"><thead><tr id="details_head"></tr></thead><tbody id="details_body"></tbody></table>
 <div class="stick-left"><h2>Production and Challenger Requirements</h2>
-<p class="intro muted">Two requirements of the Production category of ClickBench are checked by changing the queries: "changing benchmark queries does not lead to crashes or deadlocks" (no restarts of the system, no executions that lost the server, no timeouts) and "changing benchmark queries does not widen the performance gap to the baseline by more than two times compared to ClickHouse" (the gap to ClickHouse on these queries, the geomean of the ratios of the average times, over the gap of the hot runs in the main benchmark on the same machine). The Challenger requirement, "changing benchmark queries or data does not lead to crashes and does not widen the performance gap to the baseline by more than ten times compared to ClickHouse", is checked the same way, without the timeouts and with a widening of at most 10. The level is the highest category whose requirements the system passes; a system in a higher category is demoted.</p>
+<p class="intro muted">Two requirements of the Production category of ClickBench are checked by changing the queries: "changing benchmark queries does not lead to crashes or deadlocks" (no restarts of the system, no executions that lost the server, no timeouts) and "changing benchmark queries does not widen the performance gap to the baseline by more than two times compared to ClickHouse" (the gap to ClickHouse on these queries, the geomean of the ratios of the average times, over the gap of the hot runs in the main benchmark on the same machine). The Challenger requirement, "changing benchmark queries or data does not lead to crashes and does not widen the performance gap to the baseline by more than ten times compared to ClickHouse", is checked the same way, without the timeouts and with a widening of at most 10. The level is the highest category whose requirements the system passes; a system in a higher category is demoted. The gaps are measured to the <code>clickhouse</code> entry of the group; a group without it is compared with its only other entry of ClickHouse. Without a gap to compare, the widening is not measured, and a system that did not crash has no level.</p>
 <div id="production"></div></div>
 <div class="stick-left"><h2>Queries</h2></div>
 <div class="stick-left" id="queries"></div>
@@ -462,7 +462,8 @@ function renderProduction() {
             const badge = v.demote ? el("span", { class: "prod-badge prod-demote" }, "▼ demote to " + v.level)
                 : v.level === "production" ? el("span", { class: "prod-badge prod-pass" }, "✓ production")
                 : v.level === "challenger" ? el("span", { class: "prod-badge prod-mid" }, "◐ challenger")
-                : el("span", { class: "prod-badge prod-fail" }, "✗ enthusiast");
+                : v.level === "enthusiast" ? el("span", { class: "prod-badge prod-fail" }, "✗ enthusiast")
+                : el("span", { class: "prod-badge prod-mid" }, "– not assessed");
             const reason = v.reasons.join("; ");
             const verdict = el("td", { class: "prod-verdict prod-group-start" }, el("div", { class: "prod-verdict-line" }, badge,
                 reason ? el("div", { class: "prod-reason", title: reason }, reason) : null));
