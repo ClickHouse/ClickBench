@@ -11,7 +11,7 @@ A binding must not take the name of a built-in function, which it hides
 (`dd` is the day of the month). The built-in names:
 abs acos all alter and anti-join anti-mask any apply as asc asin asof-join
 assert-fact at atan avg avgs bin binr bot ceil cols concat cos count cov cross
-cut date datoms dd de del delete deltas desc dev dev_pop dict differ distinct
+cut date datoms dd de del delete deltas desc dev dict differ distinct
 div diverse dl-add-edb dl-eval dl-free dl-program dl-provenance dl-query
 dl-stratify do dow doy drop enlist env eval except exit exp fill fills filter
 find first fkeys flip floor fn fold fold-left fold-right fold-while format
