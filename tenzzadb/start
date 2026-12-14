@@ -2,42 +2,75 @@
 # Start the TQEX ClickBench HTTP server in the background.
 set -euo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PIDFILE="${BENCH_TQEX_PIDFILE:-server.pid}"
 LOGFILE="${BENCH_TQEX_LOGFILE:-server.log}"
 
 # Idempotent: if already running, leave it alone.
 if [ -f "${PIDFILE}" ]; then
-    existing_pid="$(cat "${PIDFILE}" 2>/dev/null || true)"
+    existing_pid=""
+    read -r existing_pid < "${PIDFILE}" 2>/dev/null || true
     if [ -n "${existing_pid}" ] && kill -0 "${existing_pid}" 2>/dev/null; then
         exit 0
     fi
     rm -f "${PIDFILE}"
 fi
 
-# Resolve TenzzaDB repo root (in-repo checkout or standalone drop-in clone).
-if [ -n "${TENZZA_PROJECT_ROOT:-}" ] && [ -f "${TENZZA_PROJECT_ROOT}/tenzza/__init__.py" ]; then
-    REPO_ROOT="$(cd "${TENZZA_PROJECT_ROOT}" && pwd)"
-elif [ -n "${TQEX_PROJECT_ROOT:-}" ] && [ -f "${TQEX_PROJECT_ROOT}/tqex/__init__.py" ]; then
-    REPO_ROOT="$(cd "${TQEX_PROJECT_ROOT}" && pwd)"
-elif [ -f "${SCRIPT_DIR}/../../tenzza/__init__.py" ] || [ -f "${SCRIPT_DIR}/../../tqex/__init__.py" ]; then
-    REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
-elif [ -f "${SCRIPT_DIR}/tenzzadb_repo/tenzza/__init__.py" ] || [ -f "${SCRIPT_DIR}/tenzzadb_repo/tqex/__init__.py" ]; then
-    REPO_ROOT="$(cd "${SCRIPT_DIR}/tenzzadb_repo" && pwd)"
-elif [ -f "${SCRIPT_DIR}/tqex_repo/tqex/__init__.py" ]; then
-    REPO_ROOT="$(cd "${SCRIPT_DIR}/tqex_repo" && pwd)"
+# Resolve SCRIPT_DIR via bash builtins on clean paths (zero subshell forks).
+_src="${BASH_SOURCE[0]}"
+if [[ "${_src}" == */* ]]; then
+    _dir="${_src%/*}"
+    [ -n "${_dir}" ] || _dir="/"
 else
-    REPO_ROOT=""
+    _dir="."
+fi
+while [[ "${_dir}" == */ && "${_dir}" != "/" ]]; do _dir="${_dir%/}"; done
+if [ "${_dir}" = "." ]; then
+    SCRIPT_DIR="${PWD}"
+elif [[ "${_dir}" == /* && "/${_dir}/" != *"/./"* && "/${_dir}/" != *"/../"* && "${_dir}" != *"//"* ]]; then
+    SCRIPT_DIR="${_dir}"
+elif [[ "${_dir}" != /* && "/${_dir}/" != *"/./"* && "/${_dir}/" != *"/../"* && "${_dir}" != *"//"* ]]; then
+    SCRIPT_DIR="${PWD%/}/${_dir}"
+else
+    SCRIPT_DIR="$(cd "${_dir}" && pwd)"
 fi
 
-if [ -n "${TQEX_PYTHON:-}" ]; then
-    PY="${TQEX_PYTHON}"
-elif [ -n "${REPO_ROOT}" ] && [ -x "${REPO_ROOT}/.venv/bin/python" ]; then
-    PY="${REPO_ROOT}/.venv/bin/python"
-elif [ -x "${SCRIPT_DIR}/.venv/bin/python" ]; then
-    PY="${SCRIPT_DIR}/.venv/bin/python"
+_resolve_dir() {
+    local p="$1"
+    while [[ "${p}" == */ && "${p}" != "/" ]]; do p="${p%/}"; done
+    if [[ "${p}" == /* && "/${p}/" != *"/./"* && "/${p}/" != *"/../"* && "${p}" != *"//"* ]]; then
+        REPO_ROOT="${p}"
+    else
+        REPO_ROOT="$(cd "${p}" && pwd)"
+    fi
+}
+
+# Resolve TenzzaDB repo root (in-repo checkout or standalone drop-in clone).
+if [ -n "${TENZZA_PROJECT_ROOT:-}" ] && [ -f "${TENZZA_PROJECT_ROOT}/tenzza/__init__.py" ]; then
+    _resolve_dir "${TENZZA_PROJECT_ROOT}"
+elif [ -n "${TQEX_PROJECT_ROOT:-}" ] && [ -f "${TQEX_PROJECT_ROOT}/tqex/__init__.py" ]; then
+    _resolve_dir "${TQEX_PROJECT_ROOT}"
+elif [ -f "${SCRIPT_DIR}/../../tenzza/__init__.py" ] || [ -f "${SCRIPT_DIR}/../../tqex/__init__.py" ]; then
+    _p1="${SCRIPT_DIR%/*}"
+    if [ ! -L "${SCRIPT_DIR}" ] && [ -n "${_p1}" ] && [ ! -L "${_p1}" ]; then
+        _p2="${_p1%/*}"
+        REPO_ROOT="${_p2:-/}"
+    else
+        REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+    fi
+elif [ -f "${SCRIPT_DIR}/tenzzadb_repo/tenzza/__init__.py" ] || [ -f "${SCRIPT_DIR}/tenzzadb_repo/tqex/__init__.py" ]; then
+    if [ ! -L "${SCRIPT_DIR}/tenzzadb_repo" ]; then
+        REPO_ROOT="${SCRIPT_DIR}/tenzzadb_repo"
+    else
+        REPO_ROOT="$(cd "${SCRIPT_DIR}/tenzzadb_repo" && pwd)"
+    fi
+elif [ -f "${SCRIPT_DIR}/tqex_repo/tqex/__init__.py" ]; then
+    if [ ! -L "${SCRIPT_DIR}/tqex_repo" ]; then
+        REPO_ROOT="${SCRIPT_DIR}/tqex_repo"
+    else
+        REPO_ROOT="$(cd "${SCRIPT_DIR}/tqex_repo" && pwd)"
+    fi
 else
-    PY="$(command -v python3)"
+    REPO_ROOT=""
 fi
 
 if [ -n "${REPO_ROOT}" ]; then
@@ -45,7 +78,12 @@ if [ -n "${REPO_ROOT}" ]; then
     export PYTHONPATH="${REPO_ROOT}${PYTHONPATH:+:${PYTHONPATH}}"
 fi
 
-[[ "${PIDFILE}" == */* ]] && mkdir -p "${PIDFILE%/*}"; [[ "${LOGFILE}" == */* ]] && mkdir -p "${LOGFILE%/*}"
+if [[ "${PIDFILE}" == */* && -n "${PIDFILE%/*}" && ! -d "${PIDFILE%/*}" ]]; then
+    mkdir -p "${PIDFILE%/*}"
+fi
+if [[ "${LOGFILE}" == */* && -n "${LOGFILE%/*}" && ! -d "${LOGFILE%/*}" ]]; then
+    mkdir -p "${LOGFILE%/*}"
+fi
 
 SERVER_MODE="${BENCH_TQEX_SERVER:-auto}"
 CPP_SERVER_BIN=""
@@ -60,6 +98,15 @@ if { [ "${SERVER_MODE}" = "auto" ] || [ "${SERVER_MODE}" = "cpp" ]; } && [ -n "$
     TENZZA_REQUIRE_NATIVE="${TQEX_CLICKBENCH_REQUIRE_NATIVE:-0}" \
     "${CPP_SERVER_BIN}" >"${LOGFILE}" 2>&1 </dev/null &
 else
+    if [ -n "${TQEX_PYTHON:-}" ]; then
+        PY="${TQEX_PYTHON}"
+    elif [ -n "${REPO_ROOT}" ] && [ -x "${REPO_ROOT}/.venv/bin/python" ]; then
+        PY="${REPO_ROOT}/.venv/bin/python"
+    elif [ -x "${SCRIPT_DIR}/.venv/bin/python" ]; then
+        PY="${SCRIPT_DIR}/.venv/bin/python"
+    else
+        PY="$(command -v python3)"
+    fi
     nohup "${PY}" "${SCRIPT_DIR}/server.py" >"${LOGFILE}" 2>&1 </dev/null &
 fi
 echo $! > "${PIDFILE}"
