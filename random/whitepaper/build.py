@@ -5,11 +5,10 @@ of its systems as a report (HTML and PDF) and as a presentation (HTML).
   build.py <random/results/YYYYMMDD/group.json> [--output dir]
       [--formats html,pdf,slides | commentary] [--commentary file | --no-commentary]
       [--logs-file file | --no-logs] [--sink URL] [--publish]
-  build.py --pending [--days 7] [--built file] [--group id]
-      Prints, as JSON, the groups that are finished and have no whitepaper yet
-      (--built: a file with the names of the markers of the whitepapers that
-      exist, see find-groups.sh), or the group with the given id, or with an
-      id that starts so, whatever its state.
+  build.py --pending [--days 7] [--group id]
+      Prints, as JSON, the groups of the last days that are finished (which
+      of them have a whitepaper already, find-groups.sh knows), or the group
+      with the given id, or with an id that starts so, whatever its state.
 
 The group file is the one that collect-results.py stores. Three documents
 are written, each one self-contained file:
@@ -72,6 +71,15 @@ def note(text):
     print(text, file=sys.stderr)
 
 
+def warn(text, file=None):
+    """A note that a run of a workflow shows on its page as well."""
+    note(text)
+    if os.environ.get("GITHUB_ACTIONS"):
+        # One line; "%" starts an escape in a workflow command.
+        line = " ".join(text.split()).replace("%", "%25")
+        print(f"::warning{f' file={file}' if file else ''}::{line}", file=sys.stderr)
+
+
 def fetch_logs(sink, group):
     """The logs that the machines of the group sent: [{system, machine, cloud, t, content}]."""
     if not re.fullmatch(check.GROUP, group):
@@ -114,7 +122,10 @@ def attempts(rows):
         status = LOG_STATUS.search(content)
         if status:
             entry["exit"], entry["seconds"] = int(status.group(1)), int(status.group(2))
-            entry["start"] = received - datetime.timedelta(seconds=entry["seconds"])
+            try:
+                entry["start"] = received - datetime.timedelta(seconds=entry["seconds"])
+            except OverflowError:
+                continue
         out.append(entry)
     return out
 
@@ -146,11 +157,13 @@ def log_links(rows, group):
 
 
 def install_excerpts(rows):
-    """{system: the install part of its run log}, of the attempt that counts."""
+    """{system: the install part of its run log}, of the attempt that counts:
+    of the log that the report links to. A log without the last line of a
+    run (machine "") is not the log of a machine."""
     import prose
     out = {}
-    for (system, _, kind), entry in sorted(latest_logs(rows).items(), key=lambda item: item[0]):
-        if kind == "run":
+    for (system, machine, kind), entry in sorted(latest_logs(rows).items(), key=lambda item: item[0]):
+        if kind == "run" and machine:
             excerpt = prose.install_excerpt(entry["content"])
             if excerpt:
                 out.setdefault(system, excerpt)
@@ -179,16 +192,16 @@ def stored():
     for path in sorted(glob.glob(os.path.join(RANDOM_DIR, "results", "*", "*.json"))):
         try:
             group = data.load(path)
-        except (ValueError, RecursionError) as e:
-            note(f"whitepaper: {os.path.relpath(path, os.path.dirname(RANDOM_DIR))} is left out: {str(e)[:300]}")
+        except ValueError as e:
+            file = os.path.relpath(path, os.path.dirname(RANDOM_DIR))
+            warn(f"whitepaper: {file} fails the check, so no whitepaper is written of it: {str(e)[:300]}", file)
             continue
         if group["systems"]:
             yield path, group
 
 
-def pending(days, built):
-    """The groups of the last days that are finished and not in `built`
-    (the names of the markers of the whitepapers that exist)."""
+def pending(days):
+    """The groups of the last days that are finished."""
     now = datetime.datetime.now(datetime.timezone.utc)
     out = []
     for path, group in stored():
@@ -203,9 +216,7 @@ def pending(days, built):
         waiting = [m for m in group.get("missing", []) if m.get("pending") or not m.get("machine")]
         if waiting and age < datetime.timedelta(hours=FINISHED_AFTER_HOURS):
             continue
-        item = entry(path, group)
-        if item["marker"] not in built:
-            out.append(item)
+        out.append(entry(path, group))
     return out
 
 
@@ -232,16 +243,11 @@ def main():
     parser.add_argument("--publish", action="store_true")
     parser.add_argument("--pending", action="store_true")
     parser.add_argument("--days", type=int, default=7)
-    parser.add_argument("--built")
     parser.add_argument("--group", dest="named")
     args = parser.parse_args()
 
     if args.pending:
-        built = set()
-        if args.built:
-            with open(args.built) as f:
-                built = {line.strip() for line in f if line.strip()}
-        print(json.dumps(named(args.named) if args.named else pending(args.days, built)))
+        print(json.dumps(named(args.named) if args.named else pending(args.days)))
         return
     if not args.group:
         parser.error("the group file is required")

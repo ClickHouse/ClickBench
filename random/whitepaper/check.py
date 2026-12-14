@@ -11,9 +11,16 @@ not listed here does not reach them.
 
   conform(group)    the checked copy of a loaded group file
 
-The names, numbers and identifiers are restricted to their form. The free
-texts (SQL, descriptions, error messages) are restricted in length and may
-not have control characters; they are escaped where they are shown.
+The names, numbers and identifiers are restricted to their form, and so are
+the texts that the launcher wrote (SQL, descriptions): a file where they are
+not of that form is refused. The texts that a machine sent (the error
+messages, the beginning of a wrong output) can have anything, as the systems
+print anything: they are not refused but cleaned - the color codes are
+removed, a control character becomes U+FFFD, a long text is cut. All the
+texts are escaped where they are shown.
+
+A field that the documents do not use is not listed, so that it cannot be
+the reason to refuse a file.
 """
 
 import math
@@ -35,13 +42,18 @@ GROUP = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 DATE = r"[0-9]{4}-[0-9]{2}-[0-9]{2}"
 MACHINE = r"[a-z0-9][a-z0-9.-]{1,30}"
 DIRECTORY = r"[a-z0-9][a-z0-9_.-]{0,63}"
-QUERY_ID = r"[a-z][a-z0-9_]{0,15}"
+# As the launcher numbers them. An id is also an anchor of the report.
+QUERY_ID = r"q[0-9]{3,6}"
 LAUNCH_URL = r"https://github\.com/[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}/actions/runs/[0-9]{1,20}"
 
 # What a free text may not have: the control characters except the tab and
 # the line breaks, the Unicode line separators and the controls of the text
-# direction, which make a text read differently from what it is.
-UNSAFE_FREE = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f  ‎‏‪-‮⁦-⁩]")
+# direction, which make a text read differently from what it is, and half of
+# a surrogate pair, which cannot be written as UTF-8.
+UNSAFE_FREE = re.compile(
+    "[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069\ud800-\udfff]")
+COLOR_CODE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
+REPLACEMENT = "\ufffd"
 
 
 def fail(where, what):
@@ -70,8 +82,18 @@ def choice(*values):
 def name(max_length):
     """A name: plain text of one line (result_checks.is_plain_text)."""
     def check(value, where):
-        if not result_checks.is_plain_text(value, max_length) or not value.strip():
+        if not result_checks.is_plain_text(value, max_length) or not value.strip() or UNSAFE_FREE.search(value):
             fail(where, f"expected a name of up to {max_length} characters, got {describe(value)}")
+        return value
+    return check
+
+
+def line(max_length):
+    """A text of one line of any content: it is escaped where it is shown."""
+    def check(value, where):
+        if not isinstance(value, str) or not value.strip() or len(value) > max_length \
+                or UNSAFE_FREE.search(value) or re.search(r"[\t\n\r]", value):
+            fail(where, f"expected a line of up to {max_length} characters, got {describe(value)}")
         return value
     return check
 
@@ -85,10 +107,24 @@ def free(max_length):
     return check
 
 
+def message(max_length):
+    """A text that a machine sent - an error of a system, a part of its
+    output: cleaned, not refused. See the top of the file."""
+    def check(value, where):
+        if not isinstance(value, str):
+            fail(where, f"expected a text, got {describe(value)}")
+        # Cut before it is looked at: the text can be of any length.
+        text = UNSAFE_FREE.sub(REPLACEMENT, COLOR_CODE.sub("", value[:4 * max_length]))
+        return text if len(text) <= max_length else text[:max_length - 1] + "…"
+    return check
+
+
 def number(minimum=0, maximum=None, integer=False):
     def check(value, where):
+        # isfinite is asked only of a float: of an integer of hundreds of digits it raises.
         if isinstance(value, bool) or not isinstance(value, int if integer else (int, float)) \
-                or not math.isfinite(value) or value < minimum or (maximum is not None and value > maximum):
+                or (isinstance(value, float) and not math.isfinite(value)) \
+                or value < minimum or (maximum is not None and value > maximum):
             kind = "an integer" if integer else "a number"
             fail(where, f"expected {kind} from {minimum}{'' if maximum is None else f' to {maximum}'}, got {describe(value)}")
         return value
@@ -152,42 +188,39 @@ def describe(value):
 
 SECONDS = number(0, 10 * result_checks.MAX_SECONDS)
 COUNT = number(0, 10 ** 9, integer=True)
-BYTES = number(0, 10 ** 15, integer=True)
+BYTES = number(0, 10 ** 15)
 QUERY = pattern(QUERY_ID)
 SQL = free(20000)
 TRANSLATIONS = (mapping(QUERY, optional(SQL), 1000), dict)
 
 RUN = record(
     {"id": QUERY, "repeat": number(1, 100, integer=True), "status": choice(*STATUSES), "time": SECONDS},
-    {"start": SECONDS, "reported_time": SECONDS, "detail": free(2000), "output": free(10000)})
+    {"detail": message(2000), "output": message(10000)})
 
 SYSTEM = record(
-    {"directory": pattern(DIRECTORY), "system": name(100), "machine": pattern(MACHINE),
+    {"directory": pattern(DIRECTORY), "machine": pattern(MACHINE),
      "total_time": SECONDS, "counts": mapping(choice(*STATUSES), COUNT, len(STATUSES)),
      "runs": array(RUN, 100000)},
-    {"commit": pattern(r"[0-9a-f]{7,40}"), "branch": pattern(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,199}"),
-     "repo": pattern(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}"),
+    {"system": name(100), "commit": pattern(r"[0-9a-f]{7,40}"),
      "tags": (array(name(60), 50), list), "proprietary": choice("yes", "no"), "tuned": choice("yes", "no"),
      "translator": name(100), "translations": TRANSLATIONS,
-     "penalized_time": SECONDS, "load_time": SECONDS, "geomean": number(0, 10 ** 9), "error_rate": number(0, 1),
-     "data_size": BYTES, "data_size_after": BYTES, "restarts": COUNT, "revalidated": boolean,
+     "load_time": SECONDS, "data_size": BYTES, "restarts": COUNT,
      "reference": (mapping(QUERY, record({"status": choice(*STATUSES)}, {"time": SECONDS}), 1000), dict)})
 
 MISSING = record(
-    {"directory": pattern(DIRECTORY), "error": free(5000)},
+    {"directory": pattern(DIRECTORY), "error": message(5000)},
     {"machine": pattern(MACHINE), "pending": boolean, "translator": name(100), "translations": TRANSLATIONS})
 
 GAP = number(-10 ** 9, 10 ** 9)
 VERDICT = record(
     {"machine": pattern(MACHINE), "directory": pattern(DIRECTORY), "passes": boolean},
-    {"category": pattern(r"[a-z]{1,20}"), "level": pattern(r"[a-z]{1,20}"), "challenger_passes": boolean,
-     "demote": boolean, "reasons": (array(free(1000), 50), list), "challenger_reasons": (array(free(1000), 50), list),
+    {"category": pattern(r"[a-z][a-z0-9_-]{0,29}"), "level": pattern(r"[a-z][a-z0-9_-]{0,29}"),
+     "reasons": (array(message(1000), 50), list),
      "crashed": COUNT, "restarts": COUNT, "timeouts": COUNT,
-     "random_gap": GAP, "standard_gap": GAP, "widening": GAP, "standard_date": pattern(DATE)})
+     "random_gap": GAP, "standard_gap": GAP, "widening": GAP})
 
 GENERATION = record({}, {"model": name(100), "generated": COUNT, "valid": COUNT,
-                          "rejected": (mapping(name(80), COUNT, 100), dict),
-                          "coverage": (mapping(pattern(r"[a-z0-9_]{1,40}"), COUNT, 100), dict)})
+                          "rejected": (mapping(line(300), COUNT, 1000), dict)})
 
 GROUP_FILE = record(
     {"group": pattern(GROUP), "date": pattern(DATE),

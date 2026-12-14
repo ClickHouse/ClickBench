@@ -22,11 +22,13 @@ import re
 INDENT = 4
 
 # A comment, a string or a quoted name that the source does not close runs to
-# its end (\Z): so every character is looked at once, whatever the source is.
+# its end (\Z), a string also when the source ends with a lone backslash: so
+# no alternative fails after it has read far, and every character is looked
+# at once, whatever the source is.
 TOKEN = re.compile(r"""
     (?P<space>\s+)
   | (?P<comment>--[^\n]*|/\*(?:[^*]|\*(?!/))*(?:\*/|\Z))
-  | (?P<string>'(?:[^'\\]|\\.|'')*(?:'|\Z))
+  | (?P<string>'(?:[^'\\]|\\.|'')*(?:'|\\?\Z))
   | (?P<quoted>"(?:[^"]|"")*(?:"|\Z)|`[^`]*(?:`|\Z))
   | (?P<number>(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)
   | (?P<word>[^\W\d]\w*)

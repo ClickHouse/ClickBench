@@ -27,6 +27,7 @@ import json
 import os
 import re
 import sys
+import unicodedata
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
@@ -42,8 +43,10 @@ LOG_EXCERPT = 5000
 MAX_TEXT = 4000
 # What a commentary may not have: a link in any notation, and markup. The
 # documents escape the commentary, so this is about what a reader is told.
-LINK_OR_MARKUP = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://|\bwww\.|\bjavascript:|<[A-Za-z/!?]", re.I)
-VERSION = re.compile(r"[0-9A-Za-z][0-9A-Za-z._+-]{0,39}")
+LINK_OR_MARKUP = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://|(?<![\w/:])//\w|\bwww\.|"
+                            r"\b(?:javascript|vbscript|data|mailto|file):(?=\S)|<[A-Za-z/!?]", re.I)
+# A version has a digit: a word of the line is not one.
+VERSION = re.compile(r"(?=[^0-9]*[0-9])[0-9A-Za-z][0-9A-Za-z._+-]{0,39}")
 
 SYSTEM = """You write the analytical commentary of a benchmark whitepaper. The whitepaper compares analytical \
 database systems on Randomized ClickBench: random SQL queries written by a language model, on a random dataset, the \
@@ -297,6 +300,13 @@ def texts(prose):
     return out
 
 
+def invisible(text):
+    """Whether the text has a character that is not seen: a format control
+    (a zero-width space, a mark of the text direction), a private or an
+    unassigned one. A commentary has no use for them."""
+    return any(unicodedata.category(c) in ("Cf", "Co", "Cn", "Cs") for c in text)
+
+
 def shape_problems(prose):
     """What is wrong with the types of a commentary. The other checks, and
     the documents, read a commentary only when this is empty."""
@@ -414,7 +424,7 @@ def problems(prose, m, digest_text, excerpts):
             continue
         for q in set(re.findall(r"\bq\d{3,}\b", text)) - ids:
             bad.append(f"{where} names the query {q}, which is not in the group")
-        if LINK_OR_MARKUP.search(text) or check.UNSAFE_FREE.search(text):
+        if LINK_OR_MARKUP.search(text) or check.UNSAFE_FREE.search(text) or invisible(text):
             bad.append(f"{where} has a URL, markup or a control character; write plain text")
         unknown = unknown_numbers(text, known)
         if unknown:

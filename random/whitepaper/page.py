@@ -91,10 +91,11 @@ def table(head, rows, cls="", caption=None, foot=None):
 
 
 def css_string(text):
-    """A text as the content of a CSS string: everything but letters, digits
-    and spaces is written as an escape, so it can end neither the string nor
-    the <style> element."""
-    return "".join(c if c.isascii() and (c.isalnum() or c == " ") else f"\\{ord(c):06x}" for c in str(text))
+    """A text as the content of a CSS string: everything but letters and
+    digits is written as an escape, so it can end neither the string nor the
+    <style> element. The space too: one space after an escape is a part of
+    the escape."""
+    return "".join(c if c.isascii() and c.isalnum() else f"\\{ord(c):06x}" for c in str(text))
 
 
 def num(value):

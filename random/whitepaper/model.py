@@ -68,7 +68,12 @@ def load(path):
     """The group file, checked: only what check.py knows, in the form it
     knows, reaches the documents. Raises check.Invalid (a ValueError)."""
     with open(path, encoding="utf-8") as f:
-        return check.conform(result_checks.loads_strict(f.read()))
+        text = f.read()
+    try:
+        return check.conform(result_checks.loads_strict(text))
+    except (RecursionError, ArithmeticError) as e:
+        # A file nested too deep, a number too large for a float: not a group file either.
+        raise check.Invalid(f"{type(e).__name__}: {e}") from e
 
 
 def seconds(t):
@@ -195,10 +200,10 @@ def machine_model(group, machine):
         out.append({
             "directory": s["directory"], "name": s.get("system") or s["directory"],
             "tags": s.get("tags") or [], "proprietary": s.get("proprietary") == "yes", "tuned": s.get("tuned") == "yes",
-            "commit": s.get("commit"), "repo": s.get("repo"), "branch": s.get("branch"),
+            "commit": s.get("commit"),
             "translator": s.get("translator"),
             "load_time": s.get("load_time"), "data_size": s.get("data_size"),
-            "total_time": s["total_time"], "penalized_time": s.get("penalized_time"),
+            "total_time": s["total_time"],
             "geomean": geomeans.get(s["directory"]),
             "counts": counts, "executions": total, "failures": sum(counts[x] for x in FAILED),
             "restarts": s.get("restarts", 0),
@@ -290,7 +295,7 @@ def build(group):
     """The model of a group:
 
       group, date, rows, repeats, parallel, query_timeout, seed, clickhouse_version
-      generation    how the queries were made: model, generated, valid, rejected, coverage
+      generation    how the queries were made: model, generated, valid, rejected
       queries       [{id, sql, features, description}]
       machines      [machine_model], by the machine type
       names         {directory: name of the system}
@@ -331,9 +336,10 @@ def build(group):
 
 
 def launch_url(group):
-    """The run of the workflow that launched the group, if the file has it."""
+    """The run of the workflow that launched the group, if the file has it:
+    a run of this repository, not of any other one."""
     url = group.get("launch_url")
-    return url if isinstance(url, str) and re.fullmatch(check.LAUNCH_URL, url) else None
+    return url if isinstance(url, str) and re.fullmatch(re.escape(REPOSITORY) + r"/actions/runs/[0-9]{1,20}", url) else None
 
 
 def fingerprint(group):

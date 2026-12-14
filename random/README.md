@@ -210,13 +210,21 @@ documents are published, so nothing of a group is trusted:
   launched: the launcher workflow leaves an artifact named
   `random-group-<group>`, and a group without it (one launched from a
   checkout, or one that exists only as rows in the sink) gets a whitepaper
-  only when somebody runs the workflow with its id.
+  only when somebody runs the workflow with its id. The record proves the
+  launch, not the results: they are rows of the same sink, they are not
+  signed, and a row that somebody else added for a launched group is taken
+  like the row of a machine. Every such row is a new state of the results,
+  so a group gets five whitepapers by itself and more only by its id.
 - The group file is checked before anything is made of it
   (`whitepaper/check.py`): the documents are built from a copy that has the
-  known fields only, each of its type and form - numbers are numbers, the
-  identifiers, hashes and names have their form, the free texts (SQL,
-  descriptions, error messages) are limited in length and are escaped where
-  they are shown. A file that fails the check gets no whitepaper.
+  fields they use only, each of its type and form - numbers are numbers, the
+  identifiers, hashes and names have their form, the SQL and the
+  descriptions are limited in length and have no control characters. A file
+  that fails the check gets no whitepaper, and a warning on the page of the
+  run. The texts that the machines sent (the errors of the systems, the
+  beginning of a wrong output) are not a reason to refuse a file: the color
+  codes are removed from them, a control character is replaced, a long text
+  is cut. All the texts are escaped where they are shown.
 - The key of the model provider is given only to the step that asks the
   model. The step that renders the documents has no secrets, and the PDF
   renderer may fetch nothing: neither a file of the runner nor a URL.
@@ -280,9 +288,11 @@ the translations of a system back from this file, in the form that
 from the sink.
 
 The workflow **Collect the randomized benchmark results** runs every hour. It
-writes again the files of the groups with new results in the sink
+writes again the files of the groups with new results or logs in the sink
 (`collect-results.py`) and publishes them with a pull request that is merged
-(`collect-new-results.sh`), as the collector of JSONBench does.
+(`collect-new-results.sh`), as the collector of JSONBench does. A group with
+a row in the sink that is not what a machine sends is left as it is stored,
+with a warning on the page of the run; the other groups are collected.
 
 ## Adding a system
 

@@ -20,7 +20,11 @@ run-name: "Randomized benchmark whitepaper${{ inputs.group && format(': {0}', in
 # writes by itself only about the groups that the launcher workflow of this
 # repository started (it leaves an artifact named after the group); any other
 # group gets a whitepaper when somebody runs this workflow with its id. The
-# group file is checked before it is used (random/whitepaper/check.py).
+# results of a launched group are rows of that sink too, and a new row is a
+# new state of the results: a group gets five whitepapers by itself, and
+# more only by its id. The group file is checked before it is used
+# (random/whitepaper/check.py); a file that fails the check gets a warning
+# on the page of the run and no whitepaper.
 #
 # The commentary of the documents is written by a language model, so the
 # workflow needs the key of a model provider; the numbers, the tables and the
@@ -132,6 +136,7 @@ jobs:
           overwrite: true
           if-no-files-found: error
 
+      # find-groups.sh counts the whitepapers of a group by the name of this artifact.
       - id: pdf
         uses: actions/upload-artifact@v7
         with:
