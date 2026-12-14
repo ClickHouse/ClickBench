@@ -1,0 +1,18 @@
+#!/bin/bash
+# Stop the server and wait for the process to exit. The shared driver also
+# polls ./check until it fails; waiting here makes the cold cycle deterministic
+# for a server that holds a large snapshot.
+set -e
+cd "$(dirname "$0")"
+port="${PORT:-5432}"
+if [[ -f server.pid ]]; then
+    pid="$(cat server.pid)"
+    kill "$pid" 2>/dev/null || true
+    for _ in $(seq 1 120); do
+        kill -0 "$pid" 2>/dev/null || break
+        sleep 0.5
+    done
+    rm -f server.pid
+fi
+pkill -f "zhdb serve.*--port=$port" 2>/dev/null || true
+touch stopped_once

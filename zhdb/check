@@ -1,0 +1,15 @@
+#!/bin/bash
+set -e
+cd "$(dirname "$0")"
+if [[ ! -f server.pid ]]; then
+    # Before the snapshot exists the driver is still in its install/download
+    # phase; report ready. Once a server has been started at least once, a
+    # missing pid means the cold cycle's stop really took effect.
+    [[ -f started_once || -f stopped_once ]] && exit 1
+    exit 0
+fi
+port="${PORT:-5432}"
+PGSSLMODE=disable PGCONNECT_TIMEOUT=5 \
+    # Wait until the snapshot table is actually queryable; SELECT 1 alone can
+# succeed while the server is still opening a large snapshot.
+psql -X -q -h 127.0.0.1 -p "$port" -U postgres -d postgres -tAc "SELECT 1 FROM hits LIMIT 1" >/dev/null

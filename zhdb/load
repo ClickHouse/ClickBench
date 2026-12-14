@@ -1,0 +1,46 @@
+#!/bin/bash
+# Load the official ClickBench TSV into a durable zhdb snapshot.
+#
+# schema.tsv holds the `#schema:` header (105 columns) that the columnar loader
+# needs; the official hits.tsv has no header. The loader wants a seekable input,
+# so the two are concatenated into a temporary file. On a fresh 500 GB
+# ClickBench volume the peak is about 14 GB (compressed) + 70 GB (TSV) +
+# 70 GB (combined) + the snapshot.
+set -euo pipefail
+cd "$(dirname "$0")"
+
+if [[ "${SKIP_LOAD:-0}" = "1" && -f hits.zdb ]]; then
+    echo "load: reusing the existing hits.zdb"
+    exit 0
+fi
+if [[ ! -f hits.tsv ]]; then
+    echo "load: hits.tsv is missing (did the download script run?)" >&2
+    exit 1
+fi
+
+rm -f hits.zdb hits105.tsv started_once stopped_once
+export ZHDB_COL_LOAD=1
+# 100M x 105 columns is 10.5B values. streamcopy parses row parts and
+# assembles the snapshot one column at a time, keeping the load within 30 GiB.
+export ZHDB_NO_ONEPASS2="${ZHDB_NO_ONEPASS2:-1}"
+# The snapshot is ~10 GB at 100M rows; a 64 GiB sparse mapping is plenty and
+# leaves headroom for the loader's scratch buffers on a 30 GiB machine.
+export ZHDB_MMAP_LOAD="${ZHDB_MMAP_LOAD:-256G}"
+
+echo "load: combining schema.tsv + hits.tsv"
+cat schema.tsv hits.tsv > hits105.tsv
+echo "load: writing hits.zdb"
+if [[ "${ZHDB_STREAM_COPY:-1}" = "1" ]]; then
+    ZHDB_STREAM_ROWS="${ZHDB_STREAM_ROWS:-500000}" \
+    ZHDB_STREAM_JOBS="${ZHDB_STREAM_JOBS:-2}" \
+        ./zhdb streamcopy hits105.tsv hits.zdb
+else
+    ./zhdb copy hits105.tsv hits.zdb
+fi
+rm -f hits105.tsv
+sync
+
+if [[ "${KEEP_TSV:-0}" != "1" ]]; then
+    rm -f hits.tsv
+fi
+echo "load: wrote $(stat -c %s hits.zdb) bytes"

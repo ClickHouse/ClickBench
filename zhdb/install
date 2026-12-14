@@ -1,0 +1,92 @@
+#!/bin/bash
+# Install zhdb for ClickBench.
+#
+# Two paths:
+#   1. A prebuilt ./zhdb placed next to this script is used as-is. This is what
+#      the recorded runs use, so the exact binary is reproducible from the
+#      release tarball or the commit below.
+#   2. Otherwise build from source: install the build dependencies, fetch Zig
+#      0.17.0 for this architecture, clone the repository at ZHDB_REF and run
+#      `zig build --release=fast`.
+#
+# Override with:
+#   ZHDB_REPO   git remote (default https://github.com/donge/zhdb)
+#   ZHDB_REF    commit/tag to build (default: the commit this harness targets)
+#   ZIG_VERSION Zig release (default 0.17.0)
+#   ZHDB_REBUILD=1 force a rebuild even if ./zhdb exists
+set -euo pipefail
+cd "$(dirname "$0")"
+
+if [[ -x ./zhdb && "${ZHDB_REBUILD:-0}" != "1" ]]; then
+    echo "install: using the existing ./zhdb"
+    exit 0
+fi
+
+sudo_cmd=()
+if [[ "$(id -u)" -ne 0 ]]; then
+    sudo_cmd=(sudo)
+fi
+
+need=()
+command -v psql >/dev/null 2>&1 || need+=(postgresql-client)
+command -v git  >/dev/null 2>&1 || need+=(git)
+command -v curl >/dev/null 2>&1 || need+=(curl)
+command -v xz   >/dev/null 2>&1 || need+=(xz-utils)
+if [[ ! -e /usr/include/unicode/utypes.h ]]; then
+    need+=(libicu-dev libzstd-dev)
+fi
+if ((${#need[@]})); then
+    if command -v apt-get >/dev/null 2>&1; then
+        "${sudo_cmd[@]}" apt-get update
+        "${sudo_cmd[@]}" apt-get install -y --no-install-recommends "${need[@]}"
+    elif command -v dnf >/dev/null 2>&1; then
+        "${sudo_cmd[@]}" dnf install -y postgresql libicu-devel libzstd-devel git curl xz
+    else
+        echo "install: unsupported package manager; install ${need[*]} manually" >&2
+        exit 1
+    fi
+fi
+
+ZHDB_REPO="${ZHDB_REPO:-https://github.com/donge/zhdb}"
+# Pinned to the commit the ClickBench numbers were produced from. Update it
+# together with the results file when the engine changes.
+ZHDB_REF="${ZHDB_REF:-clickbench-20261214}"
+ZIG_VERSION="${ZIG_VERSION:-0.17.0}"
+
+case "$(uname -m)" in
+    aarch64|arm64) zig_arch=aarch64 ;;
+    x86_64|amd64)  zig_arch=x86_64 ;;
+    *) echo "install: unsupported architecture $(uname -m)" >&2; exit 1 ;;
+esac
+
+work="$(pwd)/.zhdb-build"
+mkdir -p "$work"
+
+if ! command -v zig >/dev/null 2>&1; then
+    zig_dir="$work/zig-$zig_arch-linux-$ZIG_VERSION"
+    if [[ ! -x "$zig_dir/zig" ]]; then
+        echo "install: downloading Zig $ZIG_VERSION for $zig_arch"
+        curl -fL \
+            "https://ziglang.org/download/$ZIG_VERSION/zig-$zig_arch-linux-$ZIG_VERSION.tar.xz" \
+            -o "$work/zig.tar.xz"
+        tar -C "$work" -xJf "$work/zig.tar.xz"
+        rm -f "$work/zig.tar.xz"
+    fi
+    export PATH="$zig_dir:$PATH"
+fi
+
+src="$work/zhdb-src"
+if [[ ! -d "$src/.git" ]]; then
+    echo "install: cloning $ZHDB_REPO"
+    git clone --recurse-submodules "$ZHDB_REPO" "$src"
+fi
+git -C "$src" fetch --all --tags --quiet
+git -C "$src" checkout --quiet --recurse-submodules "$ZHDB_REF"
+
+echo "install: building $ZHDB_REF"
+(cd "$src" && zig build --release=fast)
+cp "$src/zig-out/bin/zhdb" ./zhdb
+chmod +x ./zhdb
+
+./zhdb query "select 1" >/dev/null
+echo "install: zhdb is ready at $(pwd)/zhdb"

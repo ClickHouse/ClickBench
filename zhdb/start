@@ -1,0 +1,18 @@
+#!/bin/bash
+# Start the server. Before ./load has produced hits.zdb the server comes up
+# empty (the driver starts the system before downloading/loading); after the
+# load every start opens the durable snapshot.
+set -e
+cd "$(dirname "$0")"
+export ZHDB_PROJECT="${ZHDB_PROJECT:-$(cat projected-columns.txt)}"
+rm -f server.pid
+port="${PORT:-5432}"
+# A leftover server from an interrupted run would keep the port and make every
+# check/query hit the wrong (empty) snapshot. Clear the port first.
+pkill -f "zhdb serve.*--port=$port" 2>/dev/null || true
+sleep 1
+if [[ -f hits.zdb ]]; then
+    nohup ./zhdb serve --db=hits.zdb --port="$port" >server.log 2>&1 &
+    echo $! > server.pid
+    touch started_once
+fi

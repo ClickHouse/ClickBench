@@ -1,0 +1,12 @@
+#!/bin/bash
+# Run one query from stdin over the PostgreSQL protocol and print the
+# wall-clock seconds as the last numeric line on stderr.
+set -euo pipefail
+q="$(cat)"
+port="${PORT:-5432}"
+start="$(date +%s.%N)"
+PGSSLMODE=disable PGCONNECT_TIMEOUT=10 \
+    psql -X -q -h 127.0.0.1 -p "$port" -U postgres -d postgres \
+         -v ON_ERROR_STOP=1 -tAc "$q" >/dev/null
+end="$(date +%s.%N)"
+awk -v s="$start" -v e="$end" 'BEGIN { printf "%.6f\n", e - s }' >&2
