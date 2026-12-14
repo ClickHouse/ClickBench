@@ -35,8 +35,7 @@ def read_health():
 @app.post("/load")
 def load_data():
     global hits
-    # HYPER-LOAD: Memory-map the SSD file and bypass the OS copy-buffer with multi-threaded C++ decompressors!
-    # This reads the Parquet bytes directly into uncompressed binary Arrow columns in RAM before queries start.
+    # HYPER-LOAD: Read into raw RAM and transition back to a LazyFrame interface to support the benchmark's .collect() triggers
     hits = pl.read_parquet(
         DATA_PATH, 
         low_memory=False, 
@@ -45,7 +44,7 @@ def load_data():
     ).with_columns([
         (pl.col("EventTime") * int(1e6)).cast(pl.Datetime(time_unit="us")),
         pl.col("EventDate").cast(pl.Date)
-    ])
+    ]).lazy()
     return {"status": "success", "elapsed": 0.0}
 
 @app.get("/data-size")
