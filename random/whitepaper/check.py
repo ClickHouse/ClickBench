@@ -215,6 +215,7 @@ GAP = number(-10 ** 9, 10 ** 9)
 VERDICT = record(
     {"machine": pattern(MACHINE), "directory": pattern(DIRECTORY), "passes": boolean},
     {"category": pattern(r"[a-z][a-z0-9_-]{0,29}"), "level": pattern(r"[a-z][a-z0-9_-]{0,29}"),
+     "baseline": pattern(DIRECTORY),
      "reasons": (array(message(1000), 50), list),
      "crashed": COUNT, "restarts": COUNT, "timeouts": COUNT,
      "random_gap": GAP, "standard_gap": GAP, "widening": GAP})

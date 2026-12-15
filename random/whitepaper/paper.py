@@ -366,13 +366,13 @@ def production_table(doc, mm, names):
         rows.append([esc(name), esc(v.get("category") or "–"), (page.num(v.get("restarts")), "n"),
                      (page.num(v.get("crashed")), "n"), (page.num(v.get("timeouts")), "n"),
                      (gap(v.get("random_gap")), "n"), (gap(v.get("standard_gap")), "n"), (gap(v.get("widening")), "n"),
-                     f"<b>{esc(v.get('level') or '–')}</b>"])
+                     f"<b>{esc(v['level'])}</b>" if v.get("level") else '<span class="muted">not assessed</span>'])
         if v.get("reasons"):
             reasons.append(f"<li>{esc(name)}: {esc('; '.join(v['reasons']))}.</li>")
     out = table(["System", "Category", ("Restarts", "n"), ("Lost the server", "n"), ("Timeouts", "n"),
                  ("Gap, random", "n"), ("Gap, standard", "n"), ("Widening", "n"), "Requirements passed"], rows,
                 caption=doc.caption(f"The requirements of the ClickBench categories that depend on changed queries, on "
-                                    f"{esc(mm['machine'])}. The gaps are to ClickHouse."))
+                                    f"{esc(mm['machine'])}. {esc(data.baseline_note(verdicts, names))}"))
     if reasons:
         out += f'<ul class="reasons">{"".join(reasons)}</ul>'
     return out
@@ -409,7 +409,9 @@ def summary(doc, m, prose):
             "widen the gap to ClickHouse by more than two times. The Challenger category allows a widening of ten "
             "times and does not count timeouts. The <i>gap</i> is the geometric mean of the time of the system over "
             "the time of ClickHouse, on the random queries of this group and on the 43 standard queries of the main "
-            "benchmark; the <i>widening</i> is the first over the second.</p>")
+            "benchmark; the <i>widening</i> is the first over the second. A group without the entry "
+            "<code>clickhouse</code> is compared with its only other entry of ClickHouse; without a gap to compare, "
+            "the requirements are not assessed.</p>")
         out.append(machines_of(m, lambda mm: production_table(doc, mm, m["names"])))
     return "".join(out)
 
@@ -738,7 +740,10 @@ def limitations(doc, m, prose):
             f"({esc(prose.get('model') or 'unknown')}) from the same results, and checked by the program before "
             "publication: every query and system it names exists, and every figure it cites appears in the measurements. "
             "The explanations of why a system is fast or slow on a query are the reading of the model: the benchmark "
-            "records times and errors, not query plans.</p>")
+            "records times and errors, not query plans."
+            + (f" The finished text was then proofread by a language model ({esc(m['proofread'])}), which can word a "
+               "paragraph again; the program refuses a correction that brings a figure, a query, a name or code that "
+               "the paragraph did not have." if m.get("proofread") else "") + "</p>")
     return "".join(out)
 
 

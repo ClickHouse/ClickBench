@@ -187,6 +187,27 @@ the accepted commentary, `--commentary <file>` renders the documents again
 with it (after the same check), and `--no-commentary` makes them without a
 model.
 
+Then the model proofreads the documents as a reader gets them
+(`whitepaper/proofread.py`): the commentary is written from the figures, and
+the rest of the text is composed by the program, so nobody has seen the
+finished pages. It gets the text of the report and of the slides, block by
+block, and returns corrections: a title that fits its place, and a new text
+for the paragraphs and the list items that need one - a clumsy sentence, a
+repetition, a bullet that is too long for a slide. A correction can only word
+a block again: it is refused if it has a figure, a query, a name or a piece
+of code that the block does not have, a new word of quantity, order,
+comparison or negation ("twice", "first", "slower", "not"), or any markup;
+a title is made of the names of the systems and of the machines and of a few
+words more; and the headings, the tables, the charts, the SQL and the quoted
+lines of the logs cannot be corrected at all. The model is told what was
+refused and answers again, up to three times; a correction that is still
+refused leaves the text as it was. These checks keep the figures and the
+names. Whether a sentence still means the same is the judgment of the model,
+as the commentary is. `proofreading.json` keeps the corrections,
+`--proofreading <file>` applies them again (after the same checks, and only
+to the blocks that still read as they did), and `--no-proofreading` leaves
+the pass out.
+
 ```bash
 pip install weasyprint    # for the PDF; it needs Pango
 random/whitepaper/build.py random/results/YYYYMMDD/<group>.json --output whitepaper

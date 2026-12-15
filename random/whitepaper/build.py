@@ -4,6 +4,7 @@ of its systems as a report (HTML and PDF) and as a presentation (HTML).
 
   build.py <random/results/YYYYMMDD/group.json> [--output dir]
       [--formats html,pdf,slides | commentary] [--commentary file | --no-commentary]
+      [--proofreading file | --no-proofreading]
       [--logs-file file | --no-logs] [--sink URL] [--publish]
   build.py --pending [--days 7] [--group id]
       Prints, as JSON, the groups of the last days that are finished (which
@@ -21,6 +22,13 @@ and commentary.json, the commentary of the language model (prose.py), which
 --commentary takes back to render the documents again without the model.
 The numbers, the tables and the charts never come from the model (model.py).
 
+After the commentary, the model proofreads the documents as they are
+rendered (proofread.py): it can give them a better title and correct their
+paragraphs and list items, within checks that keep the facts as they are.
+The corrections are written to proofreading.json, which --proofreading takes
+back; --no-proofreading leaves the pass out. The documents of --commentary
+without --proofreading are not proofread: that needs the model.
+
 The logs of the machines are read from the sink for the links to them and
 for the versions of the systems (the install part of a log goes to the
 model); --logs-file takes them from a file of JSON rows instead, --no-logs
@@ -30,10 +38,12 @@ prints the links (to the job summary, in a workflow).
 The group file and the logs come from a table that anyone can insert into,
 and the documents are published. So the file is checked (check.py), the
 commentary is checked against the data (prose.py), also the one of
---commentary, and what renders the documents needs no key: the workflow
-asks the model in one step (--formats commentary: commentary.json and
-logs.jsonl are written and nothing else) and renders in the next one
-(--commentary, --logs-file), which has no secrets.
+--commentary, the corrections of the proof-reading are checked against the
+text they correct (proofread.py), also the ones of --proofreading, and what
+renders the documents needs no key: the workflow asks the model in one step
+(--formats commentary: commentary.json, proofreading.json and logs.jsonl
+are written and nothing else) and renders in the next one (--commentary,
+--proofreading, --logs-file), which has no secrets.
 
 The PDF needs WeasyPrint (pip install weasyprint); the commentary needs a
 key of a model provider, see ../llm.py.
@@ -237,6 +247,8 @@ def main():
     parser.add_argument("--formats", default="html,pdf,slides")
     parser.add_argument("--commentary")
     parser.add_argument("--no-commentary", action="store_true")
+    parser.add_argument("--proofreading")
+    parser.add_argument("--no-proofreading", action="store_true")
     parser.add_argument("--logs-file")
     parser.add_argument("--no-logs", action="store_true")
     parser.add_argument("--sink", default=page.SINK)
@@ -287,6 +299,32 @@ def main():
         commentary = prose.write(m, excerpts)
         with open(os.path.join(args.output, "commentary.json"), "w") as f:
             json.dump(commentary, f, indent=1, ensure_ascii=False)
+    generated = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
+
+    def render(kinds):
+        """{"report": HTML, "presentation": HTML}, with the title of m."""
+        out = {}
+        if "report" in kinds:
+            out["report"] = paper.render(m, commentary, logs, generated)
+        if "presentation" in kinds:
+            import slides
+            out["presentation"] = slides.render(m, commentary, logs, generated)
+        return out
+
+    # The proof-reading: of both documents, as they are before it.
+    corrections = None
+    if args.proofreading:
+        import proofread
+        with open(args.proofreading) as f:
+            try:
+                corrections = proofread.checked(json.load(f), m, render(("report", "presentation")), note)
+            except ValueError as e:
+                sys.exit(f"whitepaper: {args.proofreading}: {e}")
+    elif commentary and not args.commentary and not args.no_proofreading:
+        import proofread
+        corrections = proofread.review(m, render(("report", "presentation")), note)
+        with open(os.path.join(args.output, "proofreading.json"), "w") as f:
+            json.dump(corrections, f, indent=1, ensure_ascii=False)
     if formats == {"commentary"}:
         # The logs that the commentary was checked against, for the step that
         # renders (--logs-file): it checks the commentary again.
@@ -295,23 +333,32 @@ def main():
                 f.write(json.dumps(row) + "\n")
         return
 
-    generated = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
+    kinds = [kind for kind, wanted in (("report", formats & {"html", "pdf"}), ("presentation", "slides" in formats))
+             if wanted]
+    if corrections:
+        import proofread
+        m["edited_title"] = corrections["title"]
+        m["proofread"] = corrections.get("model") or "unknown"
+        documents = {kind: proofread.apply(kind, source, corrections) for kind, source in render(kinds).items()}
+        note(f"whitepaper: proofread by {corrections.get('model') or 'unknown'}: "
+             + ("a new title, " if corrections["title"] else "")
+             + f"{len(corrections['edits'])} corrections")
+    else:
+        documents = render(kinds)
+
     name = f"randomized-clickbench-{m['group'][:8]}"
     written = {}
-    if formats & {"html", "pdf"}:
-        report = paper.render(m, commentary, logs, generated)
-        if "html" in formats:
-            written["report"] = os.path.join(args.output, name + "-whitepaper.html")
-            with open(written["report"], "w", encoding="utf-8") as f:
-                f.write(report)
-        if "pdf" in formats:
-            written["pdf"] = os.path.join(args.output, name + "-whitepaper.pdf")
-            write_pdf(report, written["pdf"])
+    if "html" in formats:
+        written["report"] = os.path.join(args.output, name + "-whitepaper.html")
+        with open(written["report"], "w", encoding="utf-8") as f:
+            f.write(documents["report"])
+    if "pdf" in formats:
+        written["pdf"] = os.path.join(args.output, name + "-whitepaper.pdf")
+        write_pdf(documents["report"], written["pdf"])
     if "slides" in formats:
-        import slides
         written["slides"] = os.path.join(args.output, name + "-presentation.html")
         with open(written["slides"], "w", encoding="utf-8") as f:
-            f.write(slides.render(m, commentary, logs, generated))
+            f.write(documents["presentation"])
     for path in written.values():
         note(f"whitepaper: wrote {path} ({os.path.getsize(path):,} bytes)")
 

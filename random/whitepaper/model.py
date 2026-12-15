@@ -131,10 +131,34 @@ def duration(t):
 
 
 def join_names(names):
+    """A list in words: "A", "A and B", "A, B, and C"."""
     names = list(names)
-    if len(names) <= 1:
-        return "".join(names)
-    return ", ".join(names[:-1]) + " and " + names[-1]
+    if len(names) <= 2:
+        return " and ".join(names)
+    return ", ".join(names[:-1]) + ", and " + names[-1]
+
+
+def short_name(name):
+    """The name of a system without its qualifier: ClickHouse (Iceberg) is ClickHouse."""
+    return name.split(" (")[0].strip() or name
+
+
+def kind_tags(name, tags):
+    """The tags of a system without the one that repeats its name: the
+    entries of ClickHouse have the tag "ClickHouse derivative", which says
+    nothing about ClickHouse."""
+    own = short_name(name).lower() + " derivative"
+    return [t for t in tags if t.lower() != own]
+
+
+def baseline_note(verdicts, names):
+    """What the gaps of the category requirements are measured to."""
+    baselines = {v.get("baseline") for v in verdicts if v.get("widening") is not None}
+    if not baselines:
+        return "The gaps to ClickHouse are not measured in this group."
+    if len(baselines) == 1 and None not in baselines:
+        return f"The gaps are to {names.get(*baselines, 'ClickHouse')}."
+    return "The gaps are to ClickHouse."
 
 
 def system_name(directory):
@@ -199,7 +223,7 @@ def machine_model(group, machine):
         total = sum(s["counts"].values())
         out.append({
             "directory": s["directory"], "name": s.get("system") or s["directory"],
-            "tags": s.get("tags") or [], "proprietary": s.get("proprietary") == "yes", "tuned": s.get("tuned") == "yes",
+            "tags": kind_tags(s.get("system") or s["directory"], s.get("tags") or []), "proprietary": s.get("proprietary") == "yes", "tuned": s.get("tuned") == "yes",
             "commit": s.get("commit"),
             "translator": s.get("translator"),
             "load_time": s.get("load_time"), "data_size": s.get("data_size"),

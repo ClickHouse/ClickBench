@@ -290,7 +290,8 @@ def failures_slide(m, mm):
 
 
 def requirements_slide(m, mm):
-    if not mm["production"]:
+    # Without a level for anyone there is nothing to show: the report has the reasons.
+    if not any(v.get("level") for v in mm["production"]):
         return ""
     rows = []
     more = (f" The report has the other {len(mm['production']) - 14} systems." if len(mm["production"]) > 14 else "")
@@ -298,12 +299,17 @@ def requirements_slide(m, mm):
         gap = lambda x: "–" if x is None else data.ratio(x)  # noqa: E731
         rows.append([esc(m["names"].get(v["directory"], v["directory"])), esc(v.get("category") or "–"),
                      (page.num(v.get("restarts")), "n"), (page.num(v.get("timeouts")), "n"),
-                     (gap(v.get("widening")), "n"), f"<b>{esc(v.get('level') or '–')}</b>"])
+                     (gap(v.get("widening")), "n"),
+                     (f"<b>{esc(v['level'])}</b>"
+                      # The columns of a system without a result are empty: the level needs its reason.
+                      + (' <span class="muted">· no result</span>' if v.get("restarts") is None else ""))
+                     if v.get("level") else '<span class="muted">not assessed</span>'])
     body = (table(["System", "Category in ClickBench", ("Restarts", "n"), ("Timeouts", "n"), ("Widening of the gap", "n"),
                    "Requirements passed"], rows, cls=f"rows{len(rows)}")
             + '<p class="caption">The Production category of ClickBench requires that changed queries do not lead to '
             "crashes or deadlocks and do not widen the gap to ClickHouse by more than two times; Challenger allows ten "
-            f"times. The widening is the gap on these random queries over the gap on the 43 standard queries.{more}</p>")
+            "times. The widening is the gap on these random queries over the gap on the 43 standard queries. "
+            f"{esc(data.baseline_note(mm['production'], m['names']))}{more}</p>")
     return slide("Category requirements", body, where(m, mm))
 
 

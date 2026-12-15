@@ -120,13 +120,33 @@ def sink_url(query):
     return SINK + "&query=" + urllib.parse.quote(query)
 
 
-def title(m):
-    """The systems and the machines, in words; a count for a long list."""
+# The storage that all the systems of a group can share, as their names have
+# it in parentheses, and as a title says it.
+SHARED_STORAGE = {"Iceberg": "Iceberg", "Parquet": "Parquet", "Parquet, partitioned": "partitioned Parquet",
+                  "Parquet, single": "a single Parquet file", "data lake, partitioned": "a partitioned data lake",
+                  "data lake, single": "a single-file data lake"}
+
+
+def default_title(m):
+    """The systems and the machines, in words; a count for a long list. A
+    storage that all the names share is said once: "ClickHouse, DuckDB, and
+    Trino on Iceberg", not "ClickHouse (Iceberg), DuckDB (Iceberg), ..."."""
     names = [m["names"][d] for d in m["order"]]
     machines = data.join_names(mm["machine"] for mm in m["machines"])
+    parts = [re.fullmatch(r"(.+) \(([^()]+)\)", name) for name in names]
+    storage = ""
+    if len(names) > 1 and all(parts) and len({p.group(2) for p in parts}) == 1 and parts[0].group(2) in SHARED_STORAGE:
+        storage = f" on {SHARED_STORAGE[parts[0].group(2)]}"
+        names = [p.group(1) for p in parts]
     if len(names) <= 4:
-        return f"{data.join_names(names)} on {machines}"
-    return f"{len(names)} analytical database systems on {machines}"
+        return f"{data.join_names(names)}{storage} on {machines}"
+    return f"{len(names)} analytical database systems{storage} on {machines}"
+
+
+def title(m):
+    """The title of the documents: the one that the proof-reading gave
+    (proofread.py), or the default one."""
+    return m.get("edited_title") or default_title(m)
 
 
 def outcome(cell):

@@ -26,10 +26,11 @@ run-name: "Randomized benchmark whitepaper${{ inputs.group && format(': {0}', in
 # (random/whitepaper/check.py); a file that fails the check gets a warning
 # on the page of the run and no whitepaper.
 #
-# The commentary of the documents is written by a language model, so the
-# workflow needs the key of a model provider; the numbers, the tables and the
-# charts are computed. The key is given only to the step that asks the model:
-# the step that renders the documents has no secrets.
+# The commentary of the documents is written by a language model, which then
+# proofreads the documents, so the workflow needs the key of a model provider;
+# the numbers, the tables and the charts are computed. The key is given only
+# to the step that asks the model: the step that renders the documents has no
+# secrets.
 
 on:
   workflow_dispatch:
@@ -104,8 +105,9 @@ jobs:
           pip install 'weasyprint>=70,<71' anthropic openai
 
       # The only step with the key of the model. It writes commentary.json,
-      # checked against the data, and logs.jsonl, the logs it was checked with.
-      - name: Ask the model for the commentary
+      # checked against the data, proofreading.json, the corrections of the
+      # documents, and logs.jsonl, the logs they were checked with.
+      - name: Ask the model for the commentary and the proof-reading
         shell: bash
         env:
           FILE: ${{ matrix.file }}
@@ -124,7 +126,8 @@ jobs:
           FILE: ${{ matrix.file }}
         run: |
           python3 random/whitepaper/build.py "${FILE}" --output random-whitepaper \
-              --commentary random-whitepaper/commentary.json --logs-file random-whitepaper/logs.jsonl \
+              --commentary random-whitepaper/commentary.json --proofreading random-whitepaper/proofreading.json \
+              --logs-file random-whitepaper/logs.jsonl \
               --publish 2>&1 | tee -a random-whitepaper/build.log
 
       # One artifact per document, not archived: its name is the name of the file.
@@ -169,6 +172,7 @@ jobs:
           name: ${{ matrix.marker }}
           path: |
             random-whitepaper/commentary.json
+            random-whitepaper/proofreading.json
             random-whitepaper/build.log
           overwrite: true
           if-no-files-found: error
