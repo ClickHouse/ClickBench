@@ -24,4 +24,18 @@ fs.native-local.enabled=true
 EOF
 sudo chown -R 1000:1000 data
 
+# Trino's default limit of the memory of a query, 20 GB, is too small to load
+# 1 billion rows with a single INSERT: "Query exceeded distributed user memory
+# limit of 20GB" (https://github.com/ClickHouse/ClickBench/issues/4187).
+# The limit is 35% of the memory of the machine, as in presto-iceberg. The
+# rest of the configuration is the one of the image.
+RAM_GB=$(awk '/MemTotal/{ printf "%d", $2 / 1024 / 1024 }' /proc/meminfo)
+QUERY_GB=$(( RAM_GB * 35 / 100 ))
+[ "$QUERY_GB" -lt 1 ] && QUERY_GB=1
+sudo docker run --rm --entrypoint cat trinodb/trino:latest /etc/trino/config.properties > etc/config.properties
+cat >> etc/config.properties <<EOF
+query.max-memory=${QUERY_GB}GB
+query.max-memory-per-node=${QUERY_GB}GB
+EOF
+
 ../lib/iceberg/install
