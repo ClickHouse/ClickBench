@@ -1,15 +1,15 @@
-# ByteVerity MDM v6.0 (`v6.0-m4.2.3`)
+# ByteVerity MDM v6.0 (`v6.0-m4.2.4`)
 
 - **Product Website:** https://byteverity.github.io/byteverity-mdm/
 - **Documentation:** https://byteverity.github.io/byteverity-mdm/docs/
 - **SQL Dialect Reference:** https://byteverity.github.io/byteverity-mdm/docs/sql-reference.md
-- **Pinned Release (`v6.0-m4.2.3`, `x86_64` & `arm64`):** https://github.com/byteverity/byteverity-mdm/releases/tag/v6.0-m4.2.3
+- **Pinned Release (`v6.0-m4.2.4`, `x86_64` & `arm64`):** https://github.com/byteverity/byteverity-mdm/releases/tag/v6.0-m4.2.4
 
 Query numbers below are **1-based** (matching the line number in `queries.sql`).
 
 ## Scripts & Timing Scope
 
-- `install` downloads `v6.0-m4.2.3` (`linux-x86_64` or `linux-arm64`) from the fixed GitHub Release URL and verifies the tarball against hardcoded SHA-256 digests embedded directly in `install` (no URL or local-tarball overrides).
+- `install` downloads `v6.0-m4.2.4` (`linux-x86_64` or `linux-arm64`) from the fixed GitHub Release URL and verifies the tarball against hardcoded SHA-256 digests embedded directly in `install` (no URL or local-tarball overrides).
 - `load` compiles `hits.parquet` (or partitioned `hits_*.parquet`) directly into `/var/lib/byteverity-mdm/hits.mdm50` via `mdm60-compile` (schema inferred directly from Parquet; no `create.sql` is used), starts the server, and waits for `./check`.
 - `start` launches `mdm60-server` with default/untuned settings (`--threads "$(nproc)"`; no cache overrides or custom tuning flags). `stop` sends `SIGTERM` (then `SIGKILL` if needed) and removes the Unix socket/PID file; all in-memory caches live exclusively in server RAM and are wiped on every `./stop` / restart.
 - `query` is an open Python 3 script that connects directly to `/tmp/mdm_server.sock` over a Unix domain socket, sends the SQL from stdin using the 4-byte length-prefixed request frame, reads the 13-byte response header and full TSV payload, writes the result rows to stdout, and prints the elapsed wall-clock seconds to stderr using `time.monotonic()`.
