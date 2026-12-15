@@ -6,13 +6,14 @@
 #   1. fetch the result rows that arrived in the last SINCE_HOURS hours into
 #      <system>/results/<size>/<date>/<machine>.json (tools/fetch-run-results.sh),
 #   2. skip a file whose machine label is on no board for its size,
-#   3. skip a ClickHouse result that a non-master binary produced
+#   3. skip a file with text that validate-results.py would refuse
+#      (tools/check-result-text.py),
+#   4. skip a ClickHouse result that a non-master binary produced
 #      (tools/check-board-provenance.py),
-#   4. raise each adapter's pin in benchmark.sh to the version its result
+#   5. raise each adapter's pin in benchmark.sh to the version its result
 #      recorded (tools/bump-adapter-pins.py),
-#   5. if new JSON files exist, commit to the branch auto-results/timeseries, open
-#      (or update) one rolling pull request and merge it, then start the
-#      website build (generate-results.yml).
+#   6. if new JSON files exist, commit to the branch auto-results/timeseries and open
+#      (or update) one rolling pull request. Merging is left to a maintainer.
 #
 #   CONNECTION_PARAMS='--user <user> --password *** --host play.clickhouse.com --secure' \
 #       tools/collect-new-results.sh
@@ -109,6 +110,21 @@ if [ "${#accepted[@]}" -eq 0 ]; then
     exit 0
 fi
 
+# --- check the text -----------------------------------------------------------
+
+# The files are shown on the website, and the "Validate results" workflow does
+# not run on the pull request of this script (it is opened with GITHUB_TOKEN),
+# so the text of every file is checked here, by the rule of validate-results.py.
+# The assignment carries the exit status, so -e aborts on a checker failure.
+text_out="$(python3 tools/check-result-text.py "${accepted[@]}")"
+mapfile -t verdicts <<< "${text_out}"
+apply_verdicts "${verdicts[@]}"
+
+if [ "${#accepted[@]}" -eq 0 ]; then
+    note "No result file passed the text check; nothing to publish."
+    exit 0
+fi
+
 # --- filter by binary provenance ----------------------------------------------
 
 # Any run that does not set report=1 POSTs under a board path, so a debug or
@@ -174,25 +190,11 @@ git -c user.name="${BOT_NAME}" -c user.email="${BOT_EMAIL}" \
     commit -m "${message}"
 git push -f origin "HEAD:refs/heads/${BRANCH}"
 
-url=$(gh pr list --head "${BRANCH}" --state open --json url --jq '.[0].url')
-if [ -z "${url}" ]; then
-    url=$(gh pr create --head "${BRANCH}" --base main \
+pr=$(gh pr list --head "${BRANCH}" --state open --json number -q '.[0].number')
+if [ -z "${pr}" ]; then
+    pr=$(gh pr create --head "${BRANCH}" \
         --title "Add timeseries results" \
-        --body "Automated: timeseries results collected from the sink by timeseries-collect-results.yml. A commit may also raise an adapter pin in benchmark.sh to the version its result measured.")
-    note "Opened ${url}"
-else
-    note "Updated ${url}"
+        --body "Automated: timeseries results collected from the sink by timeseries-collect-results.yml. A commit may also raise an adapter pin in benchmark.sh to the version its result measured." \
+        | grep -oE '[0-9]+$')
 fi
-
-# Retry: GitHub may still be computing mergeability right after the push.
-for attempt in 1 2 3; do
-    if gh pr merge "${url}" --merge --delete-branch; then
-        note "Merged ${url}"
-        # The merge is pushed with GITHUB_TOKEN, which triggers no push workflows,
-        # so start the website build explicitly instead of waiting for its schedule.
-        gh workflow run generate-results.yml --ref main || note "Could not start the website build."
-        exit 0
-    fi
-    sleep 10
-done
-note "Could not merge ${url}; it is left open."
+note "Opened/updated PR #${pr} — review and merge to publish."

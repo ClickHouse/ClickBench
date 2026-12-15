@@ -28,10 +28,13 @@ non-ClickHouse adapter's `BENCH_*_VERSION` pin in `benchmark.sh` to the version
 that result recorded, so the pin and the board do not drift apart. A pin only
 moves up, an incomplete result never moves one, and a version with anything
 but letters, digits, `.`, `_` and `-` is skipped, since the sink accepts rows
-from anyone. If any matching files changed, the job commits to the branch
-`auto-results/timeseries`, opens one rolling pull request and merges it, then
-starts the website build (`generate-results.yml`), as the hardware collector
-does. It reads the sink with the public
+from anyone. A file with a string that `validate-results.py` would refuse is skipped
+(`tools/check-result-text.py`): that workflow does not run on a pull request
+opened with `GITHUB_TOKEN`. If any matching files changed, the job commits to
+the branch `auto-results/timeseries` and opens one rolling pull request.
+Merging is left to a maintainer: nothing proves that a row of the sink comes
+from a real run, so a forged but well-formed result, or a pin raised to a
+version that does not exist, is caught only by the review. It reads the sink with the public
 passwordless `sink` user, which has SELECT on `sink.clockbench`. No secrets are
 needed.
 
