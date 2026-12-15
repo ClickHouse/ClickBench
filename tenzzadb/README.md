@@ -30,6 +30,19 @@
   - **Concurrent QPS (10 connections × 600 s)**: `452.762 QPS` (`concurrent_error_ratio = 0.000`)
 - **Correctness**: 43/43 double-pass verified against live stock DuckDB 1.3.0 via 3-stage tie-aware SQL oracle (`86/86` checks, `0` mismatches, `0` fallbacks, zero-LibTorch `libtqex_rocm_fast.so`).
 
+### DigitalOcean — NVIDIA H100 80 GB (`digitalocean-h100-80gb`)
+
+- **Instance**: DigitalOcean GPU Droplet (`gpu-h100x1-80gb-nyc2`)
+- **GPU**: 1× NVIDIA H100 80 GB HBM3 (`sm_90`, CUDA 13.0 / driver 620.70.10)
+- **Host**: 20 vCPU Intel Xeon Platinum 8468, 235 GiB RAM, 5 TB DOSCRATCH NVMe, Ubuntu 24.04.5 LTS
+- **Measured Results (`2026-12-15`, full `lib/benchmark-common.sh`, `BENCH_DURABLE=yes`, `43/43` genuine `drop_caches=3`, `emit_agg_stats=false`, `"tuned": "no"`)**:
+  - **Load Time**: `19.306 s` (incl. `sync`; `data_size = 7,839,664,400 B` / `7.30 GiB`, default `.tzdb` v2 columnar compression with column-indexed lazy footer and standard ZoneMaps only)
+  - **Startup Time**: `0.104 s` (median of 3 cold restarts with `drop_caches=3`)
+  - **Cold Total (43Q)**: `20.39 s` (`20.3916 s`, shifted geomean `265.37 ms`; `24.8636 s` incl. `43×` startup)
+  - **Hot Total (43Q, best of tries 2–3)**: `0.291 s` (`0.2908 s`, shifted geomean `6.38 ms`)
+  - **Concurrent QPS (10 connections × 600 s)**: `323.280 QPS` (`concurrent_error_ratio = 0.000`)
+- **Correctness**: 43/43 double-pass verified against live stock DuckDB 1.3.0 via 3-stage tie-aware SQL oracle (`86/86` checks, `0` mismatches, `0` fallbacks, zero-LibTorch `libtqex_rocm_fast.so`).
+
 ## Running the Benchmark
 
 On NVIDIA CUDA hosts (with `nvcc` preinstalled):
