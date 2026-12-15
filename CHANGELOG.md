@@ -2,6 +2,9 @@
 
 Changes in the benchmark methodology or presentation, as well as major news.
 
+### 2026-12-13
+Cold query runtimes now also include the system startup time. This eliminates unfairness and the potential for cheating if a system does precalculation during startup. (Alexey Milovidov)
+
 ### 2026-11-18
 Added `Vortex` to the "Storage" selector. Vortex entries were `Native` before. (Maksim Dergousov)
 

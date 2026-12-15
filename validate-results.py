@@ -209,7 +209,7 @@ def validate_file(root, path, active, problems):
     validate_result_matrix(path, data, active, problems)
 
 
-def validate_categories(root, files, problems):
+def validate_templates(root, files, problems):
     for system in sorted({path.parts[0] for path in files}):
         path = Path(system) / "template.json"
         try:
@@ -221,6 +221,9 @@ def validate_categories(root, files, problems):
         if data.get("category") not in CATEGORIES:
             add(problems, "error", path,
                 f"category must be one of {', '.join(sorted(CATEGORIES))}, got {data.get('category')!r}")
+        if data.get("query_time_includes_startup", "no") not in ("yes", "no"):
+            add(problems, "error", path,
+                f"query_time_includes_startup must be yes or no, got {data.get('query_time_includes_startup')!r}")
 
 
 def main():
@@ -240,7 +243,7 @@ def main():
     for path in find_other_text_files(root, files):
         validate_other_text_file(root, path, problems)
 
-    validate_categories(root, files, problems)
+    validate_templates(root, files, problems)
 
     if args.base:
         validate_no_new_tags(root, Path(args.base).resolve(), problems)

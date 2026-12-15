@@ -91,9 +91,14 @@ def base_complexity(rev):
     return {entry["source"].split("/")[0]: entry.get("complexity") for entry in data if "source" in entry}
 
 
-def categories(rev):
-    """{system directory: category} from the template.json files of a commit,
-    as generate-results.sh takes them."""
+# The fields of template.json that generate-results.sh applies to all the
+# results of a system.
+TEMPLATE_FIELDS = ("category", "query_time_includes_startup")
+
+
+def templates(rev):
+    """{system directory: {field: value}} for TEMPLATE_FIELDS, from the
+    template.json files of a commit, as generate-results.sh takes them."""
     oids = {}
     for line in git("ls-tree", "-r", "-z", rev).decode().split("\0"):
         if not line:
@@ -106,15 +111,16 @@ def categories(rev):
     result = {}
     for system, oid in oids.items():
         try:
-            category = json.loads(blobs[oid]).get("category")
-        except (ValueError, AttributeError):
+            template = json.loads(blobs[oid])
+        except ValueError:
             continue
-        if isinstance(category, str):
-            result[system] = category
+        if isinstance(template, dict):
+            result[system] = {field: template[field] for field in TEMPLATE_FIELDS
+                              if isinstance(template.get(field), str)}
     return result
 
 
-def generate_data(files, complexity={}, category={}):
+def generate_data(files, complexity={}, templates={}):
     """The data array of the website, as built by generate-results.sh from
     {path: content}: the latest dated copy per (system, file name), without
     failed runs ({"error": ...}) and entries tagged "historical"."""
@@ -139,7 +145,10 @@ def generate_data(files, complexity={}, category={}):
             entry["date"] = f"{date_dir[:4]}-{date_dir[4:6]}-{date_dir[6:8]}"
         entry["source"] = path
         entry["complexity"] = complexity.get(path.split("/")[0])
-        entry["category"] = category.get(path.split("/")[0])
+        template = templates.get(path.split("/")[0], {})
+        entry["category"] = template.get("category")
+        if template.get("query_time_includes_startup") == "yes":
+            entry["query_time_includes_startup"] = "yes"
         data.append(entry)
     return data
 
@@ -147,7 +156,7 @@ def generate_data(files, complexity={}, category={}):
 def build_data(base, changes, head=None):
     """The data arrays of the website for the result files of the base
     revision and for them updated with changes: {path: content, or None for
-    a removed file}. The categories are from the head revision, if any, so
+    a removed file}. The templates are from the head revision, if any, so
     that new systems have them, and from the base otherwise."""
     oids = result_files(base)
     blobs = read_blobs(oids.values())
@@ -155,10 +164,10 @@ def build_data(base, changes, head=None):
     new_files = {path: content for path, content in old_files.items() if path not in changes}
     new_files.update({path: content for path, content in changes.items() if content is not None})
     complexity = base_complexity(base)
-    category = categories(base)
+    template = templates(base)
     if head:
-        category.update(categories(head))
-    return generate_data(old_files, complexity, category), generate_data(new_files, complexity, category)
+        template.update(templates(head))
+    return generate_data(old_files, complexity, template), generate_data(new_files, complexity, template)
 
 
 def comparison_data(old_data, new_data):
