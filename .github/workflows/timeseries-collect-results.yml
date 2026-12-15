@@ -1,0 +1,56 @@
+name: "Timeseries: Collect benchmark results"
+
+on:
+  workflow_dispatch:
+    inputs:
+      since_hours:
+        description: "Look at the results that arrived in the last N hours"
+        default: "24"
+      dry_run:
+        description: "Fetch JSON files, but do not push or open a PR"
+        type: boolean
+        default: false
+  schedule:
+    - cron: '17 * * * *'
+
+permissions:
+  contents: write       # To push the results branch.
+  pull-requests: write  # To open the automated pull request.
+
+# Two overlapping runs would fetch and publish the same results twice.
+concurrency:
+  group: timeseries-collect-results
+
+defaults:
+  run:
+    working-directory: timeseries
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      # Results are read out of the raw sink.data rows with
+      # clickhouse-client (see tools/fetch-run-results.sh).
+      - name: Install the ClickHouse client
+        working-directory: ${{ runner.temp }}   # not the checkout: it must stay clean
+        run: |
+          curl -fsSL https://clickhouse.com/ | sh
+          sudo ln -sf "$PWD/clickhouse" /usr/local/bin/clickhouse-client
+
+      # tools/collect-new-results.sh resolves the board machines of a size with
+      # lib/compare.py, which imports lib/prom_io.py and needs the same Python
+      # deps the benchmark machines install (see cloud-init.sh.in).
+      - name: Install the collector's Python dependencies
+        run: sudo apt-get install -y python3-requests python3-snappy python3-protobuf
+
+      - name: Collect results
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SINCE_HOURS: ${{ inputs.since_hours || '24' }}
+          DRY_RUN: ${{ inputs.dry_run && '1' || '' }}
+        run: |
+          export CONNECTION_PARAMS="--user sink --host play.clickhouse.com --secure"
+          tools/collect-new-results.sh

@@ -153,21 +153,31 @@ def validate_result_matrix(path, data, active, problems):
                 )
 
 
+# The error messages of a timeseries result are the raw text of the backend,
+# which quotes PromQL and JSON. They are not checked; the pages of timeseries/
+# show them as the title of a cell only.
+TIMESERIES_ERRORS = re.compile(r"\$\.queries\[\d+\]\.(error|run_errors\[\d+\]\.error)")
+
+
 def validate_text(path, data, problems):
     """The strings of a file are shown on the website, and the results that the
     automation collects are merged without a review: they must be plain text,
     with no markup, escape sequences or control characters (result_checks.py)."""
+    timeseries = path.parts[0] == "timeseries"
     for where, text in result_checks.unsafe_strings(data):
+        if timeseries and TIMESERIES_ERRORS.fullmatch(where):
+            continue
         add(problems, "error", path,
             f"{where} has a character that is not allowed in a result: {result_checks.describe(text)}")
 
 
 def find_other_text_files(root, result_files):
     """The files with text for the website that validate_file does not read:
-    the results of the other benchmarks (hardware, versions, gravitons, json;
-    the results of the randomized one hold SQL and are not shown by a page)
-    and the templates of the systems."""
-    patterns = ["*/results/**/*.json", "json/*/results/**/*.json", "*/template.json", "json/*/template.json"]
+    the results of the other benchmarks (hardware, versions, gravitons, json,
+    timeseries; the results of the randomized one hold SQL and are not shown by
+    a page) and the templates of the systems."""
+    patterns = ["*/results/**/*.json", "json/*/results/**/*.json", "*/template.json", "json/*/template.json",
+                "timeseries/*/results/**/*.json"]
     known = set(result_files)
     files = set()
     for pattern in patterns:

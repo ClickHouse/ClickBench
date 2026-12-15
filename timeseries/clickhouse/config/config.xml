@@ -1,0 +1,56 @@
+<clickhouse>
+    <!-- Standalone server config for the benchmark. @@DATA_DIR@@ / @@HTTP_PORT@@ /
+         @@TCP_PORT@@ are substituted by the adapter's benchmark.sh at runtime.
+         Everything runs on the main HTTP port via one prometheus_api_v1
+         handler: remote-write + PromQL for the bench table. -->
+    <logger>
+        <level>warning</level>
+        <log>@@DATA_DIR@@/clickhouse-server.log</log>
+        <errorlog>@@DATA_DIR@@/clickhouse-server.err.log</errorlog>
+        <size>100M</size>
+        <count>2</count>
+        <console>0</console>
+    </logger>
+
+    <listen_host>127.0.0.1</listen_host>
+    <http_port>@@HTTP_PORT@@</http_port>
+    <tcp_port>@@TCP_PORT@@</tcp_port>
+
+    <path>@@DATA_DIR@@/</path>
+    <tmp_path>@@DATA_DIR@@/tmp/</tmp_path>
+    <user_files_path>@@DATA_DIR@@/user_files/</user_files_path>
+    <format_schema_path>@@DATA_DIR@@/format_schemas/</format_schema_path>
+
+    <!-- Allowed by FAIRNESS.md "Eager metadata load at startup". -->
+    <async_load_databases>false</async_load_databases>
+    <merge_tree>
+        <primary_key_lazy_load>0</primary_key_lazy_load>
+        <!-- Merged parts are removed without the default delay, so a restart
+             does not load them again. -->
+        <old_parts_lifetime>0</old_parts_lifetime>
+    </merge_tree>
+    <!-- Packaged default. Locks the code segment in memory at startup so cold
+         queries do not page-fault code from disk; CI PR builds otherwise lack
+         the .clickhouse.hash section whose startup check prefaults the text. -->
+    <mlock_executable>true</mlock_executable>
+
+    <user_directories>
+        <users_xml>
+            <path>@@DATA_DIR@@/users.xml</path>
+        </users_xml>
+    </user_directories>
+    <default_profile>default</default_profile>
+    <default_database>default</default_database>
+
+    <!-- Remote-write + PromQL on the main HTTP port. -->
+    <http_handlers>
+        <rule>
+            <url_prefix>/prometheus/api/v1</url_prefix>
+            <handler>
+                <type>prometheus_api_v1</type>
+                <table>default.bench</table>
+            </handler>
+        </rule>
+        <defaults/>
+    </http_handlers>
+</clickhouse>

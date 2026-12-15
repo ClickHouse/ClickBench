@@ -1,0 +1,22 @@
+# Prometheus config for the Thanos adapter's ingest tier.
+#
+# Identical posture to prometheus/config/prometheus.yml (no scrape targets,
+# data arrives via the remote-write receiver, 6h out-of-order window for the
+# loader's bounded cross-shard skew) plus one addition: external_labels.
+# thanos sidecar refuses to start against a Prometheus with no external
+# labels (cmd/thanos/sidecar.go: "uniquely identifying external labels must
+# be configured"). The querier declares `replica` a replica label so dedup
+# strips it from results and fingerprints match the other systems.
+
+global:
+  external_labels:
+    replica: "0"
+
+storage:
+  tsdb:
+    # Accept samples whose timestamp is up to this far behind the per-series head.
+    # Each series arrives in increasing-timestamp order, but the parallel loader
+    # shards series across connections; the loader bounds cross-shard skew to
+    # 8 frames (1h of data time at the default 15s step / 30-step frames), so
+    # 6h gives a wide margin before samples would be rejected as too old.
+    out_of_order_time_window: 6h

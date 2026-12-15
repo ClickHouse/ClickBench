@@ -1,0 +1,17 @@
+# Prometheus config for the benchmark.
+#
+# No scrape targets: data arrives only via the remote-write receiver
+# (enabled with --web.enable-remote-write-receiver on the command line).
+# A generous out-of-order window + long retention (set via flags) let the
+# historical, fixed-window dataset load cleanly. run.sh additionally applies a
+# load-time shift so the window ends shortly before "now", identically for both
+# backends.
+
+storage:
+  tsdb:
+    # Accept samples whose timestamp is up to this far behind the per-series head.
+    # Each series arrives in increasing-timestamp order, but the parallel loader
+    # shards series across connections; the loader bounds cross-shard skew to
+    # 8 frames (1h of data time at the default 15s step / 30-step frames), so
+    # 6h gives a wide margin before samples would be rejected as too old.
+    out_of_order_time_window: 6h
