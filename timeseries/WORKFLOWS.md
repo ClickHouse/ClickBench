@@ -26,9 +26,12 @@ the new sink rows (`tools/fetch-run-results.sh`) and check each JSON against
 is skipped. It then runs `tools/bump-adapter-pins.py`, which raises each
 non-ClickHouse adapter's `BENCH_*_VERSION` pin in `benchmark.sh` to the version
 that result recorded, so the pin and the board do not drift apart. A pin only
-moves up, and an incomplete result never moves one. If any matching files
-changed, the job commits to the branch `auto-results/timeseries` and opens one rolling
-pull request. Merging is left to a maintainer. It reads the sink with the public
+moves up, an incomplete result never moves one, and a version with anything
+but letters, digits, `.`, `_` and `-` is skipped, since the sink accepts rows
+from anyone. If any matching files changed, the job commits to the branch
+`auto-results/timeseries`, opens one rolling pull request and merges it, then
+starts the website build (`generate-results.yml`), as the hardware collector
+does. It reads the sink with the public
 passwordless `sink` user, which has SELECT on `sink.clockbench`. No secrets are
 needed.
 

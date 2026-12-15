@@ -148,6 +148,9 @@ TECHNOLOGIES: dict[str, tuple[str, ...]] = {
 }
 TECHNOLOGY_ORDER = tuple(TECHNOLOGIES)
 ASSIGN_RE = re.compile(r"^[A-Z][A-Z0-9_]+=[A-Za-z0-9._-]+$")
+# A pin is written into a shell script, so only plain version text may land
+# there. The value part of ASSIGN_RE, applied on its own.
+VERSION_RE = re.compile(r"[A-Za-z0-9._-]+")
 PIN_RE_TEMPLATE = r"\$\{{{env}:-([^}}]*)\}}"
 INGEST_RE = re.compile(r"prometheus\s+([0-9][0-9A-Za-z.+-]*)")
 # version_key drops the separator, so 3.2.0-rc.0 keys as (3, 2, 0, 0) and
@@ -258,6 +261,10 @@ def bump_pin_text(text: str, env: str, new_version: str) -> tuple[str, str | Non
     Returns the new text and the version it replaced, or the original text
     and None when nothing moved.
     """
+    # Result files come from the public sink, so the version text is
+    # untrusted: anything beyond plain version characters is skipped.
+    if not VERSION_RE.fullmatch(new_version or ""):
+        return text, None
     old = parse_pin_text(text, env)
     if old is None or not version_gt(new_version, old):
         return text, None

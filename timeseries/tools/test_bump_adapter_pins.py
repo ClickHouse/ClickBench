@@ -93,6 +93,16 @@ class BumpTests(unittest.TestCase):
             self.assertEqual(bumper.bump_from_results(root, [result]), {})
             self.assertEqual(pin.read_text(), PROMETHEUS_PIN)
 
+    def test_version_with_shell_characters_is_skipped(self):
+        with tempfile.TemporaryDirectory() as root:
+            pin = write_pin(root, "prometheus/benchmark.sh", PROMETHEUS_PIN)
+            result = write_result(
+                root, "prometheus", "S", "20260901", "m7g-xlarge",
+                "prometheus-99.0.0$(touch /tmp/pwned)",
+            )
+            self.assertEqual(bumper.bump_from_results(root, [result]), {})
+            self.assertEqual(pin.read_text(), PROMETHEUS_PIN)
+
     def test_equal_version_is_not_a_change(self):
         with tempfile.TemporaryDirectory() as root:
             pin = write_pin(root, "prometheus/benchmark.sh", PROMETHEUS_PIN)

@@ -10,8 +10,9 @@
 #      (tools/check-board-provenance.py),
 #   4. raise each adapter's pin in benchmark.sh to the version its result
 #      recorded (tools/bump-adapter-pins.py),
-#   5. if new JSON files exist, commit to the branch auto-results/timeseries and open
-#      (or update) one rolling pull request. Merging is left to a maintainer.
+#   5. if new JSON files exist, commit to the branch auto-results/timeseries, open
+#      (or update) one rolling pull request and merge it, then start the
+#      website build (generate-results.yml).
 #
 #   CONNECTION_PARAMS='--user <user> --password *** --host play.clickhouse.com --secure' \
 #       tools/collect-new-results.sh
@@ -173,11 +174,25 @@ git -c user.name="${BOT_NAME}" -c user.email="${BOT_EMAIL}" \
     commit -m "${message}"
 git push -f origin "HEAD:refs/heads/${BRANCH}"
 
-pr=$(gh pr list --head "${BRANCH}" --state open --json number -q '.[0].number')
-if [ -z "${pr}" ]; then
-    pr=$(gh pr create --head "${BRANCH}" \
+url=$(gh pr list --head "${BRANCH}" --state open --json url --jq '.[0].url')
+if [ -z "${url}" ]; then
+    url=$(gh pr create --head "${BRANCH}" --base main \
         --title "Add timeseries results" \
-        --body "Automated: timeseries results collected from the sink by timeseries-collect-results.yml. A commit may also raise an adapter pin in benchmark.sh to the version its result measured." \
-        | grep -oE '[0-9]+$')
+        --body "Automated: timeseries results collected from the sink by timeseries-collect-results.yml. A commit may also raise an adapter pin in benchmark.sh to the version its result measured.")
+    note "Opened ${url}"
+else
+    note "Updated ${url}"
 fi
-note "Opened/updated PR #${pr} — review and merge to publish."
+
+# Retry: GitHub may still be computing mergeability right after the push.
+for attempt in 1 2 3; do
+    if gh pr merge "${url}" --merge --delete-branch; then
+        note "Merged ${url}"
+        # The merge is pushed with GITHUB_TOKEN, which triggers no push workflows,
+        # so start the website build explicitly instead of waiting for its schedule.
+        gh workflow run generate-results.yml --ref main || note "Could not start the website build."
+        exit 0
+    fi
+    sleep 10
+done
+note "Could not merge ${url}; it is left open."
