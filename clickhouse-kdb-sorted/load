@@ -1,0 +1,39 @@
+#!/bin/bash
+set -e
+
+# The server resolves the paths of the `File` table and of the `KDB` table
+# relative to its user_files directory.
+mkdir -p server-data/user_files
+ln -sf "$PWD/hits.parquet" server-data/user_files/hits.parquet
+
+# A table over the Parquet file with the types of the dataset: in the file,
+# the dates and the times are numbers.
+./clickhouse client < create.sql
+
+# A kdb+ table with a key: the directory `hits` with a file of every column,
+# and the rows in the order of the key of the table of the `clickhouse` entry.
+# The file of the first column of the key, `CounterID`, gets the attribute
+# `s#` of kdb+: its values do not decrease.
+#
+# The columns of a key are declared with the types that have the order of
+# the values of kdb+: `Date32` for a date and `DateTime64` for a timestamp.
+# The files are the same as the ones that `clickhouse-kdb` writes for `Date`
+# and `DateTime`.
+./clickhouse client --query "
+    CREATE TABLE hits_sorted
+    ENGINE = KDB('hits')
+    ORDER BY (CounterID, EventDate, UserID, EventTime, WatchID)
+    EMPTY AS SELECT * REPLACE (toDate32(EventDate) AS EventDate, toDateTime64(EventTime, 9, 'UTC') AS EventTime)
+    FROM hits_parquet"
+
+./clickhouse client --query "
+    INSERT INTO hits_sorted SELECT * FROM hits_parquet
+    ORDER BY CounterID, EventDate, UserID, EventTime, WatchID"
+
+# The queries read the files with the table function, as in `clickhouse-kdb`.
+# The files of the table stay when the table is dropped.
+./clickhouse client --query "DROP TABLE hits_sorted"
+
+./clickhouse client --query "DROP TABLE hits_parquet"
+rm -f server-data/user_files/hits.parquet hits.parquet
+sync

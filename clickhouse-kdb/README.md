@@ -21,6 +21,13 @@ The types of the columns:
 | `TIMESTAMP` | `timestamp` (nanoseconds) | `DateTime64(9, 'UTC')` |
 | `Date` | `date` | `Date32` |
 
+## Variants
+
+- [`clickhouse-kdb-lz4`](../clickhouse-kdb-lz4): the files are compressed.
+- [`clickhouse-kdb-sorted`](../clickhouse-kdb-sorted): the rows are in the order of the key of the table of the `clickhouse` entry, and the file of the first column of the key has the attribute `s#` of kdb+.
+
+The results of 2026-12-13 were measured before the pull request had `PREWHERE`: the conditions of a query were calculated after all its columns were read. The results of 2026-12-15 are measured with the commit e55cb1db5fd5, where the columns of the conditions are read first and the others only for the rows that are left.
+
 ## Settings
 
 The server runs with its default configuration, as the `clickhouse-parquet` entry does, and two settings in `users.yaml`:
