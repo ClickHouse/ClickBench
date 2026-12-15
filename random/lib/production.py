@@ -32,8 +32,16 @@ The level of a system is the highest category whose requirements it passes here:
 production, challenger or enthusiast. A system in a higher category (Elite counts
 as Production) is marked for demotion.
 
-The baseline is the "clickhouse" entry of the group; the standard gap of a
-directory is taken from the directory of the same name in the main benchmark.
+The baseline is the "clickhouse" entry of the group. A group without it is
+compared with its only other entry of ClickHouse, if it has exactly one: a
+group of Iceberg entries with "clickhouse-iceberg". The standard gap of a
+directory is taken from the directory of the same name and from the directory
+of the baseline in the main benchmark.
+
+Without a gap to compare (no baseline in the group, no result of the baseline,
+no result in the main benchmark on the machine type) the widening is not
+measured, and that is not a failure: a system that did not crash has no level
+then (None), and is not marked for demotion.
 """
 
 import glob
@@ -91,9 +99,18 @@ def hot(runs):
     return min(tries) if tries else None
 
 
-def standard_gap(directory, machine):
+def baseline(directories):
+    """The entry of ClickHouse that the gaps of a group are measured to, or None."""
+    directories = set(directories)
+    if BASELINE in directories:
+        return BASELINE
+    others = sorted(d for d in directories if d.startswith(BASELINE + "-"))
+    return others[0] if len(others) == 1 else None
+
+
+def standard_gap(directory, machine, base=BASELINE):
     """(gap, date of the system's result, date of ClickHouse's) or None."""
-    system, baseline = main_result(directory, machine), main_result(BASELINE, machine)
+    system, baseline = main_result(directory, machine), main_result(base, machine)
     if system is None or baseline is None:
         return None
     logs = []
@@ -106,11 +123,11 @@ def standard_gap(directory, machine):
     return math.exp(sum(logs) / len(logs)), system.get("date"), baseline.get("date")
 
 
-def random_gaps(results):
+def random_gaps(results, base=BASELINE):
     """{directory: gap to the baseline} for the results of one machine type."""
     penalties = metrics.failure_times(results)
     averages = {r["directory"]: metrics.average_times(r, penalties) for r in results}
-    base = averages.get(BASELINE)
+    base = averages.get(base)
     if base is None:
         return {}
     out = {}
@@ -131,7 +148,11 @@ def crashes(result):
 def check(results, machine, missing=()):
     """The verdict for every system of one machine type: a list of dicts,
     in the order of the results, then the missing systems."""
-    gaps = random_gaps(results)
+    missing = [m for m in missing if m.get("machine") in (None, machine)]
+    directories = [r["directory"] for r in results] + [m["directory"] for m in missing]
+    base = baseline(directories)
+    several = any(d.startswith(BASELINE + "-") for d in directories)
+    gaps = random_gaps(results, base)
     out = []
     for r in results:
         d = r["directory"]
@@ -141,38 +162,50 @@ def check(results, machine, missing=()):
             reasons.append(f"went down {restarts} times")
         if crashed:
             reasons.append(f"{crashed} executions lost the server")
+        # What fails the Challenger requirement too: the crashes.
+        challenger = list(reasons)
         if timeouts:
             reasons.append(f"{timeouts} executions hit the timeout of {r['query_timeout']} s")
         gap = gaps.get(d)
-        standard = standard_gap(d, machine) if d != BASELINE else (1.0, None, None)
+        standard = None if base is None else (1.0, None, None) if d == base else standard_gap(d, machine, base)
         widening = gap / standard[0] if gap is not None and standard is not None else None
+        unmeasured = None
         if widening is None:
-            reasons.append("no gap to compare: " + ("no ClickHouse in the group" if gap is None else
-                                                    f"no result in the main benchmark on {machine}"))
-        elif widening > MAX_WIDENING:
-            reasons.append(f"the gap to ClickHouse widens {widening:.1f} times")
-        challenger = [x for x in reasons if "timeout" not in x and "the gap to ClickHouse" not in x]
-        if widening is not None and widening > CHALLENGER_MAX_WIDENING:
-            challenger.append(f"the gap to ClickHouse widens {widening:.1f} times")
-        out.append({"directory": d, "category": category(d), "restarts": restarts, "crashed": crashed,
+            unmeasured = "no gap to compare: " + (
+                "no entry of ClickHouse in the group" if base is None and not several else
+                f"several entries of ClickHouse in the group and no {BASELINE} among them" if base is None else
+                f"{base} has no result in the group" if gap is None else
+                f"no result of {d} or of {base} in the main benchmark on {machine}")
+        else:
+            if widening > MAX_WIDENING:
+                reasons.append(f"the gap to ClickHouse widens {widening:.1f} times")
+            if widening > CHALLENGER_MAX_WIDENING:
+                challenger.append(f"the gap to ClickHouse widens {widening:.1f} times")
+        # A widening that is not measured is not a failed requirement: a
+        # system that did not crash has no level then.
+        level = "enthusiast" if challenger else None if unmeasured else "challenger" if reasons else "production"
+        if unmeasured:
+            reasons.append(unmeasured)
+            challenger.append(unmeasured)
+        out.append({"directory": d, "category": category(d), "baseline": base, "restarts": restarts, "crashed": crashed,
                     "timeouts": timeouts, "random_gap": gap, "standard_gap": standard[0] if standard else None,
                     "standard_date": standard[1] if standard else None, "widening": widening,
                     "passes": not reasons, "reasons": reasons,
-                    "challenger_passes": not challenger, "challenger_reasons": challenger,
-                    "level": "production" if not reasons else "challenger" if not challenger else "enthusiast"})
+                    "challenger_passes": not challenger, "challenger_reasons": challenger, "level": level})
     for m in missing:
-        if m.get("machine") in (None, machine):
-            out.append({"directory": m["directory"], "category": category(m["directory"]), "restarts": None,
-                        "crashed": None, "timeouts": None, "random_gap": None, "standard_gap": None,
-                        "standard_date": None, "widening": None, "passes": False,
-                        "reasons": ["no result: " + (m.get("error") or "the run failed")],
-                        "challenger_passes": False, "challenger_reasons": ["no result"], "level": "enthusiast"})
+        out.append({"directory": m["directory"], "category": category(m["directory"]), "baseline": base, "restarts": None,
+                    "crashed": None, "timeouts": None, "random_gap": None, "standard_gap": None,
+                    "standard_date": None, "widening": None, "passes": False,
+                    "reasons": ["no result: " + (m.get("error") or "the run failed")],
+                    "challenger_passes": False, "challenger_reasons": ["no result"], "level": "enthusiast"})
     return out
 
 
 def demote(verdict):
     """Whether the verdict means the system must leave its category: a Production
     or Elite system that fails the Production requirements, or a Challenger that
-    fails the Challenger requirement."""
+    fails the Challenger requirement. A system without a level (its widening
+    is not measured) stays where it is."""
     category = "production" if verdict["category"] == "elite" else verdict["category"]
-    return category in LEVELS and LEVELS.index(category) > LEVELS.index(verdict["level"])
+    return (verdict["level"] is not None and category in LEVELS
+            and LEVELS.index(category) > LEVELS.index(verdict["level"]))

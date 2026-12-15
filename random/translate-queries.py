@@ -22,7 +22,10 @@ random/systems/<system>/config can also give QUERY_SUFFIX, appended to every
 query: ClickHouse uses it for the settings of the standard semantics. And
 DIALECT=clickhouse takes the ClickHouse translation of every query, which the
 generator makes for the reference (to_clickhouse, with the rules of
-random/systems/clickhouse/notes.md), instead of translating again.
+random/systems/clickhouse/notes.md), instead of translating again. With
+QUERY_TABLE='<name>', a query that is not translated by the model reads the
+table under that name instead of `hits` (lib/sqlrewrite.py, rename_table): for
+a system of the same dialect that keeps the table elsewhere.
 """
 
 import concurrent.futures
@@ -220,6 +223,15 @@ def main():
         translator = "clickhouse (the reference's)"
     else:
         translations, translator = translate(queries, system)
+    # The name of the table in the system, where the model did not translate.
+    # In single quotes in the config, which the machine reads with the shell.
+    table = system_config(system).get("QUERY_TABLE", "")
+    if len(table) >= 2 and table[0] == table[-1] and table[0] in "'\"":
+        table = table[1:-1]
+    if table and translator in ("none", "clickhouse (the reference's)"):
+        sys.path.insert(0, os.path.join(HERE, "lib"))
+        import sqlrewrite
+        translations = {k: sqlrewrite.rename_table(v, table) if v else v for k, v in translations.items()}
     # A fixed suffix for every query, e.g. the SETTINGS clause that selects the
     # standard semantics in ClickHouse.
     suffix = system_config(system).get("QUERY_SUFFIX", "")

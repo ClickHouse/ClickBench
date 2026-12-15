@@ -282,6 +282,14 @@ with a widening of at most 10. The report shows the level of every system: the
 highest category whose requirements it passes (production, challenger or
 enthusiast).
 
+The gaps are measured to the `clickhouse` entry of the group. A group without
+it is compared with its only other entry of ClickHouse, if it has exactly one:
+a group of Iceberg entries with `clickhouse-iceberg`, on the random queries and
+on the standard ones. Without a gap to compare (no such entry in the group, no
+result of it, no result in the main benchmark on the machine type) the widening
+is not measured. That is not a failed requirement: a system that did not crash
+has no level then ("not assessed"), and it is not marked for demotion.
+
 A system in a higher category than its level is marked for demotion in the report;
 the category itself is changed in its `template.json`, as for the other
 requirements.
@@ -301,7 +309,8 @@ with its translations and with the error from the log of that machine, or as
 `pending` while the machine has sent neither a result nor a log. `machines`
 has the machine types of the group and `launch_url` the workflow run that
 launched it. `production` has the verdicts of the Production requirements for
-every system and machine type.
+every system and machine type; the `level` of a verdict is `null` when it is
+not assessed.
 
 `lib/payload.py restore <results file> <system> <dir>` writes the queries and
 the translations of a system back from this file, in the form that
@@ -335,7 +344,10 @@ Only reasonably mature systems take part. A system can take part if:
   concurrently,
 - `config`: `TRANSLATE=yes|no` overrides the choice of translation, and
   `QUERY_SUFFIX` is appended to every query: ClickHouse uses it for the
-  settings of the standard semantics (`join_use_nulls` and others),
+  settings of the standard semantics (`join_use_nulls` and others);
+  `QUERY_TABLE='<name>'` makes the queries that the model does not translate
+  read the table under another name than `hits`: `clickhouse-iceberg` keeps it
+  in a catalog, as ``lake.`clickbench.hits` ``,
 - `notes.md`: notes for the translator,
 - `docs`: URLs of the documentation of the system's language, for the
   translator.

@@ -1,0 +1,33 @@
+#!/bin/bash
+# The query script of the main benchmark, with two changes. -csv: the default
+# output mode shows at most 40 rows and cuts long values. And the output of the
+# statements that attach the catalog is dropped: CREATE SECRET returns a row
+# (Success, true), which would come before every result. Every query is a
+# process of its own that attaches the catalog, so several can run at once.
+# Reads a SQL query from stdin, runs it via a fresh duckdb process that
+# attaches the Iceberg catalog. Stdout: query result. Stderr: runtime in
+# fractional seconds on the last line. Exit non-zero on error.
+set -e
+source ../lib/iceberg/env.sh
+
+query=$(cat)
+attach=$(../lib/iceberg/substitute < attach.sql)
+err=$(mktemp)
+trap 'rm -f "$err"' EXIT
+
+# -no-agent: keep the plain CLI output; see ../duckdb/query.
+out=$(duckdb -no-agent -csv -init /dev/null \
+    -c ".output /dev/null" \
+    -c "$attach" \
+    -c "USE lake.clickbench" \
+    -c ".output" \
+    -c ".timer on" \
+    -c "$query" 2>"$err") && status=0 || status=$?
+
+if [ "$status" -ne 0 ]; then
+    cat "$err" >&2
+    exit "$status"
+fi
+
+printf '%s\n' "$out" | grep -v '^Run Time '
+printf '%s\n' "$out" | awk '/^Run Time/ { print $5 }' | tail -n1 >&2
