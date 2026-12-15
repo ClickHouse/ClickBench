@@ -116,6 +116,11 @@ distribution tree) `bench_fetch_tarball_tree` from `lib/bench_common.sh`
 }
 ```
 
+Every string of a result is published on the website and must be plain text:
+`validate-results.py` at the root of the repository refuses control characters,
+`<`, `>` and the backslash. The error messages of the queries (`error`,
+`run_errors[].error`) are the exception: they keep the raw text of the backend.
+
 The shared coordinator labels a result `true-cold` only after it merges exactly
 40 one-query fragments with 40 successful lifecycle records in suite order.
 Passwordless `sudo` access to write `3` to `/proc/sys/vm/drop_caches` is a

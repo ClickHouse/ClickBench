@@ -65,8 +65,6 @@
       ],
       "min_latency": 0.00604431499959901,
       "name": "t1_select_kube_pod_info",
-      "note": null,
-      "query": "kube_pod_info{cluster=\"bench\", namespace=\"ns-0\"}",
       "source": "selector primitive (kube-state-metrics)",
       "times": {
         "time": 1784816416
@@ -89,8 +87,6 @@
       ],
       "min_latency": 0.14231775299958827,
       "name": "t1_select_container_mem_regex",
-      "note": null,
-      "query": "container_memory_working_set_bytes{job=\"cadvisor\", cluster=\"bench\", image!=\"\", namespace=~\"ns-.*\"}",
       "source": "cAdvisor selector with image!=\"\" + namespace regex (mixin idiom)",
       "times": {
         "time": 1784816416
@@ -113,8 +109,6 @@
       ],
       "min_latency": 0.25131841599977633,
       "name": "t2_rule_node_ns_pod_ctr_cpu_sum_irate",
-      "note": null,
-      "query": "sum by (cluster, namespace, pod, container) ( irate(container_cpu_usage_seconds_total{job=\"cadvisor\", image!=\"\"}[5m]) ) * on (cluster, namespace, pod) group_left(node) topk by (cluster, namespace, pod) ( 1, max by(cluster, namespace, pod, node) (kube_pod_info{node!=\"\"}) )",
       "source": "rules/apps.libsonnet node_namespace_pod_container:..._seconds_total:sum_irate",
       "times": {
         "time": 1784816416
@@ -137,8 +131,6 @@
       ],
       "min_latency": 0.1905722789997526,
       "name": "t2_rule_container_working_set_join",
-      "note": null,
-      "query": "container_memory_working_set_bytes{job=\"cadvisor\", image!=\"\"} * on (cluster, namespace, pod) group_left(node) topk by(cluster, namespace, pod) ( 1, max by(cluster, namespace, pod, node) (kube_pod_info{node!=\"\"}) )",
       "source": "rules/apps.libsonnet node_namespace_pod_container:..._working_set_bytes",
       "times": {
         "time": 1784816416
@@ -161,8 +153,6 @@
       ],
       "min_latency": 0.20886669699939375,
       "name": "t2_rule_namespace_cpu_requests_sum",
-      "note": null,
-      "query": "sum by (namespace, cluster) ( sum by (namespace, pod, cluster) ( max by (namespace, pod, container, cluster) ( kube_pod_container_resource_requests{resource=\"cpu\", job=\"kube-state-metrics\"} ) * on(namespace, pod, cluster) group_left() max by (namespace, pod, cluster) ( kube_pod_status_phase{phase=~\"Pending|Running\"} == 1 ) ) )",
       "source": "rules/apps.libsonnet namespace_cpu:kube_pod_container_resource_requests:sum",
       "times": {
         "time": 1784816416
@@ -185,8 +175,6 @@
       ],
       "min_latency": 0.17808741000044392,
       "name": "t2_rule_namespace_memory_requests_sum",
-      "note": null,
-      "query": "sum by (namespace, cluster) ( sum by (namespace, pod, cluster) ( max by (namespace, pod, container, cluster) ( kube_pod_container_resource_requests{resource=\"memory\", job=\"kube-state-metrics\"} ) * on(namespace, pod, cluster) group_left() max by (namespace, pod, cluster) ( kube_pod_status_phase{phase=~\"Pending|Running\"} == 1 ) ) )",
       "source": "rules/apps.libsonnet namespace_memory:kube_pod_container_resource_requests:sum",
       "times": {
         "time": 1784816416
@@ -209,8 +197,6 @@
       ],
       "min_latency": 0.12569225399965944,
       "name": "t2_rule_pod_owner_relabel_deployment",
-      "note": null,
-      "query": "max by (cluster, namespace, workload, pod) ( label_replace( label_replace( kube_pod_owner{job=\"kube-state-metrics\", owner_kind=\"ReplicaSet\"}, \"replicaset\", \"$1\", \"owner_name\", \"(.*)\" ) * on(replicaset, namespace, cluster) group_left(owner_name) topk by(replicaset, namespace, cluster) ( 1, max by (replicaset, namespace, owner_name, cluster) ( kube_replicaset_owner{job=\"kube-state-metrics\", owner_kind=\"Deployment\"} ) ), \"workload\", \"$1\", \"owner_name\", \"(.*)\" ) )",
       "source": "rules/apps.libsonnet namespace_workload_pod:kube_pod_owner:relabel (Deployment)",
       "times": {
         "time": 1784816416
@@ -233,8 +219,6 @@
       ],
       "min_latency": 0.0012409200007823529,
       "name": "t2_rule_pod_owner_relabel_job_or",
-      "note": "label_join + `or` compat probe (empty on both backends; parse/execute signal)",
-      "query": "max by (cluster, namespace, workload, pod) ( label_replace( kube_pod_owner{job=\"kube-state-metrics\", owner_kind=\"Job\"}, \"workload\", \"$1\", \"owner_name\", \"(.*)\" ) ) or label_join( kube_pod_owner{job=\"kube-state-metrics\", owner_kind=\"Job\"}, \"workload\", \"/\", \"owner_name\" )",
       "source": "rules/apps.libsonnet namespace_workload_pod:kube_pod_owner:relabel (Job variant)",
       "times": {
         "time": 1784816416
@@ -257,8 +241,6 @@
       ],
       "min_latency": 0.0009269820002373308,
       "name": "t3_panel_cpu_utilisation",
-      "note": null,
-      "query": "cluster:node_cpu:ratio_rate5m{cluster=\"bench\"}",
       "source": "cluster.libsonnet cpuUtilisation",
       "times": {
         "time": 1784816416
@@ -281,8 +263,6 @@
       ],
       "min_latency": 0.001245589999598451,
       "name": "t3_panel_cpu_requests_commitment",
-      "note": null,
-      "query": "sum(namespace_cpu:kube_pod_container_resource_requests:sum{cluster=\"bench\"}) / sum(kube_node_status_allocatable{job=\"kube-state-metrics\", resource=\"cpu\", cluster=\"bench\"})",
       "source": "cluster.libsonnet cpuRequestsCommitment",
       "times": {
         "time": 1784816416
@@ -305,8 +285,6 @@
       ],
       "min_latency": 0.0024254879990621703,
       "name": "t3_panel_memory_utilisation",
-      "note": null,
-      "query": "1 - sum(:node_memory_MemAvailable_bytes:sum{cluster=\"bench\"}) / sum(node_memory_MemTotal_bytes{job=\"node-exporter\", cluster=\"bench\"})",
       "source": "cluster.libsonnet memoryUtilisation",
       "times": {
         "time": 1784816416
@@ -329,8 +307,6 @@
       ],
       "min_latency": 0.06761356100105331,
       "name": "t3_panel_cpu_usage_by_namespace",
-      "note": null,
-      "query": "sum( max by (cluster, namespace, pod, container) ( node_namespace_pod_container:container_cpu_usage_seconds_total:sum_rate5m{cluster=\"bench\"} ) ) by (namespace)",
       "source": "cluster.libsonnet cpuUsage by namespace",
       "times": {
         "time": 1784816416
@@ -353,8 +329,6 @@
       ],
       "min_latency": 0.07093172099848744,
       "name": "t3_panel_memory_usage_by_namespace",
-      "note": null,
-      "query": "sum( max by (cluster, namespace, pod, container) ( container_memory_rss{job=\"cadvisor\", cluster=\"bench\", container!=\"\"} ) ) by (namespace)",
       "source": "cluster.libsonnet memoryUsage by namespace",
       "times": {
         "time": 1784816416
@@ -377,8 +351,6 @@
       ],
       "min_latency": 0.018265338001583586,
       "name": "t3_panel_pods_by_namespace",
-      "note": null,
-      "query": "sum(kube_pod_owner{job=\"kube-state-metrics\", cluster=\"bench\"}) by (namespace)",
       "source": "cluster.libsonnet pod count by namespace",
       "times": {
         "time": 1784816416
@@ -401,8 +373,6 @@
       ],
       "min_latency": 0.026847623001231113,
       "name": "t3_panel_workloads_by_namespace",
-      "note": null,
-      "query": "count( avg(namespace_workload_pod:kube_pod_owner:relabel{cluster=\"bench\"}) by (workload, namespace) ) by (namespace)",
       "source": "cluster.libsonnet workload count by namespace",
       "times": {
         "time": 1784816416
@@ -425,8 +395,6 @@
       ],
       "min_latency": 0.0017441119998693466,
       "name": "t3_panel_node_cpu_utilisation_raw",
-      "note": null,
-      "query": "1 - avg by (cluster) ( rate(node_cpu_seconds_total{job=\"node-exporter\", mode=\"idle\", cluster=\"bench\"}[5m]) )",
       "source": "node-exporter raw CPU utilisation",
       "times": {
         "time": 1784816416
@@ -449,8 +417,6 @@
       ],
       "min_latency": 0.06269843399968522,
       "name": "t4_1h_cpu_usage_by_namespace",
-      "note": null,
-      "query": "sum( max by (cluster, namespace, pod, container) ( node_namespace_pod_container:container_cpu_usage_seconds_total:sum_rate5m{cluster=\"bench\"} ) ) by (namespace)",
       "source": "cluster.libsonnet cpuUsage by namespace, 1h graph",
       "times": {
         "end": 1784816476,
@@ -475,8 +441,6 @@
       ],
       "min_latency": 0.03808669299905887,
       "name": "t4_1h_memory_usage_by_namespace",
-      "note": null,
-      "query": "sum( max by (cluster, namespace, pod, container) ( container_memory_rss{job=\"cadvisor\", cluster=\"bench\", container!=\"\"} ) ) by (namespace)",
       "source": "cluster.libsonnet memoryUsage by namespace, 1h graph",
       "times": {
         "end": 1784816476,
@@ -501,8 +465,6 @@
       ],
       "min_latency": 0.6854798940003093,
       "name": "t4_24h_cpu_usage_by_namespace",
-      "note": null,
-      "query": "sum( max by (cluster, namespace, pod, container) ( node_namespace_pod_container:container_cpu_usage_seconds_total:sum_rate5m{cluster=\"bench\"} ) ) by (namespace)",
       "source": "cluster.libsonnet cpuUsage by namespace, 24h graph",
       "times": {
         "end": 1784816476,
@@ -527,8 +489,6 @@
       ],
       "min_latency": 0.35152979499980574,
       "name": "t4_24h_memory_usage_by_namespace",
-      "note": null,
-      "query": "sum( max by (cluster, namespace, pod, container) ( container_memory_rss{job=\"cadvisor\", cluster=\"bench\", container!=\"\"} ) ) by (namespace)",
       "source": "cluster.libsonnet memoryUsage by namespace, 24h graph",
       "times": {
         "end": 1784816476,
@@ -553,8 +513,6 @@
       ],
       "min_latency": 0.01751522899940028,
       "name": "t5_7d_cpu_usage_by_namespace",
-      "note": null,
-      "query": "sum by (namespace) ( rate(container_cpu_usage_seconds_total{job=\"cadvisor\", image!=\"\"}[5m]) )",
       "source": "raw cAdvisor rate scan over 7d (block-resident on Prometheus)",
       "times": {
         "end": 1784816476,
@@ -579,8 +537,6 @@
       ],
       "min_latency": 0.5137912450009026,
       "name": "t5_7d_memory_rss_by_namespace",
-      "note": null,
-      "query": "sum( max by (cluster, namespace, pod, container) ( container_memory_rss{job=\"cadvisor\", cluster=\"bench\", container!=\"\"} ) ) by (namespace)",
       "source": "raw rss gauge scan over 7d",
       "times": {
         "end": 1784816476,
@@ -605,8 +561,6 @@
       ],
       "min_latency": 0.02476152999952319,
       "name": "t5_30d_cpu_usage_by_namespace",
-      "note": null,
-      "query": "sum by (namespace) ( rate(container_cpu_usage_seconds_total{job=\"cadvisor\", image!=\"\"}[5m]) )",
       "source": "raw cAdvisor rate scan across full corpus (rate pad at start)",
       "times": {
         "end": 1784816476,
@@ -631,8 +585,6 @@
       ],
       "min_latency": 0.4782624389990815,
       "name": "t5_30d_memory_rss_by_namespace",
-      "note": null,
-      "query": "sum( max by (cluster, namespace, pod, container) ( container_memory_rss{job=\"cadvisor\", cluster=\"bench\", container!=\"\"} ) ) by (namespace)",
       "source": "raw rss gauge scan across full corpus",
       "times": {
         "end": 1784816476,

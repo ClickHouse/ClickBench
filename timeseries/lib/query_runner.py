@@ -525,9 +525,7 @@ def main():
         entry = {
             "name": q["name"],
             "type": q["type"],
-            "query": q["query"],
             "source": q.get("source"),
-            "note": q.get("note"),
             "horizon": q.get("horizon"),
             "times": times,
             "latencies": latencies,

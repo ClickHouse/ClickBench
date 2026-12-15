@@ -56,8 +56,6 @@
       ],
       "min_latency": 0.0031757540000398876,
       "name": "r01_select_pod_info",
-      "note": null,
-      "query": "kube_pod_info{cluster=\"bench\", namespace=\"ns-0\"}",
       "run_errors": [],
       "source": "selector primitive inside kube_pod_info:... rules (https://github.com/kubernetes-monitoring/kubernetes-mixin/blob/3a304c8daec0c9b592f92faaaaf97dceb812e343/rules/apps.libsonnet#L31-L40)",
       "times": {
@@ -81,8 +79,6 @@
       ],
       "min_latency": 0.013303262000135874,
       "name": "r02_select_container_mem_regex",
-      "note": null,
-      "query": "container_memory_working_set_bytes{job=\"cadvisor\", cluster=\"bench\", image!=\"\", namespace=~\"ns-.*\"}",
       "run_errors": [],
       "source": "cAdvisor selector idiom (image!=\"\" + regex) from working_set rule (https://github.com/kubernetes-monitoring/kubernetes-mixin/blob/3a304c8daec0c9b592f92faaaaf97dceb812e343/rules/apps.libsonnet#L56-L62)",
       "times": {
@@ -106,8 +102,6 @@
       ],
       "min_latency": 0.022767842000121163,
       "name": "r03_rec_cpu_sum_irate",
-      "note": null,
-      "query": "sum by (cluster, namespace, pod, container) ( irate(container_cpu_usage_seconds_total{job=\"cadvisor\", image!=\"\"}[5m]) ) * on (cluster, namespace, pod) group_left(node) topk by (cluster, namespace, pod) ( 1, max by(cluster, namespace, pod, node) (kube_pod_info{node!=\"\"}) )",
       "run_errors": [],
       "source": "node_namespace_pod_container:container_cpu_usage_seconds_total:sum_irate (https://github.com/kubernetes-monitoring/kubernetes-mixin/blob/3a304c8daec0c9b592f92faaaaf97dceb812e343/rules/apps.libsonnet#L41-L50)",
       "times": {
@@ -131,8 +125,6 @@
       ],
       "min_latency": 0.01797159299985651,
       "name": "r04_rec_working_set_join",
-      "note": null,
-      "query": "container_memory_working_set_bytes{job=\"cadvisor\", image!=\"\"} * on (cluster, namespace, pod) group_left(node) topk by(cluster, namespace, pod) ( 1, max by(cluster, namespace, pod, node) (kube_pod_info{node!=\"\"}) )",
       "run_errors": [],
       "source": "node_namespace_pod_container:container_memory_working_set_bytes (https://github.com/kubernetes-monitoring/kubernetes-mixin/blob/3a304c8daec0c9b592f92faaaaf97dceb812e343/rules/apps.libsonnet#L56-L62)",
       "times": {
@@ -156,8 +148,6 @@
       ],
       "min_latency": 0.021251624000115044,
       "name": "r05_rec_ns_cpu_requests",
-      "note": null,
-      "query": "sum by (namespace, cluster) ( sum by (namespace, pod, cluster) ( max by (namespace, pod, container, cluster) ( kube_pod_container_resource_requests{resource=\"cpu\", job=\"kube-state-metrics\"} ) * on(namespace, pod, cluster) group_left() max by (namespace, pod, cluster) ( kube_pod_status_phase{phase=~\"Pending|Running\"} == 1 ) ) )",
       "run_errors": [],
       "source": "namespace_cpu:kube_pod_container_resource_requests:sum (https://github.com/kubernetes-monitoring/kubernetes-mixin/blob/3a304c8daec0c9b592f92faaaaf97dceb812e343/rules/apps.libsonnet#L149-L161)",
       "times": {
@@ -181,8 +171,6 @@
       ],
       "min_latency": 0.01195361200007028,
       "name": "r06_rec_pod_owner_relabel",
-      "note": null,
-      "query": "max by (cluster, namespace, workload, pod) ( label_replace( label_replace( kube_pod_owner{job=\"kube-state-metrics\", owner_kind=\"ReplicaSet\"}, \"replicaset\", \"$1\", \"owner_name\", \"(.*)\" ) * on(replicaset, namespace, cluster) group_left(owner_name) topk by(replicaset, namespace, cluster) ( 1, max by (replicaset, namespace, owner_name, cluster) ( kube_replicaset_owner{job=\"kube-state-metrics\", owner_kind=\"Deployment\"} ) ), \"workload\", \"$1\", \"owner_name\", \"(.*)\" ) )",
       "run_errors": [],
       "source": "namespace_workload_pod:kube_pod_owner:relabel (Deployment) (https://github.com/kubernetes-monitoring/kubernetes-mixin/blob/3a304c8daec0c9b592f92faaaaf97dceb812e343/rules/apps.libsonnet#L247)",
       "times": {
@@ -206,8 +194,6 @@
       ],
       "min_latency": 0.005453296000041519,
       "name": "r07_rec_pod_owner_job_or",
-      "note": "label_join + `or` compat probe (empty on all backends; parse/execute signal)",
-      "query": "max by (cluster, namespace, workload, pod) ( label_replace( kube_pod_owner{job=\"kube-state-metrics\", owner_kind=\"Job\"}, \"workload\", \"$1\", \"owner_name\", \"(.*)\" ) ) or label_join( kube_pod_owner{job=\"kube-state-metrics\", owner_kind=\"Job\"}, \"workload\", \"/\", \"owner_name\" )",
       "run_errors": [],
       "source": "namespace_workload_pod:kube_pod_owner:relabel (Job variant) (https://github.com/kubernetes-monitoring/kubernetes-mixin/blob/3a304c8daec0c9b592f92faaaaf97dceb812e343/rules/apps.libsonnet#L298)",
       "times": {
@@ -231,8 +217,6 @@
       ],
       "min_latency": 0.0259268909999264,
       "name": "r08_alert_pod_not_ready",
-      "note": "unless / == / > filters over the full 64k-series phase metric",
-      "query": "sum by (namespace, pod, cluster) ( max by (namespace, pod, cluster) ( kube_pod_status_phase{job=\"kube-state-metrics\", phase=~\"Pending|Unknown|Failed\"} ) * on (namespace, pod, cluster) group_left() topk by (namespace, pod, cluster) ( 1, max by (namespace, pod, owner_kind, cluster) (kube_pod_owner{owner_kind!=\"Job\"}) ) ) > 0 unless on (namespace, pod, cluster) kube_pod_status_phase{job=\"kube-state-metrics\", phase=\"Succeeded\"} == 1",
       "run_errors": [],
       "source": "KubePodNotReady alert, adapted (dataset lacks kube_pod_status_ready/status_reason) (https://github.com/kubernetes-monitoring/kubernetes-mixin/blob/3a304c8daec0c9b592f92faaaaf97dceb812e343/alerts/apps_alerts.libsonnet#L56-L82)",
       "times": {
@@ -256,8 +240,6 @@
       ],
       "min_latency": 0.01345564899997953,
       "name": "r09_alert_cpu_overcommit",
-      "note": null,
-      "query": "sum(namespace_cpu:kube_pod_container_resource_requests:sum{cluster=\"bench\"}) - (sum(kube_node_status_allocatable{job=\"kube-state-metrics\", resource=\"cpu\", cluster=\"bench\"}) - max(kube_node_status_allocatable{job=\"kube-state-metrics\", resource=\"cpu\", cluster=\"bench\"})) > 0",
       "run_errors": [],
       "source": "KubeCPUOvercommit alert, classic arm (dataset lacks kube_node_role) (https://github.com/kubernetes-monitoring/kubernetes-mixin/blob/3a304c8daec0c9b592f92faaaaf97dceb812e343/alerts/resource_alerts.libsonnet#L119-L130)",
       "times": {
@@ -281,8 +263,6 @@
       ],
       "min_latency": 0.0029108809999343066,
       "name": "s01_stat_cpu_utilisation",
-      "note": null,
-      "query": "cluster:node_cpu:ratio_rate5m{cluster=\"bench\"}",
       "run_errors": [],
       "source": "cluster dashboard cpuUtilisation stat (https://github.com/kubernetes-monitoring/kubernetes-mixin/blob/3a304c8daec0c9b592f92faaaaf97dceb812e343/dashboards/resources/queries/cluster.libsonnet#L18-L19)",
       "times": {
@@ -306,8 +286,6 @@
       ],
       "min_latency": 0.011079053999992539,
       "name": "s02_stat_cpu_requests_commitment",
-      "note": null,
-      "query": "sum(namespace_cpu:kube_pod_container_resource_requests:sum{cluster=\"bench\"}) / sum(kube_node_status_allocatable{job=\"kube-state-metrics\", resource=\"cpu\", cluster=\"bench\"})",
       "run_errors": [],
       "source": "cluster dashboard cpuRequestsCommitment stat (https://github.com/kubernetes-monitoring/kubernetes-mixin/blob/3a304c8daec0c9b592f92faaaaf97dceb812e343/dashboards/resources/queries/cluster.libsonnet#L21-L22)",
       "times": {
@@ -331,8 +309,6 @@
       ],
       "min_latency": 0.01223021000009794,
       "name": "s03_stat_memory_utilisation",
-      "note": null,
-      "query": "1 - sum(:node_memory_MemAvailable_bytes:sum{cluster=\"bench\"}) / sum(node_memory_MemTotal_bytes{job=\"node-exporter\", cluster=\"bench\"})",
       "run_errors": [],
       "source": "cluster dashboard memoryUtilisation stat (https://github.com/kubernetes-monitoring/kubernetes-mixin/blob/3a304c8daec0c9b592f92faaaaf97dceb812e343/dashboards/resources/queries/cluster.libsonnet#L50-L51)",
       "times": {
@@ -356,8 +332,6 @@
       ],
       "min_latency": 0.04596248799998648,
       "name": "s04_stat_peak_cpu_1h",
-      "note": "subquery + max_over_time: peak 5m cluster CPU over the last hour",
-      "query": "max_over_time( sum(rate(container_cpu_usage_seconds_total{job=\"cadvisor\", cluster=\"bench\", image!=\"\"}[5m]))[1h:30s] )",
       "run_errors": [],
       "source": "max_over_time stat panel (https://github.com/VictoriaMetrics/VictoriaMetrics/blob/07b6070193e806441386832d0bae7bdce4bf5fd5/dashboards/victoriametrics.json#L1709); aggregation-inside-subquery panel (https://github.com/grafana/loki/blob/5901575c8a9a4efa0b27582fbe750a4d67f40dd3/production/loki-mixin/dashboards/dashboard-loki-operational.json#L1854)",
       "times": {
@@ -381,8 +355,6 @@
       ],
       "min_latency": 0.25178092200007995,
       "name": "s05_stat_phase_changes_24h",
-      "note": null,
-      "query": "changes(kube_pod_status_phase{job=\"kube-state-metrics\", cluster=\"bench\", phase=\"Running\"}[24h])",
       "run_errors": [],
       "source": "restarts stat panel (changes over a day) (https://github.com/VictoriaMetrics/VictoriaMetrics/blob/07b6070193e806441386832d0bae7bdce4bf5fd5/dashboards/victoriametrics.json#L53)",
       "times": {
@@ -406,8 +378,6 @@
       ],
       "min_latency": 0.17998527000008835,
       "name": "s06_stat_cpu_seconds_by_ns_24h",
-      "note": null,
-      "query": "sum by (namespace) (increase(container_cpu_usage_seconds_total{job=\"cadvisor\", cluster=\"bench\", image!=\"\"}[24h]))",
       "run_errors": [],
       "source": "sum(increase(...[24h])) churn stat panel (https://github.com/VictoriaMetrics/VictoriaMetrics/blob/07b6070193e806441386832d0bae7bdce4bf5fd5/dashboards/victoriametrics.json#L4058)",
       "times": {
@@ -431,8 +401,6 @@
       ],
       "min_latency": 0.01783846600005745,
       "name": "s07_30m_cpu_by_ns",
-      "note": null,
-      "query": "sum( max by (cluster, namespace, pod, container) ( node_namespace_pod_container:container_cpu_usage_seconds_total:sum_rate5m{cluster=\"bench\"} ) ) by (namespace)",
       "run_errors": [],
       "source": "cluster dashboard cpuUsage by namespace graph (https://github.com/kubernetes-monitoring/kubernetes-mixin/blob/3a304c8daec0c9b592f92faaaaf97dceb812e343/dashboards/resources/queries/cluster.libsonnet#L27-L28)",
       "times": {
@@ -458,8 +426,6 @@
       ],
       "min_latency": 0.022009795000030863,
       "name": "s08_30m_topk10_pod_cpu",
-      "note": null,
-      "query": "topk(10, sum by (namespace, pod) ( rate(container_cpu_usage_seconds_total{job=\"cadvisor\", cluster=\"bench\", image!=\"\"}[5m]) ))",
       "run_errors": [],
       "source": "top-consumers panel (topk over per-pod rate) (https://github.com/grafana/loki/blob/5901575c8a9a4efa0b27582fbe750a4d67f40dd3/production/loki-mixin/dashboards/dashboard-loki-operational.json#L378)",
       "times": {
@@ -485,8 +451,6 @@
       ],
       "min_latency": 0.06637083300006452,
       "name": "s09_6h_mem_rss_by_ns",
-      "note": null,
-      "query": "sum( max by (cluster, namespace, pod, container) ( container_memory_rss{job=\"cadvisor\", cluster=\"bench\", container!=\"\"} ) ) by (namespace)",
       "run_errors": [],
       "source": "cluster dashboard memoryUsage by namespace graph (https://github.com/kubernetes-monitoring/kubernetes-mixin/blob/3a304c8daec0c9b592f92faaaaf97dceb812e343/dashboards/resources/queries/cluster.libsonnet#L59-L60)",
       "times": {
@@ -512,8 +476,6 @@
       ],
       "min_latency": 0.04734987699998783,
       "name": "s10_6h_avg_over_time_cpu",
-      "note": "15m rolling average of the CPU recording rule, 3 namespaces",
-      "query": "avg_over_time( node_namespace_pod_container:container_cpu_usage_seconds_total:sum_rate5m{cluster=\"bench\", namespace=~\"ns-[0-2]\"}[15m] )",
       "run_errors": [],
       "source": "avg_over_time smoothing panel (https://github.com/grafana/jsonnet-libs/blob/9d4cbb7eb67006ced340fa77da061b141a9287a5/aerospike-mixin/signals/overview.libsonnet#L83)",
       "times": {
@@ -539,8 +501,6 @@
       ],
       "min_latency": 0.2415218470000582,
       "name": "s11_24h_cpu_by_ns",
-      "note": null,
-      "query": "sum( max by (cluster, namespace, pod, container) ( node_namespace_pod_container:container_cpu_usage_seconds_total:sum_rate5m{cluster=\"bench\"} ) ) by (namespace)",
       "run_errors": [],
       "source": "cluster dashboard cpuUsage by namespace graph, 24h (https://github.com/kubernetes-monitoring/kubernetes-mixin/blob/3a304c8daec0c9b592f92faaaaf97dceb812e343/dashboards/resources/queries/cluster.libsonnet#L27-L28)",
       "times": {
@@ -566,8 +526,6 @@
       ],
       "min_latency": 0.14741167700003643,
       "name": "s12_24h_offset_dod_cpu",
-      "note": null,
-      "query": "sum by (namespace) (node_namespace_pod_container:container_cpu_usage_seconds_total:sum_rate5m{cluster=\"bench\", namespace=~\"ns-[0-4]\"}) / sum by (namespace) (node_namespace_pod_container:container_cpu_usage_seconds_total:sum_rate5m{cluster=\"bench\", namespace=~\"ns-[0-4]\"} offset 24h)",
       "run_errors": [],
       "source": "day-over-day comparison panel (offset 24h) (https://github.com/grafana/loki/blob/5901575c8a9a4efa0b27582fbe750a4d67f40dd3/production/loki-mixin/dashboards/dashboard-loki-operational.json#L284)",
       "times": {
@@ -593,8 +551,6 @@
       ],
       "min_latency": 0.257751017000146,
       "name": "s13_24h_node_cpu_usage",
-      "note": "fleet-wide (all instances); substantial node×cpu×mode scan over 24h",
-      "query": "( 1 - sum without (mode) ( rate(node_cpu_seconds_total{job=\"node-exporter\", cluster=\"bench\", mode=~\"idle|iowait|steal\"}[5m]) ) ) / ignoring (cpu) group_left count without (cpu, mode) ( node_cpu_seconds_total{job=\"node-exporter\", cluster=\"bench\", mode=\"idle\"} )",
       "run_errors": [],
       "source": "Nodes dashboard CPU Usage panel (count without + ignoring(cpu) group_left) (https://github.com/prometheus/node_exporter/blob/b401dcfc667cee0a5d29232bab51a8ce1c58ec07/docs/node-mixin/lib/prom-mixin.libsonnet#L72-L90)",
       "times": {
@@ -620,8 +576,6 @@
       ],
       "min_latency": 1.3964085749998958,
       "name": "s14_24h_iops_by_pod",
-      "note": "fleet fanout of the namespace IOPS panel (all namespaces)",
-      "query": "ceil(sum by (namespace, pod) ( rate(container_fs_reads_total{job=\"cadvisor\", cluster=\"bench\", device=\"sda\"}[5m]) + rate(container_fs_writes_total{job=\"cadvisor\", cluster=\"bench\", device=\"sda\"}[5m]) ))",
       "run_errors": [],
       "source": "Compute Resources namespace IOPS(Reads+Writes) panel (https://github.com/kubernetes-monitoring/kubernetes-mixin/blob/3a304c8daec0c9b592f92faaaaf97dceb812e343/dashboards/resources/queries/namespace.libsonnet#L111-L112)",
       "times": {
@@ -647,8 +601,6 @@
       ],
       "min_latency": 0.3779519929998969,
       "name": "s15_6h_iops_by_pod",
-      "note": "fleet fanout; shorter summary window",
-      "query": "ceil(sum by (namespace, pod) ( rate(container_fs_reads_total{job=\"cadvisor\", cluster=\"bench\", device=\"sda\"}[5m]) + rate(container_fs_writes_total{job=\"cadvisor\", cluster=\"bench\", device=\"sda\"}[5m]) ))",
       "run_errors": [],
       "source": "Compute Resources namespace IOPS(Reads+Writes) panel (https://github.com/kubernetes-monitoring/kubernetes-mixin/blob/3a304c8daec0c9b592f92faaaaf97dceb812e343/dashboards/resources/queries/namespace.libsonnet#L111-L112)",
       "times": {
@@ -674,8 +626,6 @@
       ],
       "min_latency": 0.2255944210000962,
       "name": "s16_stat_resets_by_ns",
-      "note": null,
-      "query": "sum by (namespace) ( resets(container_cpu_usage_seconds_total{job=\"cadvisor\", cluster=\"bench\", image!=\"\"}[24h]) )",
       "run_errors": [],
       "source": "promql compliance resets(demo_cpu_usage_seconds_total[range]) (https://github.com/prometheus/compliance/blob/67b8327a2e93dc28f64d4b21bbce00b362f565d5/promql/promql-test-queries.yml#L224)",
       "times": {
@@ -699,8 +649,6 @@
       ],
       "min_latency": 0.07955168400008006,
       "name": "s17_6h_bottomk10_pod_cpu",
-      "note": "fleet per-pod rate inverted rank; 6h stays below 30d-hc challenge",
-      "query": "bottomk(10, sum by (namespace, pod) ( rate(container_cpu_usage_seconds_total{job=\"cadvisor\", cluster=\"bench\", image!=\"\"}[5m]) ))",
       "run_errors": [],
       "source": "promql compliance topBottomOp (bottomk) on demo_memory_usage_bytes (https://github.com/prometheus/compliance/blob/67b8327a2e93dc28f64d4b21bbce00b362f565d5/promql/promql-test-queries.yml#L86)",
       "times": {
@@ -726,8 +674,6 @@
       ],
       "min_latency": 0.07078226199996607,
       "name": "s18_6h_mem_delta_by_ns",
-      "note": null,
-      "query": "sum by (namespace) ( abs(delta(container_memory_working_set_bytes{job=\"cadvisor\", cluster=\"bench\", image!=\"\"}[15m])) )",
       "run_errors": [],
       "source": "promql compliance extrapolatedRateFunc delta (https://github.com/prometheus/compliance/blob/67b8327a2e93dc28f64d4b21bbce00b362f565d5/promql/promql-test-queries.yml#L177); abs via simpleMathFunc (https://github.com/prometheus/compliance/blob/67b8327a2e93dc28f64d4b21bbce00b362f565d5/promql/promql-test-queries.yml#L171)",
       "times": {
@@ -753,8 +699,6 @@
       ],
       "min_latency": 0.21745485499991446,
       "name": "s19_24h_mem_stddev_by_ns",
-      "note": null,
-      "query": "stddev by (namespace) ( max by (namespace, pod) ( container_memory_working_set_bytes{job=\"cadvisor\", cluster=\"bench\", image!=\"\"} ) )",
       "run_errors": [],
       "source": "promql compliance simpleAggrOp stddev by(instance) (https://github.com/prometheus/compliance/blob/67b8327a2e93dc28f64d4b21bbce00b362f565d5/promql/promql-test-queries.yml#L72)",
       "times": {
@@ -780,8 +724,6 @@
       ],
       "min_latency": 0.9328373210000791,
       "name": "d01_7d_node_cpu_mode",
-      "note": null,
-      "query": "avg by (mode) (rate(node_cpu_seconds_total{job=\"node-exporter\", cluster=\"bench\", mode!=\"idle\"}[30m]))",
       "run_errors": [],
       "source": "Nodes dashboard CPU panel, adapted to by-mode (https://github.com/prometheus/node_exporter/blob/b401dcfc667cee0a5d29232bab51a8ce1c58ec07/docs/node-mixin/lib/prom-mixin.libsonnet#L84-L90)",
       "times": {
@@ -807,8 +749,6 @@
       ],
       "min_latency": 0.04520206300003338,
       "name": "d02_7d_node_mem_avail",
-      "note": "10 series, near-zero compute; a pure 7d storage-scan probe",
-      "query": "node_memory_MemAvailable_bytes{job=\"node-exporter\", cluster=\"bench\"}",
       "run_errors": [],
       "source": "Nodes dashboard memory panel (raw gauge graph) (https://github.com/prometheus/node_exporter/blob/b401dcfc667cee0a5d29232bab51a8ce1c58ec07/docs/node-mixin/lib/prom-mixin.libsonnet#L207-L222)",
       "times": {
@@ -834,8 +774,6 @@
       ],
       "min_latency": 0.046237632000156736,
       "name": "d03_7d_deriv_ws",
-      "note": "leak-slope on one container slice (640 series)",
-      "query": "deriv(container_memory_working_set_bytes{job=\"cadvisor\", cluster=\"bench\", namespace=\"ns-0\", container=\"container-0\"}[15m])",
       "run_errors": [],
       "source": "time-until-full panel built on deriv (https://github.com/VictoriaMetrics/VictoriaMetrics/blob/07b6070193e806441386832d0bae7bdce4bf5fd5/dashboards/vmagent.json#L8948)",
       "times": {
@@ -861,8 +799,6 @@
       ],
       "min_latency": 4.7720457329999135,
       "name": "d04_30d_node_cpu_increase",
-      "note": null,
-      "query": "sum without (cpu) (increase(node_cpu_seconds_total{job=\"node-exporter\", cluster=\"bench\", mode!=\"idle\"}[1h]))",
       "run_errors": [],
       "source": "increase-per-window panel (https://github.com/VictoriaMetrics/VictoriaMetrics/blob/07b6070193e806441386832d0bae7bdce4bf5fd5/dashboards/victoriametrics.json#L4058); shape from Nodes dashboard CPU panel (https://github.com/prometheus/node_exporter/blob/b401dcfc667cee0a5d29232bab51a8ce1c58ec07/docs/node-mixin/lib/prom-mixin.libsonnet#L84-L90)",
       "times": {
@@ -888,8 +824,6 @@
       ],
       "min_latency": 0.14545757900009448,
       "name": "d05_30d_workload_ws",
-      "note": "single-deployment slice (10 series) pinpoint scan across the month",
-      "query": "container_memory_working_set_bytes{job=\"cadvisor\", cluster=\"bench\", namespace=\"ns-0\", pod=~\"ns-0-app-0-.*\"}",
       "run_errors": [],
       "source": "workload-detail memory panel, pod-scoped variant (https://github.com/kubernetes-monitoring/kubernetes-mixin/blob/3a304c8daec0c9b592f92faaaaf97dceb812e343/dashboards/resources/queries/cluster.libsonnet#L59-L60)",
       "times": {
@@ -915,8 +849,6 @@
       ],
       "min_latency": 2.4070858389998193,
       "name": "d06_7d_iops_by_pod",
-      "note": "fleet fanout over 7d; large scan below 30d-hc challenge",
-      "query": "ceil(sum by (namespace, pod) ( rate(container_fs_reads_total{job=\"cadvisor\", cluster=\"bench\", device=\"sda\"}[5m]) + rate(container_fs_writes_total{job=\"cadvisor\", cluster=\"bench\", device=\"sda\"}[5m]) ))",
       "run_errors": [],
       "source": "Compute Resources namespace IOPS(Reads+Writes) panel (https://github.com/kubernetes-monitoring/kubernetes-mixin/blob/3a304c8daec0c9b592f92faaaaf97dceb812e343/dashboards/resources/queries/namespace.libsonnet#L111-L112)",
       "times": {
@@ -942,8 +874,6 @@
       ],
       "min_latency": 2.5742090359999565,
       "name": "d07_30d_node_cpu_usage",
-      "note": "full-month fleet node×cpu×mode scan; card is below pod-card challenge",
-      "query": "( 1 - sum without (mode) ( rate(node_cpu_seconds_total{job=\"node-exporter\", cluster=\"bench\", mode=~\"idle|iowait|steal\"}[5m]) ) ) / ignoring (cpu) group_left count without (cpu, mode) ( node_cpu_seconds_total{job=\"node-exporter\", cluster=\"bench\", mode=\"idle\"} )",
       "run_errors": [],
       "source": "Nodes dashboard CPU Usage panel (count without + ignoring(cpu) group_left) (https://github.com/prometheus/node_exporter/blob/b401dcfc667cee0a5d29232bab51a8ce1c58ec07/docs/node-mixin/lib/prom-mixin.libsonnet#L72-L90)",
       "times": {
@@ -969,8 +899,6 @@
       ],
       "min_latency": 1.9810010109999894,
       "name": "d08_7d_rest_client_p99",
-      "note": null,
-      "query": "histogram_quantile(0.99, sum by (instance, verb, le) ( rate(rest_client_request_duration_seconds_bucket{job=\"kubelet\", cluster=\"bench\"}[5m]) ))",
       "run_errors": [],
       "source": "Kubelet \"Request duration 99th quantile\" panel (https://github.com/kubernetes-monitoring/kubernetes-mixin/blob/3a304c8daec0c9b592f92faaaaf97dceb812e343/dashboards/kubelet.libsonnet#L224); promql compliance histogram_quantile on demo_api_request_duration_seconds_bucket (https://github.com/prometheus/compliance/blob/67b8327a2e93dc28f64d4b21bbce00b362f565d5/promql/promql-test-queries.yml#L230)",
       "times": {
@@ -996,8 +924,6 @@
       ],
       "min_latency": 0.6990035579997311,
       "name": "d09_7d_last_running_by_ns",
-      "note": null,
-      "query": "count by (namespace) ( last_over_time( kube_pod_status_phase{job=\"kube-state-metrics\", cluster=\"bench\", phase=\"Running\"}[1h] ) == 1 )",
       "run_errors": [],
       "source": "promql compliance last_over_time via simpleTimeAggrOp (https://github.com/prometheus/compliance/blob/67b8327a2e93dc28f64d4b21bbce00b362f565d5/promql/promql-test-queries.yml#L165)",
       "times": {
@@ -1023,8 +949,6 @@
       ],
       "min_latency": 6.47023507699987,
       "name": "c01_30d_cpu_by_ns",
-      "note": null,
-      "query": "sum by (namespace) ( rate(container_cpu_usage_seconds_total{job=\"cadvisor\", image!=\"\"}[5m]) )",
       "run_errors": [],
       "source": "cluster dashboard cpuUsage by namespace graph at 30d (https://github.com/kubernetes-monitoring/kubernetes-mixin/blob/3a304c8daec0c9b592f92faaaaf97dceb812e343/dashboards/resources/queries/cluster.libsonnet#L27-L28)",
       "times": {
@@ -1050,8 +974,6 @@
       ],
       "min_latency": 6.6418693730001905,
       "name": "c02_30d_topk10_pod_cpu",
-      "note": null,
-      "query": "topk(10, sum by (namespace, pod) ( rate(container_cpu_usage_seconds_total{job=\"cadvisor\", cluster=\"bench\", image!=\"\"}[5m]) ))",
       "run_errors": [],
       "source": "top-consumers panel (topk over per-pod rate) at 30d (https://github.com/grafana/loki/blob/5901575c8a9a4efa0b27582fbe750a4d67f40dd3/production/loki-mixin/dashboards/dashboard-loki-operational.json#L378)",
       "times": {
@@ -1077,8 +999,6 @@
       ],
       "min_latency": 4.339473705999808,
       "name": "c03_30d_quantile_p95_fleet",
-      "note": null,
-      "query": "quantile(0.95, node_namespace_pod_container:container_cpu_usage_seconds_total:sum_rate5m{cluster=\"bench\"})",
       "run_errors": [],
       "source": "cross-series quantile panel (median-across-instances) (https://github.com/VictoriaMetrics/VictoriaMetrics/blob/07b6070193e806441386832d0bae7bdce4bf5fd5/dashboards/victoriametrics.json#L6161)",
       "times": {
