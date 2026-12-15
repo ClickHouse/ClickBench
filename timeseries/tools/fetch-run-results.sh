@@ -1,7 +1,7 @@
 #!/bin/bash -e
 
 # Fetch benchmark results that EC2 runs sent to the sink database (rows in
-# sink.clockbench with kind = "clockbench", POSTed by cloud-init.sh.in) and write each
+# sink.data with kind = "timeseries-benchmark", POSTed by cloud-init.sh.in) and write each
 # one back to its repo-relative path (<system>/results/<size>/<date>/<machine>.json),
 # newest row per path. Rows of any other kind, and paths outside
 # <system>/results/, are ignored.
@@ -9,7 +9,7 @@
 #   CONNECTION_PARAMS='--user <user> --password *** --host play.clickhouse.com --secure' \
 #       tools/fetch-run-results.sh
 #
-# The public passwordless `sink` user has SELECT on sink.clockbench:
+# The public passwordless `sink` user has SELECT on sink.data:
 #   CONNECTION_PARAMS='--user sink --host play.clickhouse.com --secure'
 #
 # SINCE_HOURS bounds the scan (default 168 = the last week).
@@ -33,8 +33,8 @@ if [ -n "$RESULT_PATH" ]; then
 else
     mapfile -t PATHS < <(CH --query "
         SELECT DISTINCT JSONExtractString(content, 'path') AS p
-        FROM sink.clockbench
-        WHERE JSONExtractString(content, 'kind') = 'clockbench' AND p != ''
+        FROM sink.data
+        WHERE JSONExtractString(content, 'kind') = 'timeseries-benchmark' AND p != ''
           AND time >= now() - INTERVAL ${SINCE_HOURS} HOUR
         ORDER BY p
         FORMAT TSV")
@@ -58,20 +58,20 @@ for p in "${PATHS[@]}"; do
     fi
     # argMax over time keeps the most recent run for this path.
     CH --query "
-        SELECT argMax(content, time) FROM sink.clockbench
-        WHERE JSONExtractString(content, 'kind') = 'clockbench'
+        SELECT argMax(content, time) FROM sink.data
+        WHERE JSONExtractString(content, 'kind') = 'timeseries-benchmark'
           AND JSONExtractString(content, 'path') = '${p}'
           AND time >= now() - INTERVAL ${SINCE_HOURS} HOUR
-        FORMAT TSVRaw" > tmp/clockbench-content.json
+        FORMAT TSVRaw" > tmp/sink-content.json
     # A run that died mid-query still POSTs a record; require the query block.
-    if ! jq -e '(.backend // "") != "" and (.queries | length) > 0' tmp/clockbench-content.json >/dev/null 2>&1; then
+    if ! jq -e '(.backend // "") != "" and (.queries | length) > 0' tmp/sink-content.json >/dev/null 2>&1; then
         echo "  SKIP $p: incomplete record (no backend/queries)" >&2
         continue
     fi
     mkdir -p "$(dirname "$p")"
     # Drop the transport-only keys added by cloud-init.sh.in before writing,
     # so fetched files look like locally produced ones.
-    jq -S 'del(.kind, .path)' tmp/clockbench-content.json > "$p"
+    jq -S 'del(.kind, .path)' tmp/sink-content.json > "$p"
     echo "  $p" >&2
     found=1
 done

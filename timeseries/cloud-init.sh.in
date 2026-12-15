@@ -4,7 +4,7 @@
 # Rendered by run-benchmark.sh (placeholders @repo@ etc. are substituted
 # there). Flow: install deps -> clone the repository -> mount the data volume
 # at /mnt/timeseries -> run.sh over the requested systems -> POST every new
-# result JSON + the logs to the sink (sink.clockbench on play.clickhouse.com)
+# result JSON + the logs to the sink (sink.data on play.clickhouse.com)
 # -> shutdown. With keep=0 the instance terminates. With keep=1 the instance
 # stops and the data volume stays attached.
 
@@ -30,7 +30,7 @@ elapsed() { echo $(( $(cut -d. -f1 /proc/uptime) - UPTIME_START )); }
 # dies early — without it a failed run self-terminates leaving no evidence.
 # Trace rows are plain text (not JSON), so tools/fetch-run-results.sh never
 # mistakes them for results. curl is preinstalled on the Ubuntu cloud image.
-RESULTS_URL="https://play.clickhouse.com/?user=sink&query=INSERT+INTO+sink.clockbench+FORMAT+RawBLOB"
+RESULTS_URL="https://play.clickhouse.com/?user=sink&query=INSERT+INTO+sink.data+FORMAT+RawBLOB"
 trace() {
     printf 'timeseries-trace %s %s %s\n' "$(hostname)" "$(date -u +%FT%TZ)" "$*" \
         | curl -sS -m 10 "$RESULTS_URL" --data-binary @- || true
@@ -232,10 +232,9 @@ trace "run.sh finished rc=${PIPESTATUS[0]} after $(elapsed)s"
 
 echo "Total time: $(elapsed)" | tee -a log
 
-# Send every result record this run produced to the sink — a dedicated
-# sink.clockbench table on the ClickBench sink server, so clockbench rows never mix
-# with ClickBench data (see WORKFLOWS.md for the DDL). The
-# per-system run records are new files under
+# Send every result record this run produced to the sink: sink.data, the
+# table of the other ClickBench benchmarks, with kind "timeseries-benchmark",
+# which tools/fetch-run-results.sh selects. The per-system run records are new files under
 # <system>/results/<size>/<date>/<machine>.json — in a fresh clone exactly the
 # untracked ones (root-level results/ holds the regenerable aggregates, which
 # stay local). Each row is tagged with its repo-relative path so
@@ -244,23 +243,28 @@ echo "Total time: $(elapsed)" | tee -a log
 git ls-files --others --modified --exclude-standard -- '*/results/*' | sort -u \
     | grep -E '^[^/]+/results/.*\.json$' | while read -r f; do
     echo "sending $f" | tee -a log
-    jq -c --arg path "$f" '. + {kind: "clockbench", path: $path}' "$f" \
+    jq -c --arg path "$f" '. + {kind: "timeseries-benchmark", path: $path}' "$f" \
         | curl "${RESULTS_URL}" --data-binary @-
 done
 
 # Also send the (truncated) logs for diagnostics. The sink caps a row at 1 MB;
 # keep the head (run parameters above) and the tail (errors, final timings).
+# The first line marks the row as a timeseries log: sink.data is shared, and
+# ClickBench's collect-new-results.py takes a row starting with "Cloud-init"
+# for the cloud-init log of one of its own runs.
 send_log() {
     local f="$1" size
     size=$(stat -c%s "$f" 2>/dev/null || echo 0)
-    if [ "$size" -le 1000000 ]; then
-        curl ${RESULTS_URL} --data-binary @"$f"
-    else
-        { head -c 100000 "$f"
-          printf '\n...[%d bytes truncated]...\n' "$((size - 1000000))"
-          tail -c 900000 "$f"
-        } | curl ${RESULTS_URL} --data-binary @-
-    fi
+    {
+        printf 'timeseries log %s %s\n' "$(hostname)" "$(basename "$f")"
+        if [ "$size" -le 1000000 ]; then
+            cat "$f"
+        else
+            head -c 100000 "$f"
+            printf '\n...[%d bytes truncated]...\n' "$((size - 1000000))"
+            tail -c 900000 "$f"
+        fi
+    } | curl ${RESULTS_URL} --data-binary @-
 }
 send_log log
 send_log /var/log/cloud-init-output.log

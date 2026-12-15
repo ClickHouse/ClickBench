@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import sys
 import tempfile
 
@@ -20,9 +21,8 @@ from lib.compare import (
     render_leaderboard,
     resolve_board_machine,
 )
-from lib.host_hardware import instance_type_from_machine
 from lib.scale_size import load_size_config
-from lib.site_build import build_site, copy_site_sources
+from lib.site_build import SITE_FILES, build_site, copy_site_sources
 
 
 def test_copy_site_sources():
@@ -35,50 +35,93 @@ def test_copy_site_sources():
             assert os.path.isfile(os.path.join(tmp, required))
 
 
+def _site_root(tmp):
+    """A root with the site sources and the query suite, and no results."""
+    repo = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+    root = os.path.join(tmp, "root")
+    os.makedirs(root)
+    for name in SITE_FILES + ("queries.promql",):
+        shutil.copy2(os.path.join(repo, name), os.path.join(root, name))
+    return root
+
+
+def _write_board_run(root, backend, size, cold):
+    """A result of `backend` on the board machine of `size`."""
+    cfg = load_size_config(size)
+    day = os.path.join(root, backend, "results", size, "20260301")
+    os.makedirs(day, exist_ok=True)
+    payload = {
+        "machine": cfg["machine"],
+        "scale_size": size,
+        "scale": cfg["scale"],
+        "step": cfg["step"],
+        "days": 30,
+        "total_samples": 100,
+        "date": "2026-03-01",
+        "load_time_s": 10,
+        "samples_per_sec": 50,
+        "data_size_bytes": 200,
+        "storage_accounting": f"{backend}_dir",
+        "queries": [
+            {
+                "name": "r01_select_pod_info",
+                "type": "instant",
+                "horizon": "rule",
+                "source": "https://example.test/r01",
+                "latencies": [cold, cold / 2, cold / 2],
+            }
+        ],
+    }
+    with open(os.path.join(day, f"{cfg['machine']}.json"), "w") as f:
+        json.dump(payload, f)
+
+
 def test_build_site_writes_dashboard_for_present_sizes():
-    root = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
     with tempfile.TemporaryDirectory() as tmp:
-        written, catalog = build_site(root, tmp)
-        assert os.path.isfile(os.path.join(tmp, "index.html"))
-        assert os.path.isfile(os.path.join(tmp, "sizes.json"))
-        assert os.path.isfile(os.path.join(tmp, ".nojekyll"))
-        with open(os.path.join(tmp, "sizes.json")) as f:
+        root = _site_root(tmp)
+        for size in ("L", "XXL"):
+            for backend, cold in (("prometheus", 1.0), ("mimir", 2.0)):
+                _write_board_run(root, backend, size, cold)
+        out = os.path.join(tmp, "out")
+        written, catalog = build_site(root, out)
+        assert os.path.isfile(os.path.join(out, "index.html"))
+        assert os.path.isfile(os.path.join(out, "sizes.json"))
+        assert os.path.isfile(os.path.join(out, ".nojekyll"))
+        with open(os.path.join(out, "sizes.json")) as f:
             payload = json.load(f)
         assert payload["default"] == "L"
         published = {e["size"] for e in payload["sizes"]}
         assert published == {e["size"] for e in catalog}
+        assert published == {"L", "XXL"}
         for e in catalog:
-            dash = os.path.join(tmp, e["dashboard"])
+            dash = os.path.join(out, e["dashboard"])
             assert os.path.isfile(dash), dash
-            assert e["machine"]
             cfg = load_size_config(e["size"])
-            if e["machine"] == cfg["machine"]:
-                assert e["instance_type"] == cfg["instance_type"]
-            else:
-                assert e["instance_type"] == instance_type_from_machine(e["machine"])
-        assert "XXL" in published
-        assert "L" in published
-        for e in catalog:
-            assert e["machines"], e["size"]
-            assert e["machine"] in e["machines"]
-            with open(os.path.join(tmp, e["dashboard"])) as f:
+            assert e["machine"] == cfg["machine"]
+            assert e["instance_type"] == cfg["instance_type"]
+            assert e["machines"] == [cfg["machine"]]
+            with open(dash) as f:
                 board = json.load(f)
             assert board["machines"] == e["machines"]
-            entries = [s["entry"] for s in board["systems"]]
-            assert len(entries) == len(set(entries)), e["size"]
             backends = [s["backend"] for s in board["systems"]]
-            assert len(backends) == len(set(backends)), e["size"]
+            assert sorted(backends) == ["mimir", "prometheus"], e["size"]
             for system in board["systems"]:
-                assert system["machine"] in e["machines"]
                 assert system["backend"] == entry_backend(system["entry"])
                 for query in board["queries"]:
                     assert system["entry"] in query["systems"]
-            for query in board["queries"]:
-                assert isinstance(query["series_matched"], int), (e["size"], query["name"])
             by_name = {q["name"]: q for q in board["queries"]}
-            scale = load_size_config(e["size"])["scale"]
-            assert by_name["r01_select_pod_info"]["series_matched"] == 10 * scale
+            assert by_name["r01_select_pod_info"]["series_matched"] == 10 * cfg["scale"]
         assert written
+
+
+def test_build_site_with_no_results_publishes_no_size():
+    with tempfile.TemporaryDirectory() as tmp:
+        root = _site_root(tmp)
+        out = os.path.join(tmp, "out")
+        _written, catalog = build_site(root, out)
+        assert catalog == []
+        with open(os.path.join(out, "sizes.json")) as f:
+            assert json.load(f) == {"default": "L", "sizes": []}
 
 
 def test_resolve_board_machine_keeps_the_newest_round_until_the_new_one_lands():
@@ -230,6 +273,7 @@ def main():
     test_mixed_machine_board_ranks_both_rounds_in_one_list()
     test_single_machine_board_keeps_bare_system_names()
     test_build_site_writes_dashboard_for_present_sizes()
+    test_build_site_with_no_results_publishes_no_size()
     print("ok")
     return 0
 

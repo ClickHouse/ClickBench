@@ -35,7 +35,7 @@ the branch `auto-results/timeseries` and opens one rolling pull request.
 Merging is left to a maintainer: nothing proves that a row of the sink comes
 from a real run, so a forged but well-formed result, or a pin raised to a
 version that does not exist, is caught only by the review. It reads the sink with the public
-passwordless `sink` user, which has SELECT on `sink.clockbench`. No secrets are
+passwordless `sink` user, which has SELECT on `sink.data`. No secrets are
 needed.
 
 The same can be done manually:
@@ -48,12 +48,12 @@ git add -- */results/*.json && git commit
 
 Build the UI locally with `python3 lib/site_build.py --root . --out site-dist`.
 
-Each sink row is the run's result JSON plus `kind: "clockbench"` and `path:` (its
-repo-relative destination); logs are sent as separate rows for diagnostics.
-clockbench rows go to their own table, `sink.clockbench`, so they never interfere
-with ClickBench's `sink.data`. The public passwordless `sink` user has both
-INSERT (used by the machines) and SELECT (used by the collector) on it — same
-sink server as ClickBench, ask its maintainers.
+Each sink row is the run's result JSON plus `kind: "timeseries-benchmark"` and
+`path:` (its repo-relative destination), in `sink.data`, the table of the other
+ClickBench benchmarks (see `prepare-database.sql` at the root of the
+repository); the progress traces and the logs are sent as separate plain-text
+rows for diagnostics. The public passwordless `sink` user has both INSERT (used
+by the machines) and SELECT (used by the collector) on it.
 
 ## Setup
 
@@ -65,23 +65,7 @@ sink server as ClickBench, ask its maintainers.
 
 2. The repository is public, so the machines clone it without credentials.
 
-3. The `sink.clockbench` table on the sink server, mirroring ClickBench's
-   `sink.data` (see its `prepare-database.sql`), with the public `sink` user
-   granted INSERT on it:
-
-   ```sql
-   CREATE TABLE sink.clockbench
-   (
-       time DateTime MATERIALIZED now(),
-       content String,
-       CONSTRAINT length CHECK length(content) < 1024 * 1024
-   )
-   ENGINE = ReplicatedMergeTree('/clickhouse/tables/sink/clockbench/{shard}', '{replica}') ORDER BY (time);
-
-   GRANT INSERT ON sink.clockbench TO sink;
-   ```
-
-4. Enough on-demand vCPU and EBS (gp3) quota in the region: every machine gets
+3. Enough on-demand vCPU and EBS (gp3) quota in the region: every machine gets
    the gp3 root volume of its size profile (`volume_gib`, `iops`, and
    `throughput_mibps` in `sizes/<size>/config.json`, from 100 GiB at S to
    6144 GiB at XXL, provisioned to the instance type's advertised EBS maximum
@@ -91,20 +75,7 @@ sink server as ClickBench, ask its maintainers.
    55-minute limit; machines that could not be launched by then are reported
    as failed.
 
-5. For the collector: the public passwordless `sink` user needs
-   `SELECT ON sink.clockbench` in addition to INSERT. play.clickhouse.com is
-   geo-routed DNS and GitHub-hosted runners live in US regions, so both
-   grants must exist on the US replica (grants are per-host, not
-   replicated). Check what the runners see by impersonating a us-east-1
-   client:
-
-   ```bash
-   dig +short play.clickhouse.com @8.8.8.8 +subnet=3.208.0.0/13
-   curl -sS --resolve play.clickhouse.com:443:<that-ip> \
-       'https://play.clickhouse.com/?user=sink&query=SELECT+count()+FROM+sink.clockbench'
-   ```
-
-6. Cost gating: `timeseries-benchmark-manual.yml` is `workflow_dispatch`-only, so a
+4. Cost gating: `timeseries-benchmark-manual.yml` is `workflow_dispatch`-only, so a
    launch always requires a maintainer clicking Run. If PR-triggered runs
    are added later, gate them behind an environment with required reviewers
    as ClickBench's `benchmark-approval` does.

@@ -6,16 +6,12 @@ Run: python3 -m lib.test_series_matched
 
 from __future__ import annotations
 
-import glob
-import json
-import os
 import re
 import sys
 
 from lib.query_runner import parse_queries
 from lib.series_matched import (
     QUERIES_PATH,
-    REPO_ROOT,
     count_matched_series,
     extract_selectors,
     matches,
@@ -89,20 +85,24 @@ def test_size_s_counts():
     assert counts["r03_rec_cpu_sum_irate"] == 600
 
 
+# The series that Prometheus returned for the bare-selector queries at size S
+# (data_fingerprint.num_series of a Prometheus result).
+PROMETHEUS_S_NUM_SERIES = {
+    "r01_select_pod_info": 10,
+    "r02_select_container_mem_regex": 400,
+    "s01_stat_cpu_utilisation": 1,
+    "d02_7d_node_mem_avail": 10,
+    "d05_30d_workload_ws": 10,
+}
+
+
 def test_bare_selectors_match_prometheus_result_series():
-    paths = sorted(glob.glob(os.path.join(REPO_ROOT, "prometheus", "results", "S", "*", "*.json")))
-    assert paths
-    with open(paths[-1]) as f:
-        recorded = {
-            q["name"]: (q.get("data_fingerprint") or {}).get("num_series")
-            for q in json.load(f)["queries"]
-        }
     queries = parse_queries(QUERIES_PATH)
     counts = count_matched_series(1, queries)
     bare = [q["name"] for q in queries if _BARE_SELECTOR.match(q["query"])]
-    assert bare
+    assert sorted(bare) == sorted(PROMETHEUS_S_NUM_SERIES)
     for name in bare:
-        assert counts[name] == recorded[name], (name, counts[name], recorded[name])
+        assert counts[name] == PROMETHEUS_S_NUM_SERIES[name], (name, counts[name])
 
 
 def main():

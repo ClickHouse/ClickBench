@@ -23,7 +23,7 @@ def prepare_root(tmp_path):
     client.write_text(
         """#!/bin/bash
 printf '%s\\n' "$*" >> "$QUERY_LOG"
-printf '%s\\n' '{"backend":"victoriametrics-single","queries":[{"name":"q"}],"kind":"clockbench","path":"victoriametrics-single/results/S/20260827/m7g-xlarge.json"}'
+printf '%s\\n' '{"backend":"victoriametrics-single","queries":[{"name":"q"}],"kind":"timeseries-benchmark","path":"victoriametrics-single/results/S/20260827/m7g-xlarge.json"}'
 """
     )
     client.chmod(0o755)
@@ -59,8 +59,8 @@ def test_fetches_one_exact_result_path(tmp_path):
     queries = query_log.read_text()
     assert "argMax(content, time)" in queries
     assert RESULT_PATH in queries
-    assert "JSONExtractString(content, 'kind') = 'clockbench'" in queries
-    assert "clockbench-report" not in queries
+    assert "FROM sink.data" in queries
+    assert "JSONExtractString(content, 'kind') = 'timeseries-benchmark'" in queries
     assert "SELECT DISTINCT" not in queries
 
 
