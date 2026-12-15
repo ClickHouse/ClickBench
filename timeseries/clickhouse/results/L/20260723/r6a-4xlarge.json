@@ -1,0 +1,655 @@
+{
+  "api": "prometheus_api_v1",
+  "backend": "clickhouse",
+  "binary": "/home/ubuntu/tsbench/.bin/clickhouse",
+  "binary_source": ".bin cache (curl https://clickhouse.com/ | sh)",
+  "data_size_bytes": 353395920166,
+  "data_size_detail": {
+    "active_parts_at_query": 2938,
+    "note": "ClickHouse size is sum(bytes_on_disk) of active parts for TimeSeries inner tables; part/merge counts are a snapshot taken when queries start.",
+    "parts_rows": 62456827556,
+    "running_merges_at_query": 29
+  },
+  "date": "2026-07-23",
+  "days": 29.9998,
+  "host": {
+    "instance_type": "r6a.4xlarge",
+    "iops": 12000,
+    "throughput_mibps": 1000,
+    "volume_gib": 750
+  },
+  "load_time_s": 10611.8853291,
+  "loader": {
+    "connections": 16,
+    "gen_workers": 8,
+    "load_time_s": 10611.8853291,
+    "load_wall_s": 10611.8853291,
+    "loader_avg_cores": 1.333124011640617,
+    "loader_cpu_sys_s": 502.431584,
+    "loader_cpu_user_s": 13644.527557,
+    "mode": "parallel",
+    "num_frames": 92160,
+    "samples_per_sec": 5885424.47106304,
+    "shard_post_s": [
+      10520.814944173975,
+      10514.70603270403,
+      10543.315995537003,
+      10516.128900117983,
+      10537.702423911978,
+      10506.708470109983,
+      10555.354256406048,
+      10518.61067886099,
+      10584.558260791018,
+      10539.891021787971,
+      10565.251111559997,
+      10506.728528862024,
+      10554.599642632003,
+      10493.407863427014,
+      10568.387157567011,
+      10547.036842204006
+    ],
+    "time_shift_ms": 78157291000,
+    "total_samples": 62455449600
+  },
+  "machine": "r6a-4xlarge",
+  "queries": [
+    {
+      "data_fingerprint": {
+        "num_series": 640,
+        "num_values": 640,
+        "result_type": "vector",
+        "sha256": "3e7df0d1dd44448ab2b5568b8ede8e06b357c6719c2b31cb830c22037511cc81"
+      },
+      "error": null,
+      "horizon": null,
+      "latencies": [
+        0.8894620969986136,
+        0.6367020769994269,
+        0.6287429310013977
+      ],
+      "min_latency": 0.6287429310013977,
+      "name": "t1_select_kube_pod_info",
+      "note": null,
+      "query": "kube_pod_info{cluster=\"bench\", namespace=\"ns-0\"}",
+      "source": "selector primitive (kube-state-metrics)",
+      "times": {
+        "time": 1784816416
+      },
+      "type": "instant"
+    },
+    {
+      "data_fingerprint": {
+        "num_series": 25600,
+        "num_values": 25600,
+        "result_type": "vector",
+        "sha256": "bb2e7b4304c0e3229e8284820eefc5d00d93403844d86833838d26c1e4a60d38"
+      },
+      "error": null,
+      "horizon": null,
+      "latencies": [
+        1.6454186079990905,
+        1.1774858570006472,
+        1.2195552460016188
+      ],
+      "min_latency": 1.1774858570006472,
+      "name": "t1_select_container_mem_regex",
+      "note": null,
+      "query": "container_memory_working_set_bytes{job=\"cadvisor\", cluster=\"bench\", image!=\"\", namespace=~\"ns-.*\"}",
+      "source": "cAdvisor selector with image!=\"\" + namespace regex (mixin idiom)",
+      "times": {
+        "time": 1784816416
+      },
+      "type": "instant"
+    },
+    {
+      "data_fingerprint": {
+        "num_series": 25600,
+        "num_values": 25600,
+        "result_type": "vector",
+        "sha256": "c1adeae31f0fd9cd012ef4114a2188faa69a68aa28fd0ed79876dbc04beba34d"
+      },
+      "error": null,
+      "horizon": null,
+      "latencies": [
+        2.368440276999536,
+        2.3314870949998294,
+        2.6442128590006178
+      ],
+      "min_latency": 2.3314870949998294,
+      "name": "t2_rule_node_ns_pod_ctr_cpu_sum_irate",
+      "note": null,
+      "query": "sum by (cluster, namespace, pod, container) ( irate(container_cpu_usage_seconds_total{job=\"cadvisor\", image!=\"\"}[5m]) ) * on (cluster, namespace, pod) group_left(node) topk by (cluster, namespace, pod) ( 1, max by(cluster, namespace, pod, node) (kube_pod_info{node!=\"\"}) )",
+      "source": "rules/apps.libsonnet node_namespace_pod_container:..._seconds_total:sum_irate",
+      "times": {
+        "time": 1784816416
+      },
+      "type": "instant"
+    },
+    {
+      "data_fingerprint": {
+        "num_series": 25600,
+        "num_values": 25600,
+        "result_type": "vector",
+        "sha256": "7cb3d480b4a92ae58c49948c8a57b9f8093afeb2b64efca19c2cd398ff401941"
+      },
+      "error": null,
+      "horizon": null,
+      "latencies": [
+        2.6722041909997643,
+        2.531551436000882,
+        2.571441721998781
+      ],
+      "min_latency": 2.531551436000882,
+      "name": "t2_rule_container_working_set_join",
+      "note": null,
+      "query": "container_memory_working_set_bytes{job=\"cadvisor\", image!=\"\"} * on (cluster, namespace, pod) group_left(node) topk by(cluster, namespace, pod) ( 1, max by(cluster, namespace, pod, node) (kube_pod_info{node!=\"\"}) )",
+      "source": "rules/apps.libsonnet node_namespace_pod_container:..._working_set_bytes",
+      "times": {
+        "time": 1784816416
+      },
+      "type": "instant"
+    },
+    {
+      "data_fingerprint": {
+        "num_series": 20,
+        "num_values": 20,
+        "result_type": "vector",
+        "sha256": "4b18b6f2ef96c00d3cb797e9b8d549ec13bd93877cf55c83ee8c92ae9b888910"
+      },
+      "error": null,
+      "horizon": null,
+      "latencies": [
+        2.3665088639991154,
+        2.40167345899863,
+        2.279338115000428
+      ],
+      "min_latency": 2.279338115000428,
+      "name": "t2_rule_namespace_cpu_requests_sum",
+      "note": null,
+      "query": "sum by (namespace, cluster) ( sum by (namespace, pod, cluster) ( max by (namespace, pod, container, cluster) ( kube_pod_container_resource_requests{resource=\"cpu\", job=\"kube-state-metrics\"} ) * on(namespace, pod, cluster) group_left() max by (namespace, pod, cluster) ( kube_pod_status_phase{phase=~\"Pending|Running\"} == 1 ) ) )",
+      "source": "rules/apps.libsonnet namespace_cpu:kube_pod_container_resource_requests:sum",
+      "times": {
+        "time": 1784816416
+      },
+      "type": "instant"
+    },
+    {
+      "data_fingerprint": {
+        "num_series": 20,
+        "num_values": 20,
+        "result_type": "vector",
+        "sha256": "52a8c5274c1a62b33110743a942c9d29686167945bfd27583632e0da3059c634"
+      },
+      "error": null,
+      "horizon": null,
+      "latencies": [
+        2.3583197880016087,
+        2.213078658000086,
+        2.273046259999319
+      ],
+      "min_latency": 2.213078658000086,
+      "name": "t2_rule_namespace_memory_requests_sum",
+      "note": null,
+      "query": "sum by (namespace, cluster) ( sum by (namespace, pod, cluster) ( max by (namespace, pod, container, cluster) ( kube_pod_container_resource_requests{resource=\"memory\", job=\"kube-state-metrics\"} ) * on(namespace, pod, cluster) group_left() max by (namespace, pod, cluster) ( kube_pod_status_phase{phase=~\"Pending|Running\"} == 1 ) ) )",
+      "source": "rules/apps.libsonnet namespace_memory:kube_pod_container_resource_requests:sum",
+      "times": {
+        "time": 1784816416
+      },
+      "type": "instant"
+    },
+    {
+      "data_fingerprint": {
+        "num_series": 12800,
+        "num_values": 12800,
+        "result_type": "vector",
+        "sha256": "79104f6ee60305fea19d1940a0b93193aa34eff0a1261fd2ee04a3eacc6767fc"
+      },
+      "error": null,
+      "horizon": null,
+      "latencies": [
+        2.028389163999236,
+        2.197916893999718,
+        2.1956175260002055
+      ],
+      "min_latency": 2.028389163999236,
+      "name": "t2_rule_pod_owner_relabel_deployment",
+      "note": null,
+      "query": "max by (cluster, namespace, workload, pod) ( label_replace( label_replace( kube_pod_owner{job=\"kube-state-metrics\", owner_kind=\"ReplicaSet\"}, \"replicaset\", \"$1\", \"owner_name\", \"(.*)\" ) * on(replicaset, namespace, cluster) group_left(owner_name) topk by(replicaset, namespace, cluster) ( 1, max by (replicaset, namespace, owner_name, cluster) ( kube_replicaset_owner{job=\"kube-state-metrics\", owner_kind=\"Deployment\"} ) ), \"workload\", \"$1\", \"owner_name\", \"(.*)\" ) )",
+      "source": "rules/apps.libsonnet namespace_workload_pod:kube_pod_owner:relabel (Deployment)",
+      "times": {
+        "time": 1784816416
+      },
+      "type": "instant"
+    },
+    {
+      "data_fingerprint": {
+        "num_series": 0,
+        "num_values": 0,
+        "result_type": "vector",
+        "sha256": "b0d51c58c8b9c1f458fadf16c7d375630ef51da4df81915893b05c0fa4ed8bc6"
+      },
+      "error": null,
+      "horizon": null,
+      "latencies": [
+        0.12017978699986998,
+        0.10379113199996937,
+        0.0935756400012906
+      ],
+      "min_latency": 0.0935756400012906,
+      "name": "t2_rule_pod_owner_relabel_job_or",
+      "note": "label_join + `or` compat probe (empty on both backends; parse/execute signal)",
+      "query": "max by (cluster, namespace, workload, pod) ( label_replace( kube_pod_owner{job=\"kube-state-metrics\", owner_kind=\"Job\"}, \"workload\", \"$1\", \"owner_name\", \"(.*)\" ) ) or label_join( kube_pod_owner{job=\"kube-state-metrics\", owner_kind=\"Job\"}, \"workload\", \"/\", \"owner_name\" )",
+      "source": "rules/apps.libsonnet namespace_workload_pod:kube_pod_owner:relabel (Job variant)",
+      "times": {
+        "time": 1784816416
+      },
+      "type": "instant"
+    },
+    {
+      "data_fingerprint": {
+        "num_series": 1,
+        "num_values": 1,
+        "result_type": "vector",
+        "sha256": "dfeafc91a4529b314d84362bd927fd1c12d00fd2ee12adb1f53ab7cc16611ed5"
+      },
+      "error": null,
+      "horizon": null,
+      "latencies": [
+        0.0408568880011444,
+        0.038094640000053914,
+        0.03897108199998911
+      ],
+      "min_latency": 0.038094640000053914,
+      "name": "t3_panel_cpu_utilisation",
+      "note": null,
+      "query": "cluster:node_cpu:ratio_rate5m{cluster=\"bench\"}",
+      "source": "cluster.libsonnet cpuUtilisation",
+      "times": {
+        "time": 1784816416
+      },
+      "type": "instant"
+    },
+    {
+      "data_fingerprint": {
+        "num_series": 1,
+        "num_values": 1,
+        "result_type": "vector",
+        "sha256": "0dbeedd4537ab15e7116d3a3799e65fc2325c7ca25d54afcf8fceb3eb2e23d6a"
+      },
+      "error": null,
+      "horizon": null,
+      "latencies": [
+        0.15571699400061334,
+        0.14885999499892932,
+        0.15136659699965094
+      ],
+      "min_latency": 0.14885999499892932,
+      "name": "t3_panel_cpu_requests_commitment",
+      "note": null,
+      "query": "sum(namespace_cpu:kube_pod_container_resource_requests:sum{cluster=\"bench\"}) / sum(kube_node_status_allocatable{job=\"kube-state-metrics\", resource=\"cpu\", cluster=\"bench\"})",
+      "source": "cluster.libsonnet cpuRequestsCommitment",
+      "times": {
+        "time": 1784816416
+      },
+      "type": "instant"
+    },
+    {
+      "data_fingerprint": {
+        "num_series": 1,
+        "num_values": 1,
+        "result_type": "vector",
+        "sha256": "b9daf501aa63e9bdb125f100fe640a2a170cbc0108a50dbcfce4fb8133a4362a"
+      },
+      "error": null,
+      "horizon": null,
+      "latencies": [
+        0.11085847699905571,
+        0.10772315899885143,
+        0.1148678560002736
+      ],
+      "min_latency": 0.10772315899885143,
+      "name": "t3_panel_memory_utilisation",
+      "note": null,
+      "query": "1 - sum(:node_memory_MemAvailable_bytes:sum{cluster=\"bench\"}) / sum(node_memory_MemTotal_bytes{job=\"node-exporter\", cluster=\"bench\"})",
+      "source": "cluster.libsonnet memoryUtilisation",
+      "times": {
+        "time": 1784816416
+      },
+      "type": "instant"
+    },
+    {
+      "data_fingerprint": {
+        "num_series": 20,
+        "num_values": 20,
+        "result_type": "vector",
+        "sha256": "7cd6a7f00344a1349f606cef15a36b254e288e43e68aafab11b5fa520c8ddabe"
+      },
+      "error": null,
+      "horizon": null,
+      "latencies": [
+        1.2834191659985663,
+        1.2716172440013906,
+        1.2405171669997799
+      ],
+      "min_latency": 1.2405171669997799,
+      "name": "t3_panel_cpu_usage_by_namespace",
+      "note": null,
+      "query": "sum( max by (cluster, namespace, pod, container) ( node_namespace_pod_container:container_cpu_usage_seconds_total:sum_rate5m{cluster=\"bench\"} ) ) by (namespace)",
+      "source": "cluster.libsonnet cpuUsage by namespace",
+      "times": {
+        "time": 1784816416
+      },
+      "type": "instant"
+    },
+    {
+      "data_fingerprint": {
+        "num_series": 20,
+        "num_values": 20,
+        "result_type": "vector",
+        "sha256": "4fe32c77bf2bed7eedcafe2c38c7115e76277c14f59e8ad8af71e6e2e64f89ea"
+      },
+      "error": null,
+      "horizon": null,
+      "latencies": [
+        1.3053582669999741,
+        1.2985990200013475,
+        1.2810189250012627
+      ],
+      "min_latency": 1.2810189250012627,
+      "name": "t3_panel_memory_usage_by_namespace",
+      "note": null,
+      "query": "sum( max by (cluster, namespace, pod, container) ( container_memory_rss{job=\"cadvisor\", cluster=\"bench\", container!=\"\"} ) ) by (namespace)",
+      "source": "cluster.libsonnet memoryUsage by namespace",
+      "times": {
+        "time": 1784816416
+      },
+      "type": "instant"
+    },
+    {
+      "data_fingerprint": {
+        "num_series": 20,
+        "num_values": 20,
+        "result_type": "vector",
+        "sha256": "7126621eb09c05bf7d5e2a7c52fa29ca5c83a237b9dd3e79d4d6bb976411feba"
+      },
+      "error": null,
+      "horizon": null,
+      "latencies": [
+        1.2214339549991564,
+        1.1575113969993254,
+        1.1739618390001851
+      ],
+      "min_latency": 1.1575113969993254,
+      "name": "t3_panel_pods_by_namespace",
+      "note": null,
+      "query": "sum(kube_pod_owner{job=\"kube-state-metrics\", cluster=\"bench\"}) by (namespace)",
+      "source": "cluster.libsonnet pod count by namespace",
+      "times": {
+        "time": 1784816416
+      },
+      "type": "instant"
+    },
+    {
+      "data_fingerprint": {
+        "num_series": 20,
+        "num_values": 20,
+        "result_type": "vector",
+        "sha256": "a56a9732071419219d0ec8a77a90293847388f0c07f0379734e76ecc5039e3ee"
+      },
+      "error": null,
+      "horizon": null,
+      "latencies": [
+        1.1972035859998869,
+        1.1673065169998154,
+        1.1978243310004473
+      ],
+      "min_latency": 1.1673065169998154,
+      "name": "t3_panel_workloads_by_namespace",
+      "note": null,
+      "query": "count( avg(namespace_workload_pod:kube_pod_owner:relabel{cluster=\"bench\"}) by (workload, namespace) ) by (namespace)",
+      "source": "cluster.libsonnet workload count by namespace",
+      "times": {
+        "time": 1784816416
+      },
+      "type": "instant"
+    },
+    {
+      "data_fingerprint": {
+        "num_series": 1,
+        "num_values": 1,
+        "result_type": "vector",
+        "sha256": "4b87d70405280dbaa8d9d3ffb749a8a8441af0e26e98a16aff3c925a0dcd0017"
+      },
+      "error": null,
+      "horizon": null,
+      "latencies": [
+        0.12415159800002584,
+        0.13067067799966026,
+        0.13552903900017554
+      ],
+      "min_latency": 0.12415159800002584,
+      "name": "t3_panel_node_cpu_utilisation_raw",
+      "note": null,
+      "query": "1 - avg by (cluster) ( rate(node_cpu_seconds_total{job=\"node-exporter\", mode=\"idle\", cluster=\"bench\"}[5m]) )",
+      "source": "node-exporter raw CPU utilisation",
+      "times": {
+        "time": 1784816416
+      },
+      "type": "instant"
+    },
+    {
+      "data_fingerprint": {
+        "num_series": 20,
+        "num_values": 2420,
+        "result_type": "matrix",
+        "sha256": "6fd651541509fc24f091527558bf957e82a94b520f63e000960df20e23e58601"
+      },
+      "error": null,
+      "horizon": "1h",
+      "latencies": [
+        3.9601970029998483,
+        3.897438861999035,
+        3.852507693000007
+      ],
+      "min_latency": 3.852507693000007,
+      "name": "t4_1h_cpu_usage_by_namespace",
+      "note": null,
+      "query": "sum( max by (cluster, namespace, pod, container) ( node_namespace_pod_container:container_cpu_usage_seconds_total:sum_rate5m{cluster=\"bench\"} ) ) by (namespace)",
+      "source": "cluster.libsonnet cpuUsage by namespace, 1h graph",
+      "times": {
+        "end": 1784816476,
+        "start": 1784812876,
+        "step": 30
+      },
+      "type": "range"
+    },
+    {
+      "data_fingerprint": {
+        "num_series": 20,
+        "num_values": 2420,
+        "result_type": "matrix",
+        "sha256": "5090c474a5612168d77406ef3ba4b4c08ef78cf713d87ac7b2386443e58483d2"
+      },
+      "error": null,
+      "horizon": "1h",
+      "latencies": [
+        3.995559315000719,
+        3.9630410930003563,
+        3.9149360860010347
+      ],
+      "min_latency": 3.9149360860010347,
+      "name": "t4_1h_memory_usage_by_namespace",
+      "note": null,
+      "query": "sum( max by (cluster, namespace, pod, container) ( container_memory_rss{job=\"cadvisor\", cluster=\"bench\", container!=\"\"} ) ) by (namespace)",
+      "source": "cluster.libsonnet memoryUsage by namespace, 1h graph",
+      "times": {
+        "end": 1784816476,
+        "start": 1784812876,
+        "step": 30
+      },
+      "type": "range"
+    },
+    {
+      "data_fingerprint": {
+        "num_series": 20,
+        "num_values": 28820,
+        "result_type": "matrix",
+        "sha256": "3c1c4fb73fef8435a066e97d03496804f3ed1c2d61e8173bae4ce68998a406c2"
+      },
+      "error": null,
+      "horizon": "24h",
+      "latencies": [
+        53.89013277699996,
+        55.592837678999786,
+        54.2560753430007
+      ],
+      "min_latency": 53.89013277699996,
+      "name": "t4_24h_cpu_usage_by_namespace",
+      "note": null,
+      "query": "sum( max by (cluster, namespace, pod, container) ( node_namespace_pod_container:container_cpu_usage_seconds_total:sum_rate5m{cluster=\"bench\"} ) ) by (namespace)",
+      "source": "cluster.libsonnet cpuUsage by namespace, 24h graph",
+      "times": {
+        "end": 1784816476,
+        "start": 1784730076,
+        "step": 60
+      },
+      "type": "range"
+    },
+    {
+      "data_fingerprint": {
+        "num_series": 20,
+        "num_values": 28820,
+        "result_type": "matrix",
+        "sha256": "d7ff07d692c8f9171db25ed7b001af1bebe9471ddb55b4554173568966ea0e3f"
+      },
+      "error": null,
+      "horizon": "24h",
+      "latencies": [
+        54.796602554000856,
+        54.571277443001236,
+        54.025775491001696
+      ],
+      "min_latency": 54.025775491001696,
+      "name": "t4_24h_memory_usage_by_namespace",
+      "note": null,
+      "query": "sum( max by (cluster, namespace, pod, container) ( container_memory_rss{job=\"cadvisor\", cluster=\"bench\", container!=\"\"} ) ) by (namespace)",
+      "source": "cluster.libsonnet memoryUsage by namespace, 24h graph",
+      "times": {
+        "end": 1784816476,
+        "start": 1784730076,
+        "step": 60
+      },
+      "type": "range"
+    },
+    {
+      "data_fingerprint": {
+        "num_series": 20,
+        "num_values": 40340,
+        "result_type": "matrix",
+        "sha256": "fcda8191e87c081f45d5d3114da3a5d9e6a3d051d0919dbfcfcc9074eeecb549"
+      },
+      "error": null,
+      "horizon": "7d",
+      "latencies": [
+        1703.052094519997,
+        1707.0610586270013,
+        1962.6392617519996
+      ],
+      "min_latency": 1703.052094519997,
+      "name": "t5_7d_cpu_usage_by_namespace",
+      "note": null,
+      "query": "sum by (namespace) ( rate(container_cpu_usage_seconds_total{job=\"cadvisor\", image!=\"\"}[5m]) )",
+      "source": "raw cAdvisor rate scan over 7d (block-resident on Prometheus)",
+      "times": {
+        "end": 1784816476,
+        "start": 1784211676,
+        "step": 300
+      },
+      "type": "range"
+    },
+    {
+      "data_fingerprint": {
+        "num_series": 20,
+        "num_values": 40340,
+        "result_type": "matrix",
+        "sha256": "bf1cc3d2af00bf31cb5c6b4750b018105963158f3f05047938bf83af117038d1"
+      },
+      "error": null,
+      "horizon": "7d",
+      "latencies": [
+        2076.3503614380024,
+        1967.618542008,
+        1663.3425219540004
+      ],
+      "min_latency": 1663.3425219540004,
+      "name": "t5_7d_memory_rss_by_namespace",
+      "note": null,
+      "query": "sum( max by (cluster, namespace, pod, container) ( container_memory_rss{job=\"cadvisor\", cluster=\"bench\", container!=\"\"} ) ) by (namespace)",
+      "source": "raw rss gauge scan over 7d",
+      "times": {
+        "end": 1784816476,
+        "start": 1784211676,
+        "step": 300
+      },
+      "type": "range"
+    },
+    {
+      "data_fingerprint": {
+        "num_series": 20,
+        "num_values": 57600,
+        "result_type": "matrix",
+        "sha256": "db50d39ebc4913b4d08659fe2a95afdff1df76777709122f4ba1e35cb0238d99"
+      },
+      "error": null,
+      "horizon": "30d",
+      "latencies": [
+        6381.533319539001,
+        1812.1333003279942,
+        1003.1473025660016
+      ],
+      "min_latency": 1003.1473025660016,
+      "name": "t5_30d_cpu_usage_by_namespace",
+      "note": null,
+      "query": "sum by (namespace) ( rate(container_cpu_usage_seconds_total{job=\"cadvisor\", image!=\"\"}[5m]) )",
+      "source": "raw cAdvisor rate scan across full corpus (rate pad at start)",
+      "times": {
+        "end": 1784816476,
+        "start": 1782225091,
+        "step": 900
+      },
+      "type": "range"
+    },
+    {
+      "data_fingerprint": {
+        "num_series": 20,
+        "num_values": 57600,
+        "result_type": "matrix",
+        "sha256": "fb4278a8787bcba660c3be1d72f6ec3bad6ec00cb399cd3d48ef29819fa09ef5"
+      },
+      "error": null,
+      "horizon": "30d",
+      "latencies": [
+        799.5846587900014,
+        353.2203931460026,
+        281.9344078389986
+      ],
+      "min_latency": 281.9344078389986,
+      "name": "t5_30d_memory_rss_by_namespace",
+      "note": null,
+      "query": "sum( max by (cluster, namespace, pod, container) ( container_memory_rss{job=\"cadvisor\", cluster=\"bench\", container!=\"\"} ) ) by (namespace)",
+      "source": "raw rss gauge scan across full corpus",
+      "times": {
+        "end": 1784816476,
+        "start": 1782225091,
+        "step": 900
+      },
+      "type": "range"
+    }
+  ],
+  "samples_per_sec": 5885424.47106304,
+  "scale": 64,
+  "storage_accounting": "ch_parts_bytes",
+  "time_shift_s": 78157291,
+  "total_samples": 62455449600,
+  "version": "ClickHouse local version 26.7.1.1382 (official build)."
+}

@@ -1,0 +1,2387 @@
+{
+  "backend": "thanos",
+  "binary_source": "https://github.com/thanos-io/thanos/releases/download/v0.42.4/thanos-0.42.4.linux-amd64.tar.gz",
+  "data_size_bytes": 235671745011,
+  "data_size_detail": {
+    "note": "Thanos (sidecar topology) size is the ingest Prometheus's live TSDB dir (WAL + head chunks + blocks); the sidecar adds no storage of its own and no object storage is configured.",
+    "tsdb_dir_bytes": 235671745011
+  },
+  "date": "2026-08-22",
+  "days": 29.9998,
+  "host": {
+    "instance_type": "c6a.4xlarge",
+    "iops": 12000,
+    "throughput_mibps": 1000,
+    "volume_gib": 750
+  },
+  "load_time_s": 8598.70958042,
+  "loader": {
+    "connections": 4,
+    "gen_workers": 8,
+    "load_time_s": 8598.70958042,
+    "load_wall_s": 8598.70958042,
+    "loader_avg_cores": 2.7168019250464024,
+    "loader_cpu_sys_s": 789.024221,
+    "loader_cpu_user_s": 22571.966519999998,
+    "mode": "parallel",
+    "num_frames": 23040,
+    "requests_per_frame": 16,
+    "samples_per_sec": 8304326.240137091,
+    "shard_post_s": [
+      8598.285156766058,
+      8595.627237342944,
+      8597.80362479591,
+      8594.091420423058
+    ],
+    "time_shift_ms": 78697246000,
+    "total_samples": 71406489600
+  },
+  "machine": "c6a-4xlarge",
+  "queries": [
+    {
+      "data_fingerprint": {
+        "num_series": 640,
+        "num_values": 640,
+        "result_type": "vector",
+        "sha256": "132100fba3cfa05265df7803f77c1f074cd289d2ca1abdb3e76f2cf98e334d13"
+      },
+      "error": null,
+      "horizon": "rule",
+      "latencies": [
+        0.05716702399877249,
+        0.014815541999269044,
+        0.01528269299888052
+      ],
+      "min_latency": 0.014815541999269044,
+      "name": "r01_select_pod_info",
+      "note": null,
+      "query": "kube_pod_info{cluster=\"bench\", namespace=\"ns-0\"}",
+      "run_errors": [],
+      "source": "selector primitive inside kube_pod_info:... rules (https://github.com/kubernetes-monitoring/kubernetes-mixin/blob/3a304c8daec0c9b592f92faaaaf97dceb812e343/rules/apps.libsonnet#L31-L40)",
+      "times": {
+        "time": 1785356371
+      },
+      "type": "instant"
+    },
+    {
+      "data_fingerprint": {
+        "num_series": 25600,
+        "num_values": 25600,
+        "result_type": "vector",
+        "sha256": "d57f26a6c4a51eb8f10707b9fa91d74a26e6ed2c777d39ad0fdaa3315a370e55"
+      },
+      "error": null,
+      "horizon": "rule",
+      "latencies": [
+        0.49331743200127676,
+        0.4388046870008111,
+        0.43063085100038734
+      ],
+      "min_latency": 0.43063085100038734,
+      "name": "r02_select_container_mem_regex",
+      "note": null,
+      "query": "container_memory_working_set_bytes{job=\"cadvisor\", cluster=\"bench\", image!=\"\", namespace=~\"ns-.*\"}",
+      "run_errors": [],
+      "source": "cAdvisor selector idiom (image!=\"\" + regex) from working_set rule (https://github.com/kubernetes-monitoring/kubernetes-mixin/blob/3a304c8daec0c9b592f92faaaaf97dceb812e343/rules/apps.libsonnet#L56-L62)",
+      "times": {
+        "time": 1785356371
+      },
+      "type": "instant"
+    },
+    {
+      "data_fingerprint": {
+        "num_series": 25600,
+        "num_values": 25600,
+        "result_type": "vector",
+        "sha256": "5cdc5a3d1b115f1e73336e359b01ad4d698e7aa3844aff5a6f0853602a1d1752"
+      },
+      "error": null,
+      "horizon": "rule",
+      "latencies": [
+        0.6827862439986347,
+        0.5775010779998411,
+        0.5675498979999247
+      ],
+      "min_latency": 0.5675498979999247,
+      "name": "r03_rec_cpu_sum_irate",
+      "note": null,
+      "query": "sum by (cluster, namespace, pod, container) ( irate(container_cpu_usage_seconds_total{job=\"cadvisor\", image!=\"\"}[5m]) ) * on (cluster, namespace, pod) group_left(node) topk by (cluster, namespace, pod) ( 1, max by(cluster, namespace, pod, node) (kube_pod_info{node!=\"\"}) )",
+      "run_errors": [],
+      "source": "node_namespace_pod_container:container_cpu_usage_seconds_total:sum_irate (https://github.com/kubernetes-monitoring/kubernetes-mixin/blob/3a304c8daec0c9b592f92faaaaf97dceb812e343/rules/apps.libsonnet#L41-L50)",
+      "times": {
+        "time": 1785356371
+      },
+      "type": "instant"
+    },
+    {
+      "data_fingerprint": {
+        "num_series": 25600,
+        "num_values": 25600,
+        "result_type": "vector",
+        "sha256": "2d3a0d0e6649f19b01dae553e32e57f1f3d8c59b8b355fef14aba509b1334a98"
+      },
+      "error": null,
+      "horizon": "rule",
+      "latencies": [
+        0.6132322030007344,
+        0.5017034499996953,
+        0.4709766710002441
+      ],
+      "min_latency": 0.4709766710002441,
+      "name": "r04_rec_working_set_join",
+      "note": null,
+      "query": "container_memory_working_set_bytes{job=\"cadvisor\", image!=\"\"} * on (cluster, namespace, pod) group_left(node) topk by(cluster, namespace, pod) ( 1, max by(cluster, namespace, pod, node) (kube_pod_info{node!=\"\"}) )",
+      "run_errors": [],
+      "source": "node_namespace_pod_container:container_memory_working_set_bytes (https://github.com/kubernetes-monitoring/kubernetes-mixin/blob/3a304c8daec0c9b592f92faaaaf97dceb812e343/rules/apps.libsonnet#L56-L62)",
+      "times": {
+        "time": 1785356371
+      },
+      "type": "instant"
+    },
+    {
+      "data_fingerprint": {
+        "num_series": 20,
+        "num_values": 20,
+        "result_type": "vector",
+        "sha256": "228677d40c35a9e786b13d9bb909105ba4aa555672926ff433e4e2be11024f55"
+      },
+      "error": null,
+      "horizon": "rule",
+      "latencies": [
+        0.5593619320006837,
+        0.47789191299852973,
+        0.4924186860007467
+      ],
+      "min_latency": 0.47789191299852973,
+      "name": "r05_rec_ns_cpu_requests",
+      "note": null,
+      "query": "sum by (namespace, cluster) ( sum by (namespace, pod, cluster) ( max by (namespace, pod, container, cluster) ( kube_pod_container_resource_requests{resource=\"cpu\", job=\"kube-state-metrics\"} ) * on(namespace, pod, cluster) group_left() max by (namespace, pod, cluster) ( kube_pod_status_phase{phase=~\"Pending|Running\"} == 1 ) ) )",
+      "run_errors": [],
+      "source": "namespace_cpu:kube_pod_container_resource_requests:sum (https://github.com/kubernetes-monitoring/kubernetes-mixin/blob/3a304c8daec0c9b592f92faaaaf97dceb812e343/rules/apps.libsonnet#L149-L161)",
+      "times": {
+        "time": 1785356371
+      },
+      "type": "instant"
+    },
+    {
+      "data_fingerprint": {
+        "num_series": 12800,
+        "num_values": 12800,
+        "result_type": "vector",
+        "sha256": "04e28321ccd7b1edb377cc2cb964999996d8acfead1f5e4d4d6e38933674d2ca"
+      },
+      "error": null,
+      "horizon": "rule",
+      "latencies": [
+        0.3167189750001853,
+        0.268281141999978,
+        0.26615867399959825
+      ],
+      "min_latency": 0.26615867399959825,
+      "name": "r06_rec_pod_owner_relabel",
+      "note": null,
+      "query": "max by (cluster, namespace, workload, pod) ( label_replace( label_replace( kube_pod_owner{job=\"kube-state-metrics\", owner_kind=\"ReplicaSet\"}, \"replicaset\", \"$1\", \"owner_name\", \"(.*)\" ) * on(replicaset, namespace, cluster) group_left(owner_name) topk by(replicaset, namespace, cluster) ( 1, max by (replicaset, namespace, owner_name, cluster) ( kube_replicaset_owner{job=\"kube-state-metrics\", owner_kind=\"Deployment\"} ) ), \"workload\", \"$1\", \"owner_name\", \"(.*)\" ) )",
+      "run_errors": [],
+      "source": "namespace_workload_pod:kube_pod_owner:relabel (Deployment) (https://github.com/kubernetes-monitoring/kubernetes-mixin/blob/3a304c8daec0c9b592f92faaaaf97dceb812e343/rules/apps.libsonnet#L247)",
+      "times": {
+        "time": 1785356371
+      },
+      "type": "instant"
+    },
+    {
+      "data_fingerprint": {
+        "num_series": 0,
+        "num_values": 0,
+        "result_type": "vector",
+        "sha256": "b0d51c58c8b9c1f458fadf16c7d375630ef51da4df81915893b05c0fa4ed8bc6"
+      },
+      "error": null,
+      "horizon": "rule",
+      "latencies": [
+        0.03729638699951465,
+        0.00357345700103906,
+        0.002425861999654444
+      ],
+      "min_latency": 0.002425861999654444,
+      "name": "r07_rec_pod_owner_job_or",
+      "note": "label_join + `or` compat probe (empty on all backends; parse/execute signal)",
+      "query": "max by (cluster, namespace, workload, pod) ( label_replace( kube_pod_owner{job=\"kube-state-metrics\", owner_kind=\"Job\"}, \"workload\", \"$1\", \"owner_name\", \"(.*)\" ) ) or label_join( kube_pod_owner{job=\"kube-state-metrics\", owner_kind=\"Job\"}, \"workload\", \"/\", \"owner_name\" )",
+      "run_errors": [],
+      "source": "namespace_workload_pod:kube_pod_owner:relabel (Job variant) (https://github.com/kubernetes-monitoring/kubernetes-mixin/blob/3a304c8daec0c9b592f92faaaaf97dceb812e343/rules/apps.libsonnet#L298)",
+      "times": {
+        "time": 1785356371
+      },
+      "type": "instant"
+    },
+    {
+      "data_fingerprint": {
+        "num_series": 651,
+        "num_values": 651,
+        "result_type": "vector",
+        "sha256": "a9798e47e194fb2e2a67f7f2d32f8030fdefb42a4d77efb5c07121f67a2a8a18"
+      },
+      "error": null,
+      "horizon": "rule",
+      "latencies": [
+        0.7649875240003894,
+        0.6544510330004414,
+        0.6002188689999457
+      ],
+      "min_latency": 0.6002188689999457,
+      "name": "r08_alert_pod_not_ready",
+      "note": "unless / == / > filters over the full 64k-series phase metric",
+      "query": "sum by (namespace, pod, cluster) ( max by (namespace, pod, cluster) ( kube_pod_status_phase{job=\"kube-state-metrics\", phase=~\"Pending|Unknown|Failed\"} ) * on (namespace, pod, cluster) group_left() topk by (namespace, pod, cluster) ( 1, max by (namespace, pod, owner_kind, cluster) (kube_pod_owner{owner_kind!=\"Job\"}) ) ) > 0 unless on (namespace, pod, cluster) kube_pod_status_phase{job=\"kube-state-metrics\", phase=\"Succeeded\"} == 1",
+      "run_errors": [],
+      "source": "KubePodNotReady alert, adapted (corpus lacks kube_pod_status_ready/status_reason) (https://github.com/kubernetes-monitoring/kubernetes-mixin/blob/3a304c8daec0c9b592f92faaaaf97dceb812e343/alerts/apps_alerts.libsonnet#L56-L82)",
+      "times": {
+        "time": 1785356371
+      },
+      "type": "instant"
+    },
+    {
+      "data_fingerprint": {
+        "num_series": 1,
+        "num_values": 1,
+        "result_type": "vector",
+        "sha256": "4042ec21fcb66ace2d1201379d01a091874ccae2d6fdde77f88ce68dbf6424cb"
+      },
+      "error": null,
+      "horizon": "rule",
+      "latencies": [
+        0.04067638000014995,
+        0.0035223369995946996,
+        0.0030384949986910215
+      ],
+      "min_latency": 0.0030384949986910215,
+      "name": "r09_alert_cpu_overcommit",
+      "note": null,
+      "query": "sum(namespace_cpu:kube_pod_container_resource_requests:sum{cluster=\"bench\"}) - (sum(kube_node_status_allocatable{job=\"kube-state-metrics\", resource=\"cpu\", cluster=\"bench\"}) - max(kube_node_status_allocatable{job=\"kube-state-metrics\", resource=\"cpu\", cluster=\"bench\"})) > 0",
+      "run_errors": [],
+      "source": "KubeCPUOvercommit alert, classic arm (corpus lacks kube_node_role) (https://github.com/kubernetes-monitoring/kubernetes-mixin/blob/3a304c8daec0c9b592f92faaaaf97dceb812e343/alerts/resource_alerts.libsonnet#L119-L130)",
+      "times": {
+        "time": 1785356371
+      },
+      "type": "instant"
+    },
+    {
+      "data_fingerprint": {
+        "num_series": 1,
+        "num_values": 1,
+        "result_type": "vector",
+        "sha256": "e242b13cfdcdc015bda347790626914759548a5670c540e10890f7a8ae573e61"
+      },
+      "error": null,
+      "horizon": "stat",
+      "latencies": [
+        0.039986100999158225,
+        0.00217282399898977,
+        0.001827164998758235
+      ],
+      "min_latency": 0.001827164998758235,
+      "name": "s01_stat_cpu_utilisation",
+      "note": null,
+      "query": "cluster:node_cpu:ratio_rate5m{cluster=\"bench\"}",
+      "run_errors": [],
+      "source": "cluster dashboard cpuUtilisation stat (https://github.com/kubernetes-monitoring/kubernetes-mixin/blob/3a304c8daec0c9b592f92faaaaf97dceb812e343/dashboards/resources/queries/cluster.libsonnet#L18-L19)",
+      "times": {
+        "time": 1785356371
+      },
+      "type": "instant"
+    },
+    {
+      "data_fingerprint": {
+        "num_series": 1,
+        "num_values": 1,
+        "result_type": "vector",
+        "sha256": "d07898692d94e57ca24581e4b3f114c4d5499b06cb569bc7f4a50c94e78341e3"
+      },
+      "error": null,
+      "horizon": "stat",
+      "latencies": [
+        0.04038345300068613,
+        0.002921372999480809,
+        0.002405979999821284
+      ],
+      "min_latency": 0.002405979999821284,
+      "name": "s02_stat_cpu_requests_commitment",
+      "note": null,
+      "query": "sum(namespace_cpu:kube_pod_container_resource_requests:sum{cluster=\"bench\"}) / sum(kube_node_status_allocatable{job=\"kube-state-metrics\", resource=\"cpu\", cluster=\"bench\"})",
+      "run_errors": [],
+      "source": "cluster dashboard cpuRequestsCommitment stat (https://github.com/kubernetes-monitoring/kubernetes-mixin/blob/3a304c8daec0c9b592f92faaaaf97dceb812e343/dashboards/resources/queries/cluster.libsonnet#L21-L22)",
+      "times": {
+        "time": 1785356371
+      },
+      "type": "instant"
+    },
+    {
+      "data_fingerprint": {
+        "num_series": 1,
+        "num_values": 1,
+        "result_type": "vector",
+        "sha256": "86f5be470c88fadd055c2362e37d6cc0a1b50982282a7182aa780adab6b772ae"
+      },
+      "error": null,
+      "horizon": "stat",
+      "latencies": [
+        0.04099301799942623,
+        0.0031014090000098804,
+        0.0023874199996498646
+      ],
+      "min_latency": 0.0023874199996498646,
+      "name": "s03_stat_memory_utilisation",
+      "note": null,
+      "query": "1 - sum(:node_memory_MemAvailable_bytes:sum{cluster=\"bench\"}) / sum(node_memory_MemTotal_bytes{job=\"node-exporter\", cluster=\"bench\"})",
+      "run_errors": [],
+      "source": "cluster dashboard memoryUtilisation stat (https://github.com/kubernetes-monitoring/kubernetes-mixin/blob/3a304c8daec0c9b592f92faaaaf97dceb812e343/dashboards/resources/queries/cluster.libsonnet#L50-L51)",
+      "times": {
+        "time": 1785356371
+      },
+      "type": "instant"
+    },
+    {
+      "data_fingerprint": {
+        "num_series": 1,
+        "num_values": 1,
+        "result_type": "vector",
+        "sha256": "09ee7d845ad1be624d8da1d7af94f6a53563cdfe8d7b13791195d1f786ebd218"
+      },
+      "error": null,
+      "horizon": "stat",
+      "latencies": [
+        1.1088255280010344,
+        1.0803974689988536,
+        1.0898571300003823
+      ],
+      "min_latency": 1.0803974689988536,
+      "name": "s04_stat_peak_cpu_1h",
+      "note": "subquery + max_over_time: peak 5m cluster CPU over the last hour",
+      "query": "max_over_time( sum(rate(container_cpu_usage_seconds_total{job=\"cadvisor\", cluster=\"bench\", image!=\"\"}[5m]))[1h:30s] )",
+      "run_errors": [],
+      "source": "max_over_time stat panel (https://github.com/VictoriaMetrics/VictoriaMetrics/blob/07b6070193e806441386832d0bae7bdce4bf5fd5/dashboards/victoriametrics.json#L1709); aggregation-inside-subquery panel (https://github.com/grafana/loki/blob/5901575c8a9a4efa0b27582fbe750a4d67f40dd3/production/loki-mixin/dashboards/dashboard-loki-operational.json#L1854)",
+      "times": {
+        "time": 1785356371
+      },
+      "type": "instant"
+    },
+    {
+      "data_fingerprint": {
+        "num_series": 12800,
+        "num_values": 12800,
+        "result_type": "vector",
+        "sha256": "e71c730c67b38065bbd82db21178694057bf3feaa31397cf5dbee7e13d5e9fb9"
+      },
+      "error": null,
+      "horizon": "stat",
+      "latencies": [
+        3.176662342999407,
+        2.292970045000402,
+        2.1062346960006835
+      ],
+      "min_latency": 2.1062346960006835,
+      "name": "s05_stat_phase_changes_24h",
+      "note": null,
+      "query": "changes(kube_pod_status_phase{job=\"kube-state-metrics\", cluster=\"bench\", phase=\"Running\"}[24h])",
+      "run_errors": [],
+      "source": "restarts stat panel (changes over a day) (https://github.com/VictoriaMetrics/VictoriaMetrics/blob/07b6070193e806441386832d0bae7bdce4bf5fd5/dashboards/victoriametrics.json#L53)",
+      "times": {
+        "time": 1785356371
+      },
+      "type": "instant"
+    },
+    {
+      "data_fingerprint": {
+        "num_series": 20,
+        "num_values": 20,
+        "result_type": "vector",
+        "sha256": "636c6b041ae8cae0cf326852e6f80251403ef4d51d12ed0f881021fae666f921"
+      },
+      "error": null,
+      "horizon": "stat",
+      "latencies": [
+        9.149032214001636,
+        4.179715484999178,
+        4.257184683001469
+      ],
+      "min_latency": 4.179715484999178,
+      "name": "s06_stat_cpu_seconds_by_ns_24h",
+      "note": null,
+      "query": "sum by (namespace) (increase(container_cpu_usage_seconds_total{job=\"cadvisor\", cluster=\"bench\", image!=\"\"}[24h]))",
+      "run_errors": [],
+      "source": "sum(increase(...[24h])) churn stat panel (https://github.com/VictoriaMetrics/VictoriaMetrics/blob/07b6070193e806441386832d0bae7bdce4bf5fd5/dashboards/victoriametrics.json#L4058)",
+      "times": {
+        "time": 1785356371
+      },
+      "type": "instant"
+    },
+    {
+      "data_fingerprint": {
+        "num_series": 20,
+        "num_values": 2420,
+        "result_type": "matrix",
+        "sha256": "6811b219f4e0420ebb91ae52d99baac13c1d5f2fe3a37a9538d7d59f090457de"
+      },
+      "error": null,
+      "horizon": "30m",
+      "latencies": [
+        0.8096738620006363,
+        0.6772210030012502,
+        0.6898220070015668
+      ],
+      "min_latency": 0.6772210030012502,
+      "name": "s07_30m_cpu_by_ns",
+      "note": null,
+      "query": "sum( max by (cluster, namespace, pod, container) ( node_namespace_pod_container:container_cpu_usage_seconds_total:sum_rate5m{cluster=\"bench\"} ) ) by (namespace)",
+      "run_errors": [],
+      "source": "cluster dashboard cpuUsage by namespace graph (https://github.com/kubernetes-monitoring/kubernetes-mixin/blob/3a304c8daec0c9b592f92faaaaf97dceb812e343/dashboards/resources/queries/cluster.libsonnet#L27-L28)",
+      "times": {
+        "end": 1785356431,
+        "start": 1785354631,
+        "step": 15
+      },
+      "type": "range"
+    },
+    {
+      "data_fingerprint": {
+        "num_series": 16,
+        "num_values": 1210,
+        "result_type": "matrix",
+        "sha256": "1194d9a28236200713355e35dfacb511b12c8ab1b47c20139716a23716b0d860"
+      },
+      "error": null,
+      "horizon": "30m",
+      "latencies": [
+        1.077525828999569,
+        1.0382393520012556,
+        1.043492859998878
+      ],
+      "min_latency": 1.0382393520012556,
+      "name": "s08_30m_topk10_pod_cpu",
+      "note": null,
+      "query": "topk(10, sum by (namespace, pod) ( rate(container_cpu_usage_seconds_total{job=\"cadvisor\", cluster=\"bench\", image!=\"\"}[5m]) ))",
+      "run_errors": [],
+      "source": "top-consumers panel (topk over per-pod rate) (https://github.com/grafana/loki/blob/5901575c8a9a4efa0b27582fbe750a4d67f40dd3/production/loki-mixin/dashboards/dashboard-loki-operational.json#L378)",
+      "times": {
+        "end": 1785356431,
+        "start": 1785354631,
+        "step": 15
+      },
+      "type": "range"
+    },
+    {
+      "data_fingerprint": {
+        "num_series": 20,
+        "num_values": 7220,
+        "result_type": "matrix",
+        "sha256": "2f4efc8bffa2572879e6b34467cb6c70b1628e6c6f19241cc0f52961c3944a19"
+      },
+      "error": null,
+      "horizon": "6h",
+      "latencies": [
+        1.7922747869997693,
+        1.4474477790008677,
+        1.422678693999842
+      ],
+      "min_latency": 1.422678693999842,
+      "name": "s09_6h_mem_rss_by_ns",
+      "note": null,
+      "query": "sum( max by (cluster, namespace, pod, container) ( container_memory_rss{job=\"cadvisor\", cluster=\"bench\", container!=\"\"} ) ) by (namespace)",
+      "run_errors": [],
+      "source": "cluster dashboard memoryUsage by namespace graph (https://github.com/kubernetes-monitoring/kubernetes-mixin/blob/3a304c8daec0c9b592f92faaaaf97dceb812e343/dashboards/resources/queries/cluster.libsonnet#L59-L60)",
+      "times": {
+        "end": 1785356431,
+        "start": 1785334831,
+        "step": 60
+      },
+      "type": "range"
+    },
+    {
+      "data_fingerprint": {
+        "num_series": 3840,
+        "num_values": 1386240,
+        "result_type": "matrix",
+        "sha256": "b7b64c88925210dbbf3b11dc5a1faf72c0d4c548b5292830b0cb2128d18348d8"
+      },
+      "error": null,
+      "horizon": "6h",
+      "latencies": [
+        1.2743786300015927,
+        0.6826906520000193,
+        0.5544820400009485
+      ],
+      "min_latency": 0.5544820400009485,
+      "name": "s10_6h_avg_over_time_cpu",
+      "note": "15m rolling average of the CPU recording rule, 3 namespaces",
+      "query": "avg_over_time( node_namespace_pod_container:container_cpu_usage_seconds_total:sum_rate5m{cluster=\"bench\", namespace=~\"ns-[0-2]\"}[15m] )",
+      "run_errors": [],
+      "source": "avg_over_time smoothing panel (https://github.com/grafana/jsonnet-libs/blob/9d4cbb7eb67006ced340fa77da061b141a9287a5/aerospike-mixin/signals/overview.libsonnet#L83)",
+      "times": {
+        "end": 1785356431,
+        "start": 1785334831,
+        "step": 60
+      },
+      "type": "range"
+    },
+    {
+      "data_fingerprint": {
+        "num_series": 20,
+        "num_values": 28820,
+        "result_type": "matrix",
+        "sha256": "cfff343dcbce8d992a792162e66c3963001e4da4d2a6be34446587b6186f7ba4"
+      },
+      "error": null,
+      "horizon": "24h",
+      "latencies": [
+        4.761740583000574,
+        3.8043511910000234,
+        3.7562815900000714
+      ],
+      "min_latency": 3.7562815900000714,
+      "name": "s11_24h_cpu_by_ns",
+      "note": null,
+      "query": "sum( max by (cluster, namespace, pod, container) ( node_namespace_pod_container:container_cpu_usage_seconds_total:sum_rate5m{cluster=\"bench\"} ) ) by (namespace)",
+      "run_errors": [],
+      "source": "cluster dashboard cpuUsage by namespace graph, 24h (https://github.com/kubernetes-monitoring/kubernetes-mixin/blob/3a304c8daec0c9b592f92faaaaf97dceb812e343/dashboards/resources/queries/cluster.libsonnet#L27-L28)",
+      "times": {
+        "end": 1785356431,
+        "start": 1785270031,
+        "step": 60
+      },
+      "type": "range"
+    },
+    {
+      "data_fingerprint": {
+        "num_series": 5,
+        "num_values": 7205,
+        "result_type": "matrix",
+        "sha256": "793b037bac2dfe02ff7739ee0a08e7b9d7bb3737ba6bc9e2e2747bb78e27f5ad"
+      },
+      "error": null,
+      "horizon": "24h",
+      "latencies": [
+        1.295069482001054,
+        0.985613041999386,
+        1.022655738001049
+      ],
+      "min_latency": 0.985613041999386,
+      "name": "s12_24h_offset_dod_cpu",
+      "note": null,
+      "query": "sum by (namespace) (node_namespace_pod_container:container_cpu_usage_seconds_total:sum_rate5m{cluster=\"bench\", namespace=~\"ns-[0-4]\"}) / sum by (namespace) (node_namespace_pod_container:container_cpu_usage_seconds_total:sum_rate5m{cluster=\"bench\", namespace=~\"ns-[0-4]\"} offset 24h)",
+      "run_errors": [],
+      "source": "day-over-day comparison panel (offset 24h) (https://github.com/grafana/loki/blob/5901575c8a9a4efa0b27582fbe750a4d67f40dd3/production/loki-mixin/dashboards/dashboard-loki-operational.json#L284)",
+      "times": {
+        "end": 1785356431,
+        "start": 1785270031,
+        "step": 60
+      },
+      "type": "range"
+    },
+    {
+      "data_fingerprint": {
+        "num_series": 40,
+        "num_values": 57640,
+        "result_type": "matrix",
+        "sha256": "21c2fd67e242c743a6a82fdf3da23137dcd20d860ce70a0bf11027b6df42a5bf"
+      },
+      "error": null,
+      "horizon": "24h",
+      "latencies": [
+        0.25303477399938856,
+        0.07129095600066648,
+        0.06925518400021247
+      ],
+      "min_latency": 0.06925518400021247,
+      "name": "s13_24h_node_cpu_usage",
+      "note": "fleet-wide (all instances); substantial node\u00d7cpu\u00d7mode scan over 24h",
+      "query": "( 1 - sum without (mode) ( rate(node_cpu_seconds_total{job=\"node-exporter\", cluster=\"bench\", mode=~\"idle|iowait|steal\"}[5m]) ) ) / ignoring (cpu) group_left count without (cpu, mode) ( node_cpu_seconds_total{job=\"node-exporter\", cluster=\"bench\", mode=\"idle\"} )",
+      "run_errors": [],
+      "source": "Nodes dashboard CPU Usage panel (count without + ignoring(cpu) group_left) (https://github.com/prometheus/node_exporter/blob/b401dcfc667cee0a5d29232bab51a8ce1c58ec07/docs/node-mixin/lib/prom-mixin.libsonnet#L72-L90)",
+      "times": {
+        "end": 1785356431,
+        "start": 1785270031,
+        "step": 60
+      },
+      "type": "range"
+    },
+    {
+      "data_fingerprint": {
+        "num_series": 12800,
+        "num_values": 18444800,
+        "result_type": "matrix",
+        "sha256": "0b9fe2e6acd4f915b6288ad6fe6899c5b1c5e8900986331d3b53bfee2f370dae"
+      },
+      "error": null,
+      "horizon": "24h",
+      "latencies": [
+        108.42570087399872,
+        26.330176905999906,
+        26.150571180000043
+      ],
+      "min_latency": 26.150571180000043,
+      "name": "s14_24h_iops_by_pod",
+      "note": "fleet fanout of the namespace IOPS panel (all namespaces)",
+      "query": "ceil(sum by (namespace, pod) ( rate(container_fs_reads_total{job=\"cadvisor\", cluster=\"bench\", device=\"sda\"}[5m]) + rate(container_fs_writes_total{job=\"cadvisor\", cluster=\"bench\", device=\"sda\"}[5m]) ))",
+      "run_errors": [],
+      "source": "Compute Resources namespace IOPS(Reads+Writes) panel (https://github.com/kubernetes-monitoring/kubernetes-mixin/blob/3a304c8daec0c9b592f92faaaaf97dceb812e343/dashboards/resources/queries/namespace.libsonnet#L111-L112)",
+      "times": {
+        "end": 1785356431,
+        "start": 1785270031,
+        "step": 60
+      },
+      "type": "range"
+    },
+    {
+      "data_fingerprint": {
+        "num_series": 12800,
+        "num_values": 4620800,
+        "result_type": "matrix",
+        "sha256": "f9b8cb91b012c73fdc10724037e56972d660dc60e34e70c7ef6b571121d70b7f"
+      },
+      "error": null,
+      "horizon": "6h",
+      "latencies": [
+        9.695051528000477,
+        4.079418684001212,
+        4.216807783999684
+      ],
+      "min_latency": 4.079418684001212,
+      "name": "s15_6h_iops_by_pod",
+      "note": "fleet fanout; shorter summary window",
+      "query": "ceil(sum by (namespace, pod) ( rate(container_fs_reads_total{job=\"cadvisor\", cluster=\"bench\", device=\"sda\"}[5m]) + rate(container_fs_writes_total{job=\"cadvisor\", cluster=\"bench\", device=\"sda\"}[5m]) ))",
+      "run_errors": [],
+      "source": "Compute Resources namespace IOPS(Reads+Writes) panel (https://github.com/kubernetes-monitoring/kubernetes-mixin/blob/3a304c8daec0c9b592f92faaaaf97dceb812e343/dashboards/resources/queries/namespace.libsonnet#L111-L112)",
+      "times": {
+        "end": 1785356431,
+        "start": 1785334831,
+        "step": 60
+      },
+      "type": "range"
+    },
+    {
+      "data_fingerprint": {
+        "num_series": 20,
+        "num_values": 20,
+        "result_type": "vector",
+        "sha256": "9f3be52b7e361a0012c3c073e4dd084d62b5f90e7db4adee654b65f16ef6d23d"
+      },
+      "error": null,
+      "horizon": "stat",
+      "latencies": [
+        11.292932981999911,
+        6.225784979000309,
+        6.006452722000176
+      ],
+      "min_latency": 6.006452722000176,
+      "name": "s16_stat_resets_by_ns",
+      "note": null,
+      "query": "sum by (namespace) ( resets(container_cpu_usage_seconds_total{job=\"cadvisor\", cluster=\"bench\", image!=\"\"}[24h]) )",
+      "run_errors": [],
+      "source": "promql compliance resets(demo_cpu_usage_seconds_total[range]) (https://github.com/prometheus/compliance/blob/67b8327a2e93dc28f64d4b21bbce00b362f565d5/promql/promql-test-queries.yml#L224)",
+      "times": {
+        "time": 1785356371
+      },
+      "type": "instant"
+    },
+    {
+      "data_fingerprint": {
+        "num_series": 17,
+        "num_values": 3610,
+        "result_type": "matrix",
+        "sha256": "1b737326a20e40ec19380d8f4d7ae0b6095f030df9918b964888472da992085c"
+      },
+      "error": null,
+      "horizon": "6h",
+      "latencies": [
+        2.7310879299984663,
+        2.35345739100012,
+        2.243607423000867
+      ],
+      "min_latency": 2.243607423000867,
+      "name": "s17_6h_bottomk10_pod_cpu",
+      "note": "fleet per-pod rate inverted rank; 6h stays below 30d-hc challenge",
+      "query": "bottomk(10, sum by (namespace, pod) ( rate(container_cpu_usage_seconds_total{job=\"cadvisor\", cluster=\"bench\", image!=\"\"}[5m]) ))",
+      "run_errors": [],
+      "source": "promql compliance topBottomOp (bottomk) on demo_memory_usage_bytes (https://github.com/prometheus/compliance/blob/67b8327a2e93dc28f64d4b21bbce00b362f565d5/promql/promql-test-queries.yml#L86)",
+      "times": {
+        "end": 1785356431,
+        "start": 1785334831,
+        "step": 60
+      },
+      "type": "range"
+    },
+    {
+      "data_fingerprint": {
+        "num_series": 20,
+        "num_values": 7220,
+        "result_type": "matrix",
+        "sha256": "3dfea7cc36810e12addf04f0bdf016145dc7e78f27b6f18ee90120b8d3e528a3"
+      },
+      "error": null,
+      "horizon": "6h",
+      "latencies": [
+        1.9708640799999557,
+        1.7938867670000036,
+        1.817980723000801
+      ],
+      "min_latency": 1.7938867670000036,
+      "name": "s18_6h_mem_delta_by_ns",
+      "note": null,
+      "query": "sum by (namespace) ( abs(delta(container_memory_working_set_bytes{job=\"cadvisor\", cluster=\"bench\", image!=\"\"}[15m])) )",
+      "run_errors": [],
+      "source": "promql compliance extrapolatedRateFunc delta (https://github.com/prometheus/compliance/blob/67b8327a2e93dc28f64d4b21bbce00b362f565d5/promql/promql-test-queries.yml#L177); abs via simpleMathFunc (https://github.com/prometheus/compliance/blob/67b8327a2e93dc28f64d4b21bbce00b362f565d5/promql/promql-test-queries.yml#L171)",
+      "times": {
+        "end": 1785356431,
+        "start": 1785334831,
+        "step": 60
+      },
+      "type": "range"
+    },
+    {
+      "data_fingerprint": {
+        "num_series": 20,
+        "num_values": 28820,
+        "result_type": "matrix",
+        "sha256": "68cef83543cb21b68d4add7740b1a7b4437595c6c21235ff63811d4fa94cb4a3"
+      },
+      "error": null,
+      "horizon": "24h",
+      "latencies": [
+        4.901950815999953,
+        3.814022999000372,
+        3.7773827179989894
+      ],
+      "min_latency": 3.7773827179989894,
+      "name": "s19_24h_mem_stddev_by_ns",
+      "note": null,
+      "query": "stddev by (namespace) ( max by (namespace, pod) ( container_memory_working_set_bytes{job=\"cadvisor\", cluster=\"bench\", image!=\"\"} ) )",
+      "run_errors": [],
+      "source": "promql compliance simpleAggrOp stddev by(instance) (https://github.com/prometheus/compliance/blob/67b8327a2e93dc28f64d4b21bbce00b362f565d5/promql/promql-test-queries.yml#L72)",
+      "times": {
+        "end": 1785356431,
+        "start": 1785270031,
+        "step": 60
+      },
+      "type": "range"
+    },
+    {
+      "data_fingerprint": {
+        "num_series": 7,
+        "num_values": 14119,
+        "result_type": "matrix",
+        "sha256": "9f5bc55b982c4eaf33689c527f4fa987a10545da310ce8d0b28756408484d19a"
+      },
+      "error": null,
+      "horizon": "7d",
+      "latencies": [
+        1.0244809319992783,
+        0.39641949200085946,
+        0.38314257000092766
+      ],
+      "min_latency": 0.38314257000092766,
+      "name": "d01_7d_node_cpu_mode",
+      "note": null,
+      "query": "avg by (mode) (rate(node_cpu_seconds_total{job=\"node-exporter\", cluster=\"bench\", mode!=\"idle\"}[30m]))",
+      "run_errors": [],
+      "source": "Nodes dashboard CPU panel, adapted to by-mode (https://github.com/prometheus/node_exporter/blob/b401dcfc667cee0a5d29232bab51a8ce1c58ec07/docs/node-mixin/lib/prom-mixin.libsonnet#L84-L90)",
+      "times": {
+        "end": 1785356431,
+        "start": 1784751631,
+        "step": 300
+      },
+      "type": "range"
+    },
+    {
+      "data_fingerprint": {
+        "num_series": 10,
+        "num_values": 20170,
+        "result_type": "matrix",
+        "sha256": "4042bffb7c5c1d368693918665730a6f0af02741bab6ca6364866d14ffd3e50d"
+      },
+      "error": null,
+      "horizon": "7d",
+      "latencies": [
+        0.17151105999982974,
+        0.025211210999259492,
+        0.020700078001027578
+      ],
+      "min_latency": 0.020700078001027578,
+      "name": "d02_7d_node_mem_avail",
+      "note": "10 series, near-zero compute; a pure 7d storage-scan probe",
+      "query": "node_memory_MemAvailable_bytes{job=\"node-exporter\", cluster=\"bench\"}",
+      "run_errors": [],
+      "source": "Nodes dashboard memory panel (raw gauge graph) (https://github.com/prometheus/node_exporter/blob/b401dcfc667cee0a5d29232bab51a8ce1c58ec07/docs/node-mixin/lib/prom-mixin.libsonnet#L207-L222)",
+      "times": {
+        "end": 1785356431,
+        "start": 1784751631,
+        "step": 300
+      },
+      "type": "range"
+    },
+    {
+      "data_fingerprint": {
+        "num_series": 640,
+        "num_values": 1290880,
+        "result_type": "matrix",
+        "sha256": "67db16c6a39eb10da0c45edae78047668bfc838497238b8b6cca758e2204c45b"
+      },
+      "error": null,
+      "horizon": "7d",
+      "latencies": [
+        2.1134016609994433,
+        1.1314994120002666,
+        1.089754147998974
+      ],
+      "min_latency": 1.089754147998974,
+      "name": "d03_7d_deriv_ws",
+      "note": "leak-slope on one container slice (640 series)",
+      "query": "deriv(container_memory_working_set_bytes{job=\"cadvisor\", cluster=\"bench\", namespace=\"ns-0\", container=\"container-0\"}[15m])",
+      "run_errors": [],
+      "source": "time-until-full panel built on deriv (https://github.com/VictoriaMetrics/VictoriaMetrics/blob/07b6070193e806441386832d0bae7bdce4bf5fd5/dashboards/vmagent.json#L8948)",
+      "times": {
+        "end": 1785356431,
+        "start": 1784751631,
+        "step": 300
+      },
+      "type": "range"
+    },
+    {
+      "data_fingerprint": {
+        "num_series": 70,
+        "num_values": 201320,
+        "result_type": "matrix",
+        "sha256": "7b43b431e12df253e580f3f6bb14cb2fbd99372b982587dc33fb1ff0f3ac81ec"
+      },
+      "error": null,
+      "horizon": "30d",
+      "latencies": [
+        3.0357360369998787,
+        1.4260008279998146,
+        1.5097691589999158
+      ],
+      "min_latency": 1.4260008279998146,
+      "name": "d04_30d_node_cpu_increase",
+      "note": null,
+      "query": "sum without (cpu) (increase(node_cpu_seconds_total{job=\"node-exporter\", cluster=\"bench\", mode!=\"idle\"}[1h]))",
+      "run_errors": [],
+      "source": "increase-per-window panel (https://github.com/VictoriaMetrics/VictoriaMetrics/blob/07b6070193e806441386832d0bae7bdce4bf5fd5/dashboards/victoriametrics.json#L4058); shape from Nodes dashboard CPU panel (https://github.com/prometheus/node_exporter/blob/b401dcfc667cee0a5d29232bab51a8ce1c58ec07/docs/node-mixin/lib/prom-mixin.libsonnet#L84-L90)",
+      "times": {
+        "end": 1785356431,
+        "start": 1782768046,
+        "step": 900
+      },
+      "type": "range"
+    },
+    {
+      "data_fingerprint": {
+        "num_series": 10,
+        "num_values": 28800,
+        "result_type": "matrix",
+        "sha256": "4399a685099c82039e130d74d8ba7759eccb920ec9acfae7a7cea3cf0452db6f"
+      },
+      "error": null,
+      "horizon": "30d",
+      "latencies": [
+        0.5374456539993844,
+        0.0601568350011803,
+        0.05555059000107576
+      ],
+      "min_latency": 0.05555059000107576,
+      "name": "d05_30d_workload_ws",
+      "note": "single-deployment slice (10 series) pinpoint scan across the month",
+      "query": "container_memory_working_set_bytes{job=\"cadvisor\", cluster=\"bench\", namespace=\"ns-0\", pod=~\"ns-0-app-0-.*\"}",
+      "run_errors": [],
+      "source": "workload-detail memory panel, pod-scoped variant (https://github.com/kubernetes-monitoring/kubernetes-mixin/blob/3a304c8daec0c9b592f92faaaaf97dceb812e343/dashboards/resources/queries/cluster.libsonnet#L59-L60)",
+      "times": {
+        "end": 1785356431,
+        "start": 1782765046,
+        "step": 900
+      },
+      "type": "range"
+    },
+    {
+      "data_fingerprint": null,
+      "error": "query got unexpected status 422: {\"status\":\"error\",\"errorType\":\"execution\",\"error\":\"proxy Series(): rpc error: code = Aborted desc = receive series from Addr: 127.0.0.1:19091 MinTime: 1782764446000 MaxTime: 9223372036854775807: rpc error: code = Unavailable desc = error reading from server: connection reset by peer\"}",
+      "horizon": "7d",
+      "latencies": [
+        739.8987946950001,
+        0.043663997001203825,
+        0.002097203001540038
+      ],
+      "min_latency": 0.002097203001540038,
+      "name": "d06_7d_iops_by_pod",
+      "note": "fleet fanout over 7d; large scan below 30d-hc challenge",
+      "query": "ceil(sum by (namespace, pod) ( rate(container_fs_reads_total{job=\"cadvisor\", cluster=\"bench\", device=\"sda\"}[5m]) + rate(container_fs_writes_total{job=\"cadvisor\", cluster=\"bench\", device=\"sda\"}[5m]) ))",
+      "run_errors": [
+        {
+          "error": "query got unexpected status 422: {\"status\":\"error\",\"errorType\":\"execution\",\"error\":\"proxy Series(): rpc error: code = Aborted desc = receive series from Addr: 127.0.0.1:19091 MinTime: 1782764446000 MaxTime: 9223372036854775807: rpc error: code = Unavailable desc = error reading from server: connection reset by peer\"}",
+          "run": 1
+        }
+      ],
+      "source": "Compute Resources namespace IOPS(Reads+Writes) panel (https://github.com/kubernetes-monitoring/kubernetes-mixin/blob/3a304c8daec0c9b592f92faaaaf97dceb812e343/dashboards/resources/queries/namespace.libsonnet#L111-L112)",
+      "times": {
+        "end": 1785356431,
+        "start": 1784751631,
+        "step": 300
+      },
+      "type": "range"
+    },
+    {
+      "data_fingerprint": {
+        "num_series": 40,
+        "num_values": 115200,
+        "result_type": "matrix",
+        "sha256": "4aa96a625f8a4dd285861bf1661ded8e8f56b11335fa355d995f61ac6f4da2d5"
+      },
+      "error": null,
+      "horizon": "30d",
+      "latencies": [
+        1.3135592360013106,
+        0.6227664559992263,
+        0.6212271620006504
+      ],
+      "min_latency": 0.6212271620006504,
+      "name": "d07_30d_node_cpu_usage",
+      "note": "full-month fleet node\u00d7cpu\u00d7mode scan; card is below pod-card challenge",
+      "query": "( 1 - sum without (mode) ( rate(node_cpu_seconds_total{job=\"node-exporter\", cluster=\"bench\", mode=~\"idle|iowait|steal\"}[5m]) ) ) / ignoring (cpu) group_left count without (cpu, mode) ( node_cpu_seconds_total{job=\"node-exporter\", cluster=\"bench\", mode=\"idle\"} )",
+      "run_errors": [],
+      "source": "Nodes dashboard CPU Usage panel (count without + ignoring(cpu) group_left) (https://github.com/prometheus/node_exporter/blob/b401dcfc667cee0a5d29232bab51a8ce1c58ec07/docs/node-mixin/lib/prom-mixin.libsonnet#L72-L90)",
+      "times": {
+        "end": 1785356431,
+        "start": 1782765046,
+        "step": 900
+      },
+      "type": "range"
+    },
+    {
+      "data_fingerprint": {
+        "num_series": 50,
+        "num_values": 100850,
+        "result_type": "matrix",
+        "sha256": "a01d71ff47ce6e75935431e6f722d2cdbfbfcff25be7b6c0242f4ed51236bb86"
+      },
+      "error": null,
+      "horizon": "7d",
+      "latencies": [
+        1.9700747319984657,
+        0.7697347140001511,
+        0.7114630220003164
+      ],
+      "min_latency": 0.7114630220003164,
+      "name": "d08_7d_rest_client_p99",
+      "note": null,
+      "query": "histogram_quantile(0.99, sum by (instance, verb, le) ( rate(rest_client_request_duration_seconds_bucket{job=\"kubelet\", cluster=\"bench\"}[5m]) ))",
+      "run_errors": [],
+      "source": "Kubelet \"Request duration 99th quantile\" panel (https://github.com/kubernetes-monitoring/kubernetes-mixin/blob/3a304c8daec0c9b592f92faaaaf97dceb812e343/dashboards/kubelet.libsonnet#L224); promql compliance histogram_quantile on demo_api_request_duration_seconds_bucket (https://github.com/prometheus/compliance/blob/67b8327a2e93dc28f64d4b21bbce00b362f565d5/promql/promql-test-queries.yml#L230)",
+      "times": {
+        "end": 1785356431,
+        "start": 1784751631,
+        "step": 300
+      },
+      "type": "range"
+    },
+    {
+      "data_fingerprint": {
+        "num_series": 20,
+        "num_values": 40340,
+        "result_type": "matrix",
+        "sha256": "ee2c08c9826efb65121deb92e331cb3a471eb2574be8050faed08384e4482819"
+      },
+      "error": null,
+      "horizon": "7d",
+      "latencies": [
+        18.969845495999834,
+        10.849765036000463,
+        10.617601721000028
+      ],
+      "min_latency": 10.617601721000028,
+      "name": "d09_7d_last_running_by_ns",
+      "note": null,
+      "query": "count by (namespace) ( last_over_time( kube_pod_status_phase{job=\"kube-state-metrics\", cluster=\"bench\", phase=\"Running\"}[1h] ) == 1 )",
+      "run_errors": [],
+      "source": "promql compliance last_over_time via simpleTimeAggrOp (https://github.com/prometheus/compliance/blob/67b8327a2e93dc28f64d4b21bbce00b362f565d5/promql/promql-test-queries.yml#L165)",
+      "times": {
+        "end": 1785356431,
+        "start": 1784751631,
+        "step": 300
+      },
+      "type": "range"
+    },
+    {
+      "data_fingerprint": null,
+      "error": "query got unexpected status 422: {\"status\":\"error\",\"errorType\":\"execution\",\"error\":\"proxy Series(): rpc error: code = Aborted desc = failed to receive any data in 5m0s from Addr: 127.0.0.1:19091 MinTime: 1782764446000 MaxTime: 9223372036854775807: rpc error: code = Canceled desc = context canceled\"}",
+      "horizon": "30d-hc",
+      "latencies": [
+        318.55815378700026,
+        24.757840981999834,
+        0.00434196000060183
+      ],
+      "min_latency": 0.00434196000060183,
+      "name": "c01_30d_cpu_by_ns",
+      "note": null,
+      "query": "sum by (namespace) ( rate(container_cpu_usage_seconds_total{job=\"cadvisor\", image!=\"\"}[5m]) )",
+      "run_errors": [
+        {
+          "error": "query got unexpected status 422: {\"status\":\"error\",\"errorType\":\"execution\",\"error\":\"proxy Series(): rpc error: code = Aborted desc = failed to receive any data in 5m0s from Addr: 127.0.0.1:19091 MinTime: 1782764446000 MaxTime: 9223372036854775807: rpc error: code = Canceled desc = context canceled\"}",
+          "run": 1
+        }
+      ],
+      "source": "cluster dashboard cpuUsage by namespace graph at 30d (https://github.com/kubernetes-monitoring/kubernetes-mixin/blob/3a304c8daec0c9b592f92faaaaf97dceb812e343/dashboards/resources/queries/cluster.libsonnet#L27-L28)",
+      "times": {
+        "end": 1785356431,
+        "start": 1782765046,
+        "step": 900
+      },
+      "type": "range"
+    },
+    {
+      "data_fingerprint": null,
+      "error": "query got unexpected status 422: {\"status\":\"error\",\"errorType\":\"execution\",\"error\":\"proxy Series(): rpc error: code = Aborted desc = failed to receive any data in 5m0s from Addr: 127.0.0.1:19091 MinTime: 1782764446000 MaxTime: 9223372036854775807: rpc error: code = Canceled desc = context canceled\"}",
+      "horizon": "30d-hc",
+      "latencies": [
+        316.96009769900047,
+        24.42122199000005,
+        0.007023263000519364
+      ],
+      "min_latency": 0.007023263000519364,
+      "name": "c02_30d_topk10_pod_cpu",
+      "note": null,
+      "query": "topk(10, sum by (namespace, pod) ( rate(container_cpu_usage_seconds_total{job=\"cadvisor\", cluster=\"bench\", image!=\"\"}[5m]) ))",
+      "run_errors": [
+        {
+          "error": "query got unexpected status 422: {\"status\":\"error\",\"errorType\":\"execution\",\"error\":\"proxy Series(): rpc error: code = Aborted desc = failed to receive any data in 5m0s from Addr: 127.0.0.1:19091 MinTime: 1782764446000 MaxTime: 9223372036854775807: rpc error: code = Canceled desc = context canceled\"}",
+          "run": 1
+        }
+      ],
+      "source": "top-consumers panel (topk over per-pod rate) at 30d (https://github.com/grafana/loki/blob/5901575c8a9a4efa0b27582fbe750a4d67f40dd3/production/loki-mixin/dashboards/dashboard-loki-operational.json#L378)",
+      "times": {
+        "end": 1785356431,
+        "start": 1782765046,
+        "step": 900
+      },
+      "type": "range"
+    },
+    {
+      "data_fingerprint": null,
+      "error": "query got unexpected status 422: {\"status\":\"error\",\"errorType\":\"execution\",\"error\":\"proxy Series(): rpc error: code = Aborted desc = receive series from Addr: 127.0.0.1:19091 MinTime: 1782764446000 MaxTime: 9223372036854775807: rpc error: code = Unavailable desc = error reading from server: unexpected EOF\"}",
+      "horizon": "30d-hc",
+      "latencies": [
+        890.5100854390002,
+        0.05234020699936082,
+        0.0018438970000715926
+      ],
+      "min_latency": 0.0018438970000715926,
+      "name": "c03_30d_quantile_p95_fleet",
+      "note": null,
+      "query": "quantile(0.95, node_namespace_pod_container:container_cpu_usage_seconds_total:sum_rate5m{cluster=\"bench\"})",
+      "run_errors": [
+        {
+          "error": "query got unexpected status 422: {\"status\":\"error\",\"errorType\":\"execution\",\"error\":\"proxy Series(): rpc error: code = Aborted desc = receive series from Addr: 127.0.0.1:19091 MinTime: 1782764446000 MaxTime: 9223372036854775807: rpc error: code = Unavailable desc = error reading from server: unexpected EOF\"}",
+          "run": 1
+        }
+      ],
+      "source": "cross-series quantile panel (median-across-instances) (https://github.com/VictoriaMetrics/VictoriaMetrics/blob/07b6070193e806441386832d0bae7bdce4bf5fd5/dashboards/victoriametrics.json#L6161)",
+      "times": {
+        "end": 1785356431,
+        "start": 1782765046,
+        "step": 900
+      },
+      "type": "range"
+    }
+  ],
+  "query_lifecycle": [
+    {
+      "cache_drop_success": true,
+      "index": 1,
+      "post_restart_cache_after": {
+        "cached_kb": 916980,
+        "shmem_kb": 2860,
+        "sreclaimable_kb": 27864
+      },
+      "post_restart_cache_before": {
+        "cached_kb": 2811940,
+        "shmem_kb": 2860,
+        "sreclaimable_kb": 30172
+      },
+      "post_restart_cache_drop_success": true,
+      "processes_dead_before_stop": 0,
+      "query": "r01_select_pod_info",
+      "restart_duration_ms": 18449,
+      "restart_success": true,
+      "stopped_cache_after": {
+        "cached_kb": 111840,
+        "shmem_kb": 2860,
+        "sreclaimable_kb": 28360
+      },
+      "stopped_cache_before": {
+        "cached_kb": 10422972,
+        "shmem_kb": 2860,
+        "sreclaimable_kb": 741268
+      },
+      "stopped_cache_drop_success": true,
+      "topology_stop_success": true
+    },
+    {
+      "cache_drop_success": true,
+      "index": 2,
+      "post_restart_cache_after": {
+        "cached_kb": 918172,
+        "shmem_kb": 2860,
+        "sreclaimable_kb": 27420
+      },
+      "post_restart_cache_before": {
+        "cached_kb": 2797096,
+        "shmem_kb": 2860,
+        "sreclaimable_kb": 30016
+      },
+      "post_restart_cache_drop_success": true,
+      "processes_dead_before_stop": 0,
+      "query": "r02_select_container_mem_regex",
+      "restart_duration_ms": 18460,
+      "restart_success": true,
+      "stopped_cache_after": {
+        "cached_kb": 111996,
+        "shmem_kb": 2860,
+        "sreclaimable_kb": 27084
+      },
+      "stopped_cache_before": {
+        "cached_kb": 932780,
+        "shmem_kb": 2860,
+        "sreclaimable_kb": 27848
+      },
+      "stopped_cache_drop_success": true,
+      "topology_stop_success": true
+    },
+    {
+      "cache_drop_success": true,
+      "index": 3,
+      "post_restart_cache_after": {
+        "cached_kb": 917588,
+        "shmem_kb": 2860,
+        "sreclaimable_kb": 27332
+      },
+      "post_restart_cache_before": {
+        "cached_kb": 2795668,
+        "shmem_kb": 2860,
+        "sreclaimable_kb": 29456
+      },
+      "post_restart_cache_drop_success": true,
+      "processes_dead_before_stop": 0,
+      "query": "r03_rec_cpu_sum_irate",
+      "restart_duration_ms": 18463,
+      "restart_success": true,
+      "stopped_cache_after": {
+        "cached_kb": 112280,
+        "shmem_kb": 2860,
+        "sreclaimable_kb": 27044
+      },
+      "stopped_cache_before": {
+        "cached_kb": 932612,
+        "shmem_kb": 2860,
+        "sreclaimable_kb": 27420
+      },
+      "stopped_cache_drop_success": true,
+      "topology_stop_success": true
+    },
+    {
+      "cache_drop_success": true,
+      "index": 4,
+      "post_restart_cache_after": {
+        "cached_kb": 918224,
+        "shmem_kb": 2860,
+        "sreclaimable_kb": 27232
+      },
+      "post_restart_cache_before": {
+        "cached_kb": 2813016,
+        "shmem_kb": 2860,
+        "sreclaimable_kb": 29940
+      },
+      "post_restart_cache_drop_success": true,
+      "processes_dead_before_stop": 0,
+      "query": "r04_rec_working_set_join",
+      "restart_duration_ms": 17955,
+      "restart_success": true,
+      "stopped_cache_after": {
+        "cached_kb": 112352,
+        "shmem_kb": 2860,
+        "sreclaimable_kb": 26936
+      },
+      "stopped_cache_before": {
+        "cached_kb": 933444,
+        "shmem_kb": 2860,
+        "sreclaimable_kb": 27332
+      },
+      "stopped_cache_drop_success": true,
+      "topology_stop_success": true
+    },
+    {
+      "cache_drop_success": true,
+      "index": 5,
+      "post_restart_cache_after": {
+        "cached_kb": 918708,
+        "shmem_kb": 2860,
+        "sreclaimable_kb": 27096
+      },
+      "post_restart_cache_before": {
+        "cached_kb": 2797012,
+        "shmem_kb": 2860,
+        "sreclaimable_kb": 29320
+      },
+      "post_restart_cache_drop_success": true,
+      "processes_dead_before_stop": 0,
+      "query": "r05_rec_ns_cpu_requests",
+      "restart_duration_ms": 18453,
+      "restart_success": true,
+      "stopped_cache_after": {
+        "cached_kb": 112636,
+        "shmem_kb": 2860,
+        "sreclaimable_kb": 26892
+      },
+      "stopped_cache_before": {
+        "cached_kb": 933268,
+        "shmem_kb": 2860,
+        "sreclaimable_kb": 27232
+      },
+      "stopped_cache_drop_success": true,
+      "topology_stop_success": true
+    },
+    {
+      "cache_drop_success": true,
+      "index": 6,
+      "post_restart_cache_after": {
+        "cached_kb": 919076,
+        "shmem_kb": 2860,
+        "sreclaimable_kb": 27136
+      },
+      "post_restart_cache_before": {
+        "cached_kb": 2797340,
+        "shmem_kb": 2860,
+        "sreclaimable_kb": 29244
+      },
+      "post_restart_cache_drop_success": true,
+      "processes_dead_before_stop": 0,
+      "query": "r06_rec_pod_owner_relabel",
+      "restart_duration_ms": 18458,
+      "restart_success": true,
+      "stopped_cache_after": {
+        "cached_kb": 112588,
+        "shmem_kb": 2860,
+        "sreclaimable_kb": 26768
+      },
+      "stopped_cache_before": {
+        "cached_kb": 933480,
+        "shmem_kb": 2860,
+        "sreclaimable_kb": 27096
+      },
+      "stopped_cache_drop_success": true,
+      "topology_stop_success": true
+    },
+    {
+      "cache_drop_success": true,
+      "index": 7,
+      "post_restart_cache_after": {
+        "cached_kb": 922784,
+        "shmem_kb": 2860,
+        "sreclaimable_kb": 27372
+      },
+      "post_restart_cache_before": {
+        "cached_kb": 2814300,
+        "shmem_kb": 2860,
+        "sreclaimable_kb": 29876
+      },
+      "post_restart_cache_drop_success": true,
+      "processes_dead_before_stop": 0,
+      "query": "r07_rec_pod_owner_job_or",
+      "restart_duration_ms": 17961,
+      "restart_success": true,
+      "stopped_cache_after": {
+        "cached_kb": 114512,
+        "shmem_kb": 2860,
+        "sreclaimable_kb": 26904
+      },
+      "stopped_cache_before": {
+        "cached_kb": 934012,
+        "shmem_kb": 2860,
+        "sreclaimable_kb": 27136
+      },
+      "stopped_cache_drop_success": true,
+      "topology_stop_success": true
+    },
+    {
+      "cache_drop_success": true,
+      "index": 8,
+      "post_restart_cache_after": {
+        "cached_kb": 920672,
+        "shmem_kb": 2860,
+        "sreclaimable_kb": 27248
+      },
+      "post_restart_cache_before": {
+        "cached_kb": 2798756,
+        "shmem_kb": 2860,
+        "sreclaimable_kb": 29252
+      },
+      "post_restart_cache_drop_success": true,
+      "processes_dead_before_stop": 0,
+      "query": "r08_alert_pod_not_ready",
+      "restart_duration_ms": 17971,
+      "restart_success": true,
+      "stopped_cache_after": {
+        "cached_kb": 114724,
+        "shmem_kb": 2860,
+        "sreclaimable_kb": 26896
+      },
+      "stopped_cache_before": {
+        "cached_kb": 936572,
+        "shmem_kb": 2860,
+        "sreclaimable_kb": 27372
+      },
+      "stopped_cache_drop_success": true,
+      "topology_stop_success": true
+    },
+    {
+      "cache_drop_success": true,
+      "index": 9,
+      "post_restart_cache_after": {
+        "cached_kb": 920080,
+        "shmem_kb": 2860,
+        "sreclaimable_kb": 27188
+      },
+      "post_restart_cache_before": {
+        "cached_kb": 2797648,
+        "shmem_kb": 2860,
+        "sreclaimable_kb": 29276
+      },
+      "post_restart_cache_drop_success": true,
+      "processes_dead_before_stop": 0,
+      "query": "r09_alert_cpu_overcommit",
+      "restart_duration_ms": 18452,
+      "restart_success": true,
+      "stopped_cache_after": {
+        "cached_kb": 114868,
+        "shmem_kb": 2860,
+        "sreclaimable_kb": 26868
+      },
+      "stopped_cache_before": {
+        "cached_kb": 936476,
+        "shmem_kb": 2860,
+        "sreclaimable_kb": 27248
+      },
+      "stopped_cache_drop_success": true,
+      "topology_stop_success": true
+    },
+    {
+      "cache_drop_success": true,
+      "index": 10,
+      "post_restart_cache_after": {
+        "cached_kb": 920368,
+        "shmem_kb": 2860,
+        "sreclaimable_kb": 27228
+      },
+      "post_restart_cache_before": {
+        "cached_kb": 2816400,
+        "shmem_kb": 2860,
+        "sreclaimable_kb": 29844
+      },
+      "post_restart_cache_drop_success": true,
+      "processes_dead_before_stop": 0,
+      "query": "s01_stat_cpu_utilisation",
+      "restart_duration_ms": 18454,
+      "restart_success": true,
+      "stopped_cache_after": {
+        "cached_kb": 114880,
+        "shmem_kb": 2860,
+        "sreclaimable_kb": 26820
+      },
+      "stopped_cache_before": {
+        "cached_kb": 934620,
+        "shmem_kb": 2860,
+        "sreclaimable_kb": 27180
+      },
+      "stopped_cache_drop_success": true,
+      "topology_stop_success": true
+    },
+    {
+      "cache_drop_success": true,
+      "index": 11,
+      "post_restart_cache_after": {
+        "cached_kb": 919392,
+        "shmem_kb": 2860,
+        "sreclaimable_kb": 27192
+      },
+      "post_restart_cache_before": {
+        "cached_kb": 2797420,
+        "shmem_kb": 2860,
+        "sreclaimable_kb": 29260
+      },
+      "post_restart_cache_drop_success": true,
+      "processes_dead_before_stop": 0,
+      "query": "s02_stat_cpu_requests_commitment",
+      "restart_duration_ms": 18461,
+      "restart_success": true,
+      "stopped_cache_after": {
+        "cached_kb": 114992,
+        "shmem_kb": 2860,
+        "sreclaimable_kb": 26824
+      },
+      "stopped_cache_before": {
+        "cached_kb": 934736,
+        "shmem_kb": 2860,
+        "sreclaimable_kb": 27212
+      },
+      "stopped_cache_drop_success": true,
+      "topology_stop_success": true
+    },
+    {
+      "cache_drop_success": true,
+      "index": 12,
+      "post_restart_cache_after": {
+        "cached_kb": 920760,
+        "shmem_kb": 2860,
+        "sreclaimable_kb": 27236
+      },
+      "post_restart_cache_before": {
+        "cached_kb": 2799348,
+        "shmem_kb": 2860,
+        "sreclaimable_kb": 29316
+      },
+      "post_restart_cache_drop_success": true,
+      "processes_dead_before_stop": 0,
+      "query": "s03_stat_memory_utilisation",
+      "restart_duration_ms": 18474,
+      "restart_success": true,
+      "stopped_cache_after": {
+        "cached_kb": 114920,
+        "shmem_kb": 2860,
+        "sreclaimable_kb": 26868
+      },
+      "stopped_cache_before": {
+        "cached_kb": 933944,
+        "shmem_kb": 2860,
+        "sreclaimable_kb": 27176
+      },
+      "stopped_cache_drop_success": true,
+      "topology_stop_success": true
+    },
+    {
+      "cache_drop_success": true,
+      "index": 13,
+      "post_restart_cache_after": {
+        "cached_kb": 920136,
+        "shmem_kb": 2860,
+        "sreclaimable_kb": 27304
+      },
+      "post_restart_cache_before": {
+        "cached_kb": 2814924,
+        "shmem_kb": 2860,
+        "sreclaimable_kb": 29872
+      },
+      "post_restart_cache_drop_success": true,
+      "processes_dead_before_stop": 0,
+      "query": "s04_stat_peak_cpu_1h",
+      "restart_duration_ms": 18477,
+      "restart_success": true,
+      "stopped_cache_after": {
+        "cached_kb": 114708,
+        "shmem_kb": 2860,
+        "sreclaimable_kb": 26848
+      },
+      "stopped_cache_before": {
+        "cached_kb": 935432,
+        "shmem_kb": 2860,
+        "sreclaimable_kb": 27236
+      },
+      "stopped_cache_drop_success": true,
+      "topology_stop_success": true
+    },
+    {
+      "cache_drop_success": true,
+      "index": 14,
+      "post_restart_cache_after": {
+        "cached_kb": 888888,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 26888
+      },
+      "post_restart_cache_before": {
+        "cached_kb": 2799932,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 29228
+      },
+      "post_restart_cache_drop_success": true,
+      "processes_dead_before_stop": 0,
+      "query": "s05_stat_phase_changes_24h",
+      "restart_duration_ms": 18471,
+      "restart_success": true,
+      "stopped_cache_after": {
+        "cached_kb": 115000,
+        "shmem_kb": 2860,
+        "sreclaimable_kb": 26796
+      },
+      "stopped_cache_before": {
+        "cached_kb": 935100,
+        "shmem_kb": 2860,
+        "sreclaimable_kb": 27288
+      },
+      "stopped_cache_drop_success": true,
+      "topology_stop_success": true
+    },
+    {
+      "cache_drop_success": true,
+      "index": 15,
+      "post_restart_cache_after": {
+        "cached_kb": 888948,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 26684
+      },
+      "post_restart_cache_before": {
+        "cached_kb": 2787588,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 29224
+      },
+      "post_restart_cache_drop_success": true,
+      "processes_dead_before_stop": 0,
+      "query": "s06_stat_cpu_seconds_by_ns_24h",
+      "restart_duration_ms": 18507,
+      "restart_success": true,
+      "stopped_cache_after": {
+        "cached_kb": 84048,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 26412
+      },
+      "stopped_cache_before": {
+        "cached_kb": 1177824,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 26888
+      },
+      "stopped_cache_drop_success": true,
+      "topology_stop_success": true
+    },
+    {
+      "cache_drop_success": true,
+      "index": 16,
+      "post_restart_cache_after": {
+        "cached_kb": 889404,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 26768
+      },
+      "post_restart_cache_before": {
+        "cached_kb": 2771524,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 29108
+      },
+      "post_restart_cache_drop_success": true,
+      "processes_dead_before_stop": 0,
+      "query": "s07_30m_cpu_by_ns",
+      "restart_duration_ms": 18511,
+      "restart_success": true,
+      "stopped_cache_after": {
+        "cached_kb": 84068,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 26360
+      },
+      "stopped_cache_before": {
+        "cached_kb": 2192304,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 28492
+      },
+      "stopped_cache_drop_success": true,
+      "topology_stop_success": true
+    },
+    {
+      "cache_drop_success": true,
+      "index": 17,
+      "post_restart_cache_after": {
+        "cached_kb": 889412,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 26784
+      },
+      "post_restart_cache_before": {
+        "cached_kb": 2787344,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 29312
+      },
+      "post_restart_cache_drop_success": true,
+      "processes_dead_before_stop": 0,
+      "query": "s08_30m_topk10_pod_cpu",
+      "restart_duration_ms": 18502,
+      "restart_success": true,
+      "stopped_cache_after": {
+        "cached_kb": 84084,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 26460
+      },
+      "stopped_cache_before": {
+        "cached_kb": 905440,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 26768
+      },
+      "stopped_cache_drop_success": true,
+      "topology_stop_success": true
+    },
+    {
+      "cache_drop_success": true,
+      "index": 18,
+      "post_restart_cache_after": {
+        "cached_kb": 889480,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 26872
+      },
+      "post_restart_cache_before": {
+        "cached_kb": 2771716,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 28964
+      },
+      "post_restart_cache_drop_success": true,
+      "processes_dead_before_stop": 0,
+      "query": "s09_6h_mem_rss_by_ns",
+      "restart_duration_ms": 18508,
+      "restart_success": true,
+      "stopped_cache_after": {
+        "cached_kb": 84124,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 26432
+      },
+      "stopped_cache_before": {
+        "cached_kb": 906816,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 27312
+      },
+      "stopped_cache_drop_success": true,
+      "topology_stop_success": true
+    },
+    {
+      "cache_drop_success": true,
+      "index": 19,
+      "post_restart_cache_after": {
+        "cached_kb": 890356,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 26700
+      },
+      "post_restart_cache_before": {
+        "cached_kb": 2771928,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 28976
+      },
+      "post_restart_cache_drop_success": true,
+      "processes_dead_before_stop": 0,
+      "query": "s10_6h_avg_over_time_cpu",
+      "restart_duration_ms": 18518,
+      "restart_success": true,
+      "stopped_cache_after": {
+        "cached_kb": 84132,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 26380
+      },
+      "stopped_cache_before": {
+        "cached_kb": 973856,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 26856
+      },
+      "stopped_cache_drop_success": true,
+      "topology_stop_success": true
+    },
+    {
+      "cache_drop_success": true,
+      "index": 20,
+      "post_restart_cache_after": {
+        "cached_kb": 888636,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 26712
+      },
+      "post_restart_cache_before": {
+        "cached_kb": 2787880,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 29692
+      },
+      "post_restart_cache_drop_success": true,
+      "processes_dead_before_stop": 0,
+      "query": "s11_24h_cpu_by_ns",
+      "restart_duration_ms": 17984,
+      "restart_success": true,
+      "stopped_cache_after": {
+        "cached_kb": 84140,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 26340
+      },
+      "stopped_cache_before": {
+        "cached_kb": 925496,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 26700
+      },
+      "stopped_cache_drop_success": true,
+      "topology_stop_success": true
+    },
+    {
+      "cache_drop_success": true,
+      "index": 21,
+      "post_restart_cache_after": {
+        "cached_kb": 890136,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 26648
+      },
+      "post_restart_cache_before": {
+        "cached_kb": 2772596,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 29004
+      },
+      "post_restart_cache_drop_success": true,
+      "processes_dead_before_stop": 0,
+      "query": "s12_24h_offset_dod_cpu",
+      "restart_duration_ms": 18506,
+      "restart_success": true,
+      "stopped_cache_after": {
+        "cached_kb": 84248,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 26320
+      },
+      "stopped_cache_before": {
+        "cached_kb": 1346748,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 26712
+      },
+      "stopped_cache_drop_success": true,
+      "topology_stop_success": true
+    },
+    {
+      "cache_drop_success": true,
+      "index": 22,
+      "post_restart_cache_after": {
+        "cached_kb": 889036,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 26640
+      },
+      "post_restart_cache_before": {
+        "cached_kb": 2788552,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 29612
+      },
+      "post_restart_cache_drop_success": true,
+      "processes_dead_before_stop": 0,
+      "query": "s13_24h_node_cpu_usage",
+      "restart_duration_ms": 18500,
+      "restart_success": true,
+      "stopped_cache_after": {
+        "cached_kb": 84244,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 26276
+      },
+      "stopped_cache_before": {
+        "cached_kb": 1107272,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 26648
+      },
+      "stopped_cache_drop_success": true,
+      "topology_stop_success": true
+    },
+    {
+      "cache_drop_success": true,
+      "index": 23,
+      "post_restart_cache_after": {
+        "cached_kb": 889124,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 26520
+      },
+      "post_restart_cache_before": {
+        "cached_kb": 2771280,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 28928
+      },
+      "post_restart_cache_drop_success": true,
+      "processes_dead_before_stop": 0,
+      "query": "s14_24h_iops_by_pod",
+      "restart_duration_ms": 18502,
+      "restart_success": true,
+      "stopped_cache_after": {
+        "cached_kb": 84328,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 26284
+      },
+      "stopped_cache_before": {
+        "cached_kb": 932816,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 26640
+      },
+      "stopped_cache_drop_success": true,
+      "topology_stop_success": true
+    },
+    {
+      "cache_drop_success": true,
+      "index": 24,
+      "post_restart_cache_after": {
+        "cached_kb": 891380,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 26600
+      },
+      "post_restart_cache_before": {
+        "cached_kb": 2773648,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 28832
+      },
+      "post_restart_cache_drop_success": true,
+      "processes_dead_before_stop": 0,
+      "query": "s15_6h_iops_by_pod",
+      "restart_duration_ms": 18519,
+      "restart_success": true,
+      "stopped_cache_after": {
+        "cached_kb": 84048,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 26392
+      },
+      "stopped_cache_before": {
+        "cached_kb": 3508888,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 31540
+      },
+      "stopped_cache_drop_success": true,
+      "topology_stop_success": true
+    },
+    {
+      "cache_drop_success": true,
+      "index": 25,
+      "post_restart_cache_after": {
+        "cached_kb": 889056,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 26592
+      },
+      "post_restart_cache_before": {
+        "cached_kb": 2770816,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 28836
+      },
+      "post_restart_cache_drop_success": true,
+      "processes_dead_before_stop": 0,
+      "query": "s16_stat_resets_by_ns",
+      "restart_duration_ms": 17989,
+      "restart_success": true,
+      "stopped_cache_after": {
+        "cached_kb": 84552,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 26252
+      },
+      "stopped_cache_before": {
+        "cached_kb": 1280472,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 27000
+      },
+      "stopped_cache_drop_success": true,
+      "topology_stop_success": true
+    },
+    {
+      "cache_drop_success": true,
+      "index": 26,
+      "post_restart_cache_after": {
+        "cached_kb": 890280,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 26708
+      },
+      "post_restart_cache_before": {
+        "cached_kb": 2773252,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 29244
+      },
+      "post_restart_cache_drop_success": true,
+      "processes_dead_before_stop": 0,
+      "query": "s17_6h_bottomk10_pod_cpu",
+      "restart_duration_ms": 18501,
+      "restart_success": true,
+      "stopped_cache_after": {
+        "cached_kb": 84600,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 26244
+      },
+      "stopped_cache_before": {
+        "cached_kb": 2207072,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 27964
+      },
+      "stopped_cache_drop_success": true,
+      "topology_stop_success": true
+    },
+    {
+      "cache_drop_success": true,
+      "index": 27,
+      "post_restart_cache_after": {
+        "cached_kb": 889580,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 26648
+      },
+      "post_restart_cache_before": {
+        "cached_kb": 2771680,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 28936
+      },
+      "post_restart_cache_drop_success": true,
+      "processes_dead_before_stop": 0,
+      "query": "s18_6h_mem_delta_by_ns",
+      "restart_duration_ms": 18520,
+      "restart_success": true,
+      "stopped_cache_after": {
+        "cached_kb": 84544,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 26356
+      },
+      "stopped_cache_before": {
+        "cached_kb": 1085068,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 26708
+      },
+      "stopped_cache_drop_success": true,
+      "topology_stop_success": true
+    },
+    {
+      "cache_drop_success": true,
+      "index": 28,
+      "post_restart_cache_after": {
+        "cached_kb": 890644,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 26592
+      },
+      "post_restart_cache_before": {
+        "cached_kb": 2790544,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 29648
+      },
+      "post_restart_cache_drop_success": true,
+      "processes_dead_before_stop": 0,
+      "query": "s19_24h_mem_stddev_by_ns",
+      "restart_duration_ms": 18529,
+      "restart_success": true,
+      "stopped_cache_after": {
+        "cached_kb": 84544,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 26216
+      },
+      "stopped_cache_before": {
+        "cached_kb": 973352,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 26652
+      },
+      "stopped_cache_drop_success": true,
+      "topology_stop_success": true
+    },
+    {
+      "cache_drop_success": true,
+      "index": 29,
+      "post_restart_cache_after": {
+        "cached_kb": 889676,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 26560
+      },
+      "post_restart_cache_before": {
+        "cached_kb": 2771500,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 28884
+      },
+      "post_restart_cache_drop_success": true,
+      "processes_dead_before_stop": 0,
+      "query": "d01_7d_node_cpu_mode",
+      "restart_duration_ms": 18500,
+      "restart_success": true,
+      "stopped_cache_after": {
+        "cached_kb": 84600,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 26168
+      },
+      "stopped_cache_before": {
+        "cached_kb": 1358136,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 26592
+      },
+      "stopped_cache_drop_success": true,
+      "topology_stop_success": true
+    },
+    {
+      "cache_drop_success": true,
+      "index": 30,
+      "post_restart_cache_after": {
+        "cached_kb": 890376,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 26540
+      },
+      "post_restart_cache_before": {
+        "cached_kb": 2789176,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 29116
+      },
+      "post_restart_cache_drop_success": true,
+      "processes_dead_before_stop": 0,
+      "query": "d02_7d_node_mem_avail",
+      "restart_duration_ms": 18509,
+      "restart_success": true,
+      "stopped_cache_after": {
+        "cached_kb": 84592,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 26188
+      },
+      "stopped_cache_before": {
+        "cached_kb": 1026976,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 26560
+      },
+      "stopped_cache_drop_success": true,
+      "topology_stop_success": true
+    },
+    {
+      "cache_drop_success": true,
+      "index": 31,
+      "post_restart_cache_after": {
+        "cached_kb": 889528,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 26592
+      },
+      "post_restart_cache_before": {
+        "cached_kb": 2772372,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 29276
+      },
+      "post_restart_cache_drop_success": true,
+      "processes_dead_before_stop": 0,
+      "query": "d03_7d_deriv_ws",
+      "restart_duration_ms": 18511,
+      "restart_success": true,
+      "stopped_cache_after": {
+        "cached_kb": 84600,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 26240
+      },
+      "stopped_cache_before": {
+        "cached_kb": 924080,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 26512
+      },
+      "stopped_cache_drop_success": true,
+      "topology_stop_success": true
+    },
+    {
+      "cache_drop_success": true,
+      "index": 32,
+      "post_restart_cache_after": {
+        "cached_kb": 889716,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 26540
+      },
+      "post_restart_cache_before": {
+        "cached_kb": 2772308,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 28900
+      },
+      "post_restart_cache_drop_success": true,
+      "processes_dead_before_stop": 0,
+      "query": "d04_30d_node_cpu_increase",
+      "restart_duration_ms": 18509,
+      "restart_success": true,
+      "stopped_cache_after": {
+        "cached_kb": 84648,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 26216
+      },
+      "stopped_cache_before": {
+        "cached_kb": 1036668,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 26592
+      },
+      "stopped_cache_drop_success": true,
+      "topology_stop_success": true
+    },
+    {
+      "cache_drop_success": true,
+      "index": 33,
+      "post_restart_cache_after": {
+        "cached_kb": 889368,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 26524
+      },
+      "post_restart_cache_before": {
+        "cached_kb": 2778948,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 29384
+      },
+      "post_restart_cache_drop_success": true,
+      "processes_dead_before_stop": 0,
+      "query": "d05_30d_workload_ws",
+      "restart_duration_ms": 18467,
+      "restart_success": true,
+      "stopped_cache_after": {
+        "cached_kb": 95092,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 26096
+      },
+      "stopped_cache_before": {
+        "cached_kb": 1290824,
+        "shmem_kb": 2868,
+        "sreclaimable_kb": 26588
+      },
+      "stopped_cache_drop_success": true,
+      "topology_stop_success": true
+    },
+    {
+      "cache_drop_success": true,
+      "index": 34,
+      "post_restart_cache_after": {
+        "cached_kb": 890264,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 26652
+      },
+      "post_restart_cache_before": {
+        "cached_kb": 2773096,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 28860
+      },
+      "post_restart_cache_drop_success": true,
+      "processes_dead_before_stop": 0,
+      "query": "d06_7d_iops_by_pod",
+      "restart_duration_ms": 18512,
+      "restart_success": true,
+      "stopped_cache_after": {
+        "cached_kb": 84648,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 26280
+      },
+      "stopped_cache_before": {
+        "cached_kb": 965856,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 26524
+      },
+      "stopped_cache_drop_success": true,
+      "topology_stop_success": true
+    },
+    {
+      "cache_drop_success": true,
+      "index": 35,
+      "post_restart_cache_after": {
+        "cached_kb": 910816,
+        "shmem_kb": 2860,
+        "sreclaimable_kb": 26112
+      },
+      "post_restart_cache_before": {
+        "cached_kb": 2794712,
+        "shmem_kb": 2860,
+        "sreclaimable_kb": 28468
+      },
+      "post_restart_cache_drop_success": true,
+      "processes_dead_before_stop": 1,
+      "query": "d07_30d_node_cpu_usage",
+      "restart_duration_ms": 18502,
+      "restart_success": true,
+      "stopped_cache_after": {
+        "cached_kb": 107868,
+        "shmem_kb": 2860,
+        "sreclaimable_kb": 25736
+      },
+      "stopped_cache_before": {
+        "cached_kb": 246876,
+        "shmem_kb": 2860,
+        "sreclaimable_kb": 66040
+      },
+      "stopped_cache_drop_success": true,
+      "topology_stop_success": true
+    },
+    {
+      "cache_drop_success": true,
+      "index": 36,
+      "post_restart_cache_after": {
+        "cached_kb": 910712,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 25924
+      },
+      "post_restart_cache_before": {
+        "cached_kb": 2793460,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 28372
+      },
+      "post_restart_cache_drop_success": true,
+      "processes_dead_before_stop": 0,
+      "query": "d08_7d_rest_client_p99",
+      "restart_duration_ms": 18505,
+      "restart_success": true,
+      "stopped_cache_after": {
+        "cached_kb": 106172,
+        "shmem_kb": 2860,
+        "sreclaimable_kb": 25668
+      },
+      "stopped_cache_before": {
+        "cached_kb": 1155844,
+        "shmem_kb": 2860,
+        "sreclaimable_kb": 26152
+      },
+      "stopped_cache_drop_success": true,
+      "topology_stop_success": true
+    },
+    {
+      "cache_drop_success": true,
+      "index": 37,
+      "post_restart_cache_after": {
+        "cached_kb": 913568,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 26132
+      },
+      "post_restart_cache_before": {
+        "cached_kb": 2814424,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 29128
+      },
+      "post_restart_cache_drop_success": true,
+      "processes_dead_before_stop": 0,
+      "query": "d09_7d_last_running_by_ns",
+      "restart_duration_ms": 17995,
+      "restart_success": true,
+      "stopped_cache_after": {
+        "cached_kb": 105528,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 25648
+      },
+      "stopped_cache_before": {
+        "cached_kb": 1169788,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 25972
+      },
+      "stopped_cache_drop_success": true,
+      "topology_stop_success": true
+    },
+    {
+      "cache_drop_success": true,
+      "index": 38,
+      "post_restart_cache_after": {
+        "cached_kb": 913252,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 25972
+      },
+      "post_restart_cache_before": {
+        "cached_kb": 2811532,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 29152
+      },
+      "post_restart_cache_drop_success": true,
+      "processes_dead_before_stop": 0,
+      "query": "c01_30d_cpu_by_ns",
+      "restart_duration_ms": 17982,
+      "restart_success": true,
+      "stopped_cache_after": {
+        "cached_kb": 108240,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 25764
+      },
+      "stopped_cache_before": {
+        "cached_kb": 2503384,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 28272
+      },
+      "stopped_cache_drop_success": true,
+      "topology_stop_success": true
+    },
+    {
+      "cache_drop_success": true,
+      "index": 39,
+      "post_restart_cache_after": {
+        "cached_kb": 871880,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 25512
+      },
+      "post_restart_cache_before": {
+        "cached_kb": 2755928,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 28300
+      },
+      "post_restart_cache_drop_success": true,
+      "processes_dead_before_stop": 0,
+      "query": "c02_30d_topk10_pod_cpu",
+      "restart_duration_ms": 18507,
+      "restart_success": true,
+      "stopped_cache_after": {
+        "cached_kb": 66476,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 25332
+      },
+      "stopped_cache_before": {
+        "cached_kb": 149576,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 80292
+      },
+      "stopped_cache_drop_success": true,
+      "topology_stop_success": true
+    },
+    {
+      "cache_drop_success": true,
+      "index": 40,
+      "post_restart_cache_after": {
+        "cached_kb": 874992,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 25936
+      },
+      "post_restart_cache_before": {
+        "cached_kb": 2757856,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 28360
+      },
+      "post_restart_cache_drop_success": true,
+      "processes_dead_before_stop": 0,
+      "query": "c03_30d_quantile_p95_fleet",
+      "restart_duration_ms": 18498,
+      "restart_success": true,
+      "stopped_cache_after": {
+        "cached_kb": 69028,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 25568
+      },
+      "stopped_cache_before": {
+        "cached_kb": 158756,
+        "shmem_kb": 2856,
+        "sreclaimable_kb": 79988
+      },
+      "stopped_cache_drop_success": true,
+      "topology_stop_success": true
+    }
+  ],
+  "query_posture": {
+    "cold_run": 1,
+    "completed_queries": 40,
+    "expected_queries": 40,
+    "name": "true-cold",
+    "query_phase_hooks": {
+      "begin": {
+        "env": "BENCH_QUERY_PHASE_BEGIN_HOOK",
+        "exit_code": 0,
+        "path": "/srv/tsbench-data/scratch/sticky-l-thanos-1787403169-files/query-begin.sh",
+        "query": "r01_select_pod_info",
+        "query_index": 1,
+        "ran": true
+      },
+      "end": {
+        "env": "BENCH_QUERY_PHASE_END_HOOK",
+        "exit_code": 0,
+        "path": "/srv/tsbench-data/scratch/sticky-l-thanos-1787403169-files/query-end.sh",
+        "query": "c03_30d_quantile_p95_fleet",
+        "query_index": 40,
+        "ran": true
+      }
+    },
+    "runs_per_query": 3,
+    "warm_runs": [
+      2,
+      3
+    ]
+  },
+  "samples_per_sec": 8304326.240137091,
+  "scale": 64,
+  "scale_size": null,
+  "settle": {
+    "capped": false,
+    "compactions_total_at_query": 535,
+    "head_min_time_ms_at_query": 1785348000000,
+    "note": "post-load wait for the ingest Prometheus's head to drain to steady-state span, then for block compaction to go idle (populating=0, compactions_total flat for the quiet window), before queries; identical posture and cap to the prometheus adapter",
+    "settle_wait_s": 4268,
+    "skipped": false,
+    "strategy": "head_drain + compaction_idle",
+    "wait_s": 4268
+  },
+  "storage_accounting": "prom_live_tsdb_dir",
+  "time_shift_s": 78697246,
+  "topology": {
+    "ingest": "prometheus 3.13.2 remote-write receiver (same posture as the prometheus adapter)",
+    "partial_response": false,
+    "promql_engine": "thanos",
+    "query": "thanos query over sidecar StoreAPI gRPC",
+    "store": "thanos sidecar StoreAPI over the live Prometheus TSDB (no objstore)",
+    "store_request_samples_limit": 1000000000,
+    "store_response_timeout": "5m"
+  },
+  "total_samples": 71406489600,
+  "version": "thanos-0.42.4"
+}

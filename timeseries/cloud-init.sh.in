@@ -1,0 +1,279 @@
+#!/bin/bash -x
+
+# This is the script for cloud-init, to run on a VM in unattended fashion.
+# Rendered by run-benchmark.sh (placeholders @repo@ etc. are substituted
+# there). Flow: install deps -> clone the repository -> mount the data volume
+# at /mnt/timeseries -> run.sh over the requested systems -> POST every new
+# result JSON + the logs to the sink (sink.clockbench on play.clickhouse.com)
+# -> shutdown. With keep=0 the instance terminates. With keep=1 the instance
+# stops and the data volume stays attached.
+
+# Cloud-init runs scripts as root with no HOME exported; Go and the ClickHouse
+# installer both need one.
+export HOME="${HOME:-/root}"
+
+ssh_pubkey_b64='@ssh_pubkey_b64@'
+if [ -n "$ssh_pubkey_b64" ]; then
+    install -d -m 700 -o ubuntu -g ubuntu /home/ubuntu/.ssh
+    printf '%s' "$ssh_pubkey_b64" | base64 -d > /home/ubuntu/.ssh/authorized_keys
+    chown ubuntu:ubuntu /home/ubuntu/.ssh/authorized_keys
+    chmod 600 /home/ubuntu/.ssh/authorized_keys
+fi
+
+# Elapsed time off the monotonic /proc/uptime: the benchmark runs under a
+# displaced wall clock (see the time-travel section), which breaks $SECONDS.
+UPTIME_START="$(cut -d. -f1 /proc/uptime)"
+elapsed() { echo $(( $(cut -d. -f1 /proc/uptime) - UPTIME_START )); }
+
+# Progress tracing: every trace() call inserts a one-line row into the sink,
+# and the EXIT trap ships the tail of the cloud-init log even when the script
+# dies early — without it a failed run self-terminates leaving no evidence.
+# Trace rows are plain text (not JSON), so tools/fetch-run-results.sh never
+# mistakes them for results. curl is preinstalled on the Ubuntu cloud image.
+RESULTS_URL="https://play.clickhouse.com/?user=sink&query=INSERT+INTO+sink.clockbench+FORMAT+RawBLOB"
+trace() {
+    printf 'timeseries-trace %s %s %s\n' "$(hostname)" "$(date -u +%FT%TZ)" "$*" \
+        | curl -sS -m 10 "$RESULTS_URL" --data-binary @- || true
+}
+trap 'rc=$?; {
+    printf "timeseries-trace %s %s EXIT rc=%s; cloud-init log tail:\n" "$(hostname)" "$(date -u +%FT%TZ)" "$rc"
+    tail -c 900000 /var/log/cloud-init-output.log 2>/dev/null
+    } | curl -sS -m 30 "$RESULTS_URL" --data-binary @- || true' EXIT
+trace "cloud-init started"
+
+# Ingest is memory-hungry (TSDB heads of Prometheus/Mimir/Cortex, ClickHouse
+# insert buffers): on smaller machines a load spike can OOM the server and
+# kill the run. A swapfile gives loads headroom; earlyoom takes out the
+# offending process early instead of letting the kernel thrash forever (a
+# stuck VM never terminates and wastes the instance).
+if [ ! -f /swapfile ]; then
+    fallocate -l 16G /swapfile
+    chmod 600 /swapfile
+    mkswap /swapfile >/dev/null
+    swapon /swapfile
+fi
+trace "swap ready"
+
+export DEBIAN_FRONTEND=noninteractive
+# golang-go: builds loadgen/ (its go.mod pins a newer toolchain than Ubuntu
+# ships; Go's default GOTOOLCHAIN=auto downloads it on first build).
+# python3-{requests,snappy,protobuf}: lib/ (query runner, remote-write IO).
+# apt retries: Ubuntu EC2 mirrors sometimes return HTTP 503; fail closed after
+# bounded retries so generate.py never starts without snappy.
+@bootstrap_deps@
+trace "deps install starting"
+if ! bench_install_cloud_deps; then
+    trace "deps install FAILED after retries"
+    shutdown now
+    exit 1
+fi
+if ! bench_verify_cloud_deps; then
+    trace "deps verify FAILED"
+    shutdown now
+    exit 1
+fi
+trace "deps installed"
+
+# The clone URL below may embed a short-lived installation token (the
+# repository is private); silence xtrace around it so the token never reaches
+# cloud-init-output.log, which is shipped to the sink below, and drop it from
+# the clone's git config right after (nothing later needs the remote).
+{ set +x; } 2>/dev/null
+if git clone --depth 1 '@clone_url@' --branch '@branch@' clickbench; then
+    trace "clone ok: @repo@ @branch@"
+else
+    rc=$?
+    trace "clone FAILED rc=$rc: repo=@repo@ branch=@branch@"
+    shutdown now
+    exit 1
+fi
+cd clickbench/timeseries
+git remote set-url origin 'https://github.com/@repo@.git'
+set -x
+
+# Mount the second EBS volume for adapter data. Fail closed when missing.
+# shellcheck source=lib/mount_data_volume.sh
+source ./lib/mount_data_volume.sh
+if bench_mount_data_volume; then
+    export BENCH_DATA_PARENT=/mnt/timeseries
+    DATA_UUID="$(findmnt -n -o UUID /mnt/timeseries 2>/dev/null || true)"
+    trace "data volume mounted UUID=${DATA_UUID:-?} at /mnt/timeseries"
+else
+    trace "data volume mount FAILED"
+    shutdown now
+    exit 1
+fi
+
+systems='@systems@'
+size='@size@'
+days='@days@'
+keep='@keep@'
+adapter_versions='@adapter_versions@'
+
+# The clickhouse adapters look for .bin/clickhouse first (see their
+# benchmark.sh). Fetch current master unless the run excludes the clickhouse
+# systems. It is fetched before time travel, while TLS certificates are still
+# valid.
+download_url=""
+if [ -z "$systems" ] || grep -q clickhouse <<< "$systems"; then
+    case "$(uname -m)" in
+        x86_64|amd64)
+            download_url="https://builds.clickhouse.com/master/amd64/clickhouse"
+            ;;
+        aarch64|arm64)
+            download_url="https://builds.clickhouse.com/master/aarch64/clickhouse"
+            ;;
+        *)
+            trace "binary download FAILED: unsupported arch $(uname -m)"
+            shutdown now
+            exit 1
+            ;;
+    esac
+fi
+if [ -n "$download_url" ]; then
+    mkdir -p .bin
+    # A unique query skips the 3-day Cloudflare cache on the master object.
+    fetch_url="$download_url"
+    case "$download_url" in
+        https://builds.clickhouse.com/master/*)
+            fetch_url="${download_url}?t=$(date +%s)"
+            ;;
+    esac
+    if ! curl -fSL -o .bin/clickhouse "$fetch_url"; then
+        trace "binary download FAILED: $download_url"
+        shutdown now
+        exit 1
+    fi
+    chmod +x .bin/clickhouse
+    if ! .bin/clickhouse local --version >/dev/null; then
+        trace "binary download FAILED: $download_url"
+        shutdown now
+        exit 1
+    fi
+    export BENCH_CH_BINARY="$PWD/.bin/clickhouse"
+    export BENCH_CH_BINARY_URL="$download_url"
+    BENCH_CH_BINARY_SHA512="$(sha512sum .bin/clickhouse | awk '{print $1}')"
+    export BENCH_CH_BINARY_SHA512
+    trace "binary downloaded"
+fi
+
+# Pre-build the Go loader while the clock is still real: the first build
+# downloads the toolchain pinned by loadgen/go.mod plus module dependencies,
+# which needs working TLS. The adapters' unconditional rebuild during the run
+# then hits warm caches and stays offline.
+(cd loadgen && go build -o loadgen .)
+trace "loadgen prebuilt"
+
+# The machine label used in result paths: the EC2 instance type with dots
+# replaced (c6a.4xlarge -> c6a-4xlarge), matching the committed results.
+IMDS_TOKEN=$(curl -X PUT "http://169.254.169.254/latest/api/token" -sS -H "X-aws-ec2-metadata-token-ttl-seconds: 21600")
+INSTANCE_TYPE=$(curl -sS -H "X-aws-ec2-metadata-token: $IMDS_TOKEN" 'http://169.254.169.254/latest/meta-data/instance-type')
+export BENCH_MACHINE="${INSTANCE_TYPE//./-}"
+
+# The log will be sent to the sink for diagnostics:
+echo "timeseries run" | tee -a log
+echo "Machine: $INSTANCE_TYPE" | tee -a log
+echo "Repo: @repo@ branch: @branch@" | tee -a log
+echo "Systems: ${systems:-<default league>}" | tee -a log
+echo "Size: $size days: ${days:-<default>}" | tee -a log
+
+export BENCH_SIZE="$size"
+[ -n "$systems" ] && export BENCH_SYSTEMS="$systems"
+[ -n "$days" ] && export BENCH_DAYS="$days"
+[ "$keep" = "1" ] && export BENCH_KEEP=1
+if [ -n "$adapter_versions" ]; then
+    echo "Adapter versions: $adapter_versions" | tee -a log
+    IFS=',' read -ra _ver_parts <<< "$adapter_versions"
+    for _tok in "${_ver_parts[@]}"; do
+        export "$_tok"
+    done
+    unset _ver_parts _tok
+fi
+
+# --- Time travel --------------------------------------------------------------
+# Run the benchmark with the machine clock moved back to the dataset's native
+# window (which ends just before 2024-01-31T00:00:00Z) and BENCH_TIME_SHIFT_S=0:
+# every system then stores the manifest timestamps verbatim, so kept data and
+# query-only reruns need no shift bookkeeping. 00:05:00 reproduces the
+# now-300s window landing that run.sh would otherwise compute.
+#
+# The clock is never restored — the instance shuts down at the end. With keep=0
+# that terminates the instance. With keep=1 it stops. From 2024 every TLS
+# certificate looks "not yet valid", which would break the adapters' pinned
+# release downloads, the traces, and the result/log shipping. All of that goes
+# through curl, so ~/.curlrc carries `insecure` for the rest of the machine's
+# life. GNU timeout arms a relative timer, which a clock step does not affect;
+# $SECONDS is wall-clock-based and does not survive the jump, so elapsed()
+# (defined at the top) measures off /proc/uptime instead.
+
+# Results are filed under the real date, not 20240131.
+BENCH_RUN_DATE="$(date -u +%Y%m%d)"
+export BENCH_RUN_DATE
+
+trace "starting run.sh: systems=${systems:-<default league>} size=$size machine=$BENCH_MACHINE"
+
+printf 'insecure\n' > "$HOME/.curlrc"
+timedatectl set-ntp false || true
+systemctl disable --now chrony chronyd 2>/dev/null || true
+if date -u -s '2024-01-31 00:05:00'; then
+    export BENCH_TIME_SHIFT_S=0
+    export BENCH_TIME_TRAVEL=1
+else
+    # Automated runs must time-travel: falling back to a near-now shift would
+    # publish results measured under a different time posture that are not
+    # comparable to the time-traveled boards (see lib/run_diff.py). Abort the
+    # run instead of producing them.
+    trace "FATAL: time travel required but 'date -s' was rejected; aborting the run"
+    exit 1
+fi
+
+timeout @timeout@ ./run.sh 2>&1 | tee -a log
+trace "run.sh finished rc=${PIPESTATUS[0]} after $(elapsed)s"
+
+echo "Total time: $(elapsed)" | tee -a log
+
+# Send every result record this run produced to the sink — a dedicated
+# sink.clockbench table on the ClickBench sink server, so clockbench rows never mix
+# with ClickBench data (see WORKFLOWS.md for the DDL). The
+# per-system run records are new files under
+# <system>/results/<size>/<date>/<machine>.json — in a fresh clone exactly the
+# untracked ones (root-level results/ holds the regenerable aggregates, which
+# stay local). Each row is tagged with its repo-relative path so
+# tools/fetch-run-results.sh can put it back in place. (RESULTS_URL is
+# defined at the top, next to trace().)
+git ls-files --others --modified --exclude-standard -- '*/results/*' | sort -u \
+    | grep -E '^[^/]+/results/.*\.json$' | while read -r f; do
+    echo "sending $f" | tee -a log
+    jq -c --arg path "$f" '. + {kind: "clockbench", path: $path}' "$f" \
+        | curl "${RESULTS_URL}" --data-binary @-
+done
+
+# Also send the (truncated) logs for diagnostics. The sink caps a row at 1 MB;
+# keep the head (run parameters above) and the tail (errors, final timings).
+send_log() {
+    local f="$1" size
+    size=$(stat -c%s "$f" 2>/dev/null || echo 0)
+    if [ "$size" -le 1000000 ]; then
+        curl ${RESULTS_URL} --data-binary @"$f"
+    else
+        { head -c 100000 "$f"
+          printf '\n...[%d bytes truncated]...\n' "$((size - 1000000))"
+          tail -c 900000 "$f"
+        } | curl ${RESULTS_URL} --data-binary @-
+    fi
+}
+send_log log
+send_log /var/log/cloud-init-output.log
+
+IMDS_TOKEN_END=$(curl -X PUT "http://169.254.169.254/latest/api/token" -sS -H "X-aws-ec2-metadata-token-ttl-seconds: 60" || true)
+INSTANCE_ID=""
+if [ -n "$IMDS_TOKEN_END" ]; then
+    INSTANCE_ID=$(curl -sS -H "X-aws-ec2-metadata-token: $IMDS_TOKEN_END" 'http://169.254.169.254/latest/meta-data/instance-id' || true)
+fi
+DATA_UUID="$(findmnt -n -o UUID /mnt/timeseries 2>/dev/null || true)"
+trace "done keep=$keep instance=${INSTANCE_ID:-?} uuid=${DATA_UUID:-?} mount=/mnt/timeseries; shutting down"
+
+# The trap has served its purpose: without disarming it, the normal exit
+# after shutdown would ship the cloud-init log a second time.
+trap - EXIT
+shutdown now

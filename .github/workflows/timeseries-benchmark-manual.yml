@@ -1,0 +1,107 @@
+name: "Timeseries: Run a benchmark"
+
+run-name: "Benchmark ${{ inputs.systems || 'the default league' }} (size ${{ inputs.size || 'L' }}) from ${{ inputs.repo || github.repository }}@${{ inputs.branch || 'main' }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      machines:
+        description: "EC2 instance types (space-separated). Empty: the instance_type from sizes/<size>/config.json"
+        default: ""
+      systems:
+        description: "Systems to benchmark (directory names, space- or comma-separated; empty: the full default league of run.sh)"
+        default: ""
+      size:
+        description: "Single-host size profile: S / M / L / XL / XXL."
+        default: "L"
+      days:
+        description: "Window length in days (empty: 30)"
+        default: ""
+      repo:
+        description: "Repository the machine will clone (empty: the repository of this workflow run)"
+        default: ""
+      branch:
+        description: "Branch to clone (empty: the branch this workflow was dispatched from)"
+        default: ""
+      timeout:
+        description: "Time limit for run.sh on the machine, seconds. Empty: size timeout_s when systems includes elasticsearch (or is empty); otherwise 172800"
+        default: ""
+      volume:
+        description: "Data gp3 volume size, GiB. Empty: the volume_gib from sizes/<size>/config.json. Root is always 100 GiB."
+        default: ""
+      iops:
+        description: "Data gp3 provisioned IOPS. Empty: the iops from sizes/<size>/config.json"
+        default: ""
+      throughput:
+        description: "Data gp3 provisioned throughput, MiB/s. Empty: the throughput_mibps from sizes/<size>/config.json"
+        default: ""
+      keep:
+        description: "1 = keep adapter data, stop the instance (do not terminate), leave the data volume attached. Empty/0 = terminate."
+        default: ""
+      adapter_versions:
+        description: "Comma-separated BENCH_*_VERSION=value assignments. Empty: pins in benchmark.sh"
+        default: ""
+
+permissions:
+  id-token: write  # To assume the federated IAM role.
+  contents: read
+
+defaults:
+  run:
+    working-directory: timeseries
+
+jobs:
+  launch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+
+      # The role's trust policy only admits workflow runs of this repository,
+      # so assuming it fails everywhere else, including forks. See
+      # .github/workflows/README.md for the role setup.
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::264113785604:role/ClickBenchLauncher
+          aws-region: us-east-1
+          role-session-name: clockbench-${{ github.run_id }}
+
+
+      # One self-terminating machine per machine type: it clones the repo,
+      # runs run.sh over the requested systems and sends the results to the
+      # sink. The runner only launches. The token is scoped to this
+      # repository, so it is only passed when that is what the machine will
+      # clone (a run against another repo falls back to an unauthenticated
+      # clone rather than failing on foreign credentials).
+      - shell: bash
+        env:
+          machines: ${{ inputs.machines }}
+          systems: ${{ inputs.systems }}
+          size: ${{ inputs.size }}
+          days: ${{ inputs.days }}
+          timeout: ${{ inputs.timeout }}
+          volume: ${{ inputs.volume }}
+          iops: ${{ inputs.iops }}
+          throughput: ${{ inputs.throughput }}
+          keep: ${{ inputs.keep }}
+          repo: ${{ inputs.repo || github.repository }}
+          branch: ${{ inputs.branch || github.ref_name }}
+          adapter_versions: ${{ inputs.adapter_versions }}
+        run: |
+          size="${size:-L}"
+          run_mode="$(python3 -m lib.scale_size run-mode --size "$size")"
+          if [ "$run_mode" != "single-host" ]; then
+              echo "Size $size uses run mode $run_mode. This workflow launches single-host profiles only."
+              exit 1
+          fi
+          if [ -z "$machines" ]; then
+              machines="$(python3 -m lib.scale_size instance-type --size "$size")"
+          fi
+          failed=""
+          for m in $machines; do
+              machine="$m" ./run-benchmark.sh || failed="$failed $m"
+          done
+          if [ -n "$failed" ]; then
+              echo "Failed to launch:$failed"
+              exit 1
+          fi
