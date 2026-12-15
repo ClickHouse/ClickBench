@@ -180,6 +180,14 @@ with a widening of at most 10. The report shows the level of every system: the
 highest category whose requirements it passes (production, challenger or
 enthusiast).
 
+The gaps are measured to the `clickhouse` entry of the group. A group without
+it is compared with its only other entry of ClickHouse, if it has exactly one:
+a group of Iceberg entries with `clickhouse-iceberg`, on the random queries and
+on the standard ones. Without a gap to compare (no such entry in the group, no
+result of it, no result in the main benchmark on the machine type) the widening
+is not measured. That is not a failed requirement: a system that did not crash
+has no level then ("not assessed"), and it is not marked for demotion.
+
 A system in a higher category than its level is marked for demotion in the report;
 the category itself is changed in its `template.json`, as for the other
 requirements.
@@ -195,7 +203,8 @@ geomean, the reference times and every run of every query (status, start,
 time, the time reported by the system, the error, and the beginning of the
 output of a wrong result). Systems without a result are listed with the error
 from the log of their machine. `production` has the verdicts of the Production
-requirements for every system and machine type.
+requirements for every system and machine type; the `level` of a verdict is
+`null` when it is not assessed.
 
 The workflow **Collect the randomized benchmark results** runs every hour. It
 writes again the files of the groups with new results in the sink

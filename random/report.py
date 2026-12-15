@@ -122,7 +122,7 @@ def production_section(results, machine, missing=()):
         return "-" if x is None else fmt.format(x)
 
     for v in sorted(verdicts, key=lambda v: (not v["passes"], v["widening"] or math.inf)):
-        verdict = (f"**demote to {v['level']}**" if production.demote(v) else v["level"]) + \
+        verdict = (f"**demote to {v['level']}**" if production.demote(v) else v["level"] or "not assessed") + \
             ("" if v["passes"] else ": " + "; ".join(v["reasons"]))
         lines.append(f"| {v['directory']} | {v['category'] or '-'} | {num(v['restarts'], '{}')} | {num(v['crashed'], '{}')} | "
                      f"{num(v['timeouts'], '{}')} | {num(v['random_gap'])} | {num(v['standard_gap'])} | "
@@ -133,7 +133,10 @@ def production_section(results, machine, missing=()):
               "(geomean of the time ratios) on the random queries over the gap of the hot runs in the main benchmark "
               f"on {machine}, at most {production.MAX_WIDENING:g}. Challenger: no restarts and no executions that lost the "
               f"server, and a widening of at most {production.CHALLENGER_MAX_WIDENING:g}. The level is the highest category "
-              "whose requirements the system passes; a system in a higher category is demoted.", ""]
+              "whose requirements the system passes; a system in a higher category is demoted. The gaps are measured "
+              "to the `clickhouse` entry of the group; a group without it is compared with its only other entry of "
+              "ClickHouse. Without a gap to compare, the widening is not measured, and a system that did not crash has "
+              "no level.", ""]
     return lines
 
 
