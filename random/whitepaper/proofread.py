@@ -85,10 +85,14 @@ GLUE = frozenset("""a an the this that these those it its they their them there
     of to in on at by for from with into per than then between against
     is are was were be been being has have had does do did
     also too here such""".split())
-# The words whose singular and plural are different words ("second" and
-# "seconds", "time" and "times").
-NOT_INFLECTED = frozenset("""second third fourth fifth sixth seventh eighth ninth tenth half time last
-    seconds thirds fourths fifths sixths sevenths eighths ninths tenths halves times lasts""".split())
+# The words that do not take or lose a final "s" to become a word of the
+# block: their singular and plural say different things ("tens" and "ten",
+# "seconds" and "second", "times" and "time").
+NUMBER_WORDS = """one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen
+    seventeen eighteen nineteen twenty thirty forty fifty sixty seventy eighty ninety hundred thousand million billion
+    trillion dozen score half quarter couple pair single double triple first second third fourth fifth sixth seventh
+    eighth ninth tenth last time""".split()
+NOT_INFLECTED = frozenset(NUMBER_WORDS) | {word + "s" for word in NUMBER_WORDS} | {"halves"}
 # The punctuation that a correction can have without its block having it.
 PUNCTUATION = frozenset(" .,;:!?()'\"-")
 CODE = re.compile(r"`[^`\n]+`")
