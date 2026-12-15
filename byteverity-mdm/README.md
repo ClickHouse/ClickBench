@@ -37,12 +37,11 @@ The sample-based planner considers a global dictionary when its estimated distin
 
 On the original 100M data, **Q5** (`COUNT(DISTINCT UserID)`) and **Q6** (`COUNT(DISTINCT SearchPhrase)`) read `gdict.num_entries` to size a query-local bitset. The returned count comes from the global IDs encountered in the selected stripes.
 
-1. On every run (cold and hot), the executor allocates a fresh zeroed global-ID bitset `dist_bits` sized to the column's dictionary (`G` bits: `~2.2 MB` for `UserID`, `~0.74 MB` for `SearchPhrase`).
+1. On every run (cold and hot), the executor allocates fresh zeroed global-ID bitsets sized to the column's dictionary (`G` bits per shard: `~2.2 MB` for `UserID`, `~0.74 MB` for `SearchPhrase`) — using up to 8 sharded bitsets on `>= 16`-vCPU non-low-RAM hosts (falling back to a single shared bitset on `< 16` vCPU or low-RAM hosts).
 2. Across all `1,663` stripes in parallel, each worker fetches that stripe's quotient-encoded chunk (`fetch_col_cached` — reading from disk and decompressing on Run 1 cold, which is why Run 1 takes `~131–146 ms` on `c6a.4xlarge`, and reading from RAM block cache on Runs 2–3).
-3. Because Q5 and Q6 have no `WHERE` filter (`all_pass == true`), every entry in a stripe's per-stripe local dictionary `l2g[0..local_cnt-1]` occurs in at least one row of that stripe. Rather than scanning all `65,536` row codes per stripe, the executor unions each stripe's `l2g[0..local_cnt-1]` into `dist_bits` via `__atomic_fetch_or` and then sums `popcount(dist_bits)`.
-4. **Why Q5/Q6 run in `10 ms` / `6 ms` hot (faster than Q2's `19 ms`) and stop scaling past 16 vCPU:**
-   - Iterating `sum(local_cnt)` per-stripe local dictionary entries touches far fewer integers than scanning all `100M` rows for Q2 (`AdvEngineID <> 0`), especially for heavily skewed `SearchPhrase`.
-   - All threads perform `__atomic_fetch_or` updates into one shared `dist_bits` bitset, so above 16 vCPU L3 cache-line contention saturates scaling. (Per-thread local bitsets merged at the end are planned for a later release.)
+3. Because Q5 and Q6 have no `WHERE` filter (`all_pass == true`), every entry in a stripe's per-stripe local dictionary `l2g[0..local_cnt-1]` occurs in at least one row of that stripe. Rather than scanning all `65,536` row codes per stripe, each worker unions its stripe's `l2g[0..local_cnt-1]` into its shard's bitset (`__atomic_fetch_or`), then the shards are bitwise-OR merged and summed via `popcount`.
+4. **Why Q5/Q6 run fast on hot runs:**
+   - Iterating `sum(local_cnt)` per-stripe local dictionary entries touches far fewer integers than scanning all `100M` rows for Q2 (`AdvEngineID <> 0`), especially for heavily skewed `SearchPhrase`, and sharding the bitset reduces cross-socket L3 cache-line contention on high-core servers.
 
 ## In-Memory Caches (All RAM-Only, Wiped on `./stop` / Restart)
 
