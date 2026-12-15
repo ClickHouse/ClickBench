@@ -1,15 +1,100 @@
 #!/bin/bash
-# Creates the Iceberg table through the REST catalog and writes the dataset
-# into it with a single INSERT with the default settings.
+# TEMPORARY, not for merging: diagnostics of the failure of the load of
+# 1 billion rows ("S3 upload request ... could not be completed: Timeout was
+# reached"). Runs the stock single INSERT with a sampler of the machine and of
+# the storage next to it, and prints what the storage logged. If it fails,
+# tries the same INSERT with a longer HTTP timeout, and then without the
+# preservation of the insertion order.
 set -e
 
 ../lib/iceberg/prepare
 source ../lib/iceberg/env.sh
 
-# -no-agent: keep the plain CLI output; see ../duckdb/query.
-{
-    ../lib/iceberg/substitute < attach.sql
-    cat create.sql insert.sql
-} | duckdb -no-agent -init /dev/null -bail
+T0=$SECONDS
+
+# One line every 5 seconds: the memory, the pressure, the processes, the disk.
+sampler() {
+    local dev r w prev_r prev_w mem psi duck weed conn store
+    dev=$(lsblk -no PKNAME "$(findmnt -no SOURCE /)" 2>/dev/null | head -n1)
+    [ -n "$dev" ] || dev=$(basename "$(findmnt -no SOURCE /)")
+    stats() { awk -v d="$dev" '$3 == d { print $6, $10 }' /proc/diskstats; }
+    read -r prev_r prev_w < <(stats)
+    while sleep 5; do
+        read -r r w < <(stats)
+        mem=$(awk '/^MemAvailable:/ {a=$2} /^SwapFree:/ {s=$2} /^Dirty:/ {d=$2} /^Writeback:/ {w=$2} /^AnonPages:/ {an=$2} /^Cached:/ {c=$2}
+            END { printf "avail=%.0fG anon=%.0fG cached=%.0fG swapfree=%.1fG dirty=%.0fM writeback=%.0fM", a/1048576, an/1048576, c/1048576, s/1048576, d/1024, w/1024 }' /proc/meminfo)
+        psi=$(for k in cpu memory io; do awk -v k="$k" '/^some/ { sub("avg10=", "", $2); printf "psi_%s=%s ", k, $2 }' "/proc/pressure/$k" 2>/dev/null; done)
+        duck=$(ps -C duckdb -o rss=,nlwp= | awk '{ r += $1; n += $2 } END { printf "duckdb_rss=%.1fG duckdb_threads=%d", r/1048576, n }')
+        weed=$(ps -C weed -o rss=,nlwp= | awk '{ r += $1; n += $2 } END { printf "weed_rss=%.1fG weed_threads=%d", r/1048576, n }')
+        conn=$(ss -Htn state established '( dport = :8333 )' 2>/dev/null | wc -l)
+        store=$(du -sb "$WEED_DIR" 2>/dev/null | awk '{ printf "%.1f", $1/1073741824 }')
+        echo "t=$((SECONDS - T0)) load=$(cut -d' ' -f1 /proc/loadavg) $mem $psi$duck $weed conn=$conn read=$(( (r - prev_r) * 512 / 5 / 1048576 ))MB/s write=$(( (w - prev_w) * 512 / 5 / 1048576 ))MB/s store=${store}G"
+        prev_r=$r; prev_w=$w
+    done
+}
+
+# How long the storage itself takes to store a small file, past the S3 API:
+# tells a stall of the storage from a stall of its client.
+prober() {
+    local took
+    while sleep 5; do
+        took=$(curl -s -o /dev/null -m 300 -w '%{http_code} %{time_total}' -F "file=@/etc/hostname" "http://127.0.0.1:8888/probe/p" 2>/dev/null || true)
+        echo "probe t=$((SECONDS - T0)) filer_put=${took}"
+    done
+}
+
+storage_log() {
+    local from=$1
+    echo "--- seaweedfs.log since the start of the attempt: $(tail -n "+$((from + 1))" seaweedfs.log | wc -l) lines; by the first character:"
+    tail -n "+$((from + 1))" seaweedfs.log | cut -c1 | sort | uniq -c | tr '\n' ' '; echo
+    echo "--- the most frequent warnings and errors:"
+    tail -n "+$((from + 1))" seaweedfs.log | grep -E '^[WEF][0-9]{4} ' |
+        sed -E 's/^([WEF])[0-9]{4} [0-9:.]+ /\1 /; s/[0-9]+/N/g' | cut -c1-160 | sort | uniq -c | sort -rn | head -n 25
+    echo "--- the first 15 warnings and errors:"
+    tail -n "+$((from + 1))" seaweedfs.log | grep -E '^[WEF][0-9]{4} ' | head -n 15 | cut -c1-500
+    echo "--- the last 30 warnings and errors:"
+    tail -n "+$((from + 1))" seaweedfs.log | grep -E '^[WEF][0-9]{4} ' | tail -n 30 | cut -c1-500
+    echo "--- the last 10 lines:"
+    tail -n 10 seaweedfs.log | cut -c1-500
+    echo "--- the kernel, the last lines:"
+    dmesg -T 2>/dev/null | tail -n 8 | cut -c1-300
+}
+
+attempt() {
+    local name=$1 settings=$2 from status started sp pp
+    echo "=== attempt: $name, $((SECONDS - T0)) s since the start of the load"
+    from=$(wc -l < seaweedfs.log)
+    : > diag.log
+    sampler >> diag.log 2>&1 &
+    sp=$!
+    prober >> diag.log 2>&1 &
+    pp=$!
+    started=$SECONDS
+    # -no-agent: keep the plain CLI output; see ../duckdb/query.
+    {
+        ../lib/iceberg/substitute < attach.sql
+        echo "LOAD httpfs;"
+        echo "$settings"
+        echo "SELECT name, value FROM duckdb_settings() WHERE name IN ('threads', 'memory_limit', 'temp_directory', 'preserve_insertion_order', 'http_timeout', 'http_retries', 'http_retry_wait_ms', 'http_keep_alive', 's3_uploader_max_filesize', 's3_uploader_max_parts_per_file') ORDER BY name;"
+        cat create.sql insert.sql
+    } | duckdb -no-agent -init /dev/null -bail && status=0 || status=$?
+    kill "$sp" "$pp" 2>/dev/null || true
+    wait "$sp" "$pp" 2>/dev/null || true
+    echo "=== attempt: $name: exit status $status after $((SECONDS - started)) s; the samples:"
+    cat diag.log
+    echo "--- the objects of the table: $(../lib/iceberg/data-size 2>/dev/null || echo unknown) bytes"
+    if [ "$status" -ne 0 ]; then
+        storage_log "$from"
+    fi
+    return "$status"
+}
+
+if ! attempt "the stock INSERT" ""; then
+    ../lib/iceberg/catalog drop-table
+    if ! attempt "http_timeout = 600" "SET http_timeout = 600;"; then
+        ../lib/iceberg/catalog drop-table
+        attempt "preserve_insertion_order = false" "SET preserve_insertion_order = false;"
+    fi
+fi
 
 rm -f hits_*.parquet
