@@ -20,6 +20,7 @@ const DATA_PATH: &str = "hits.parquet";
 #[derive(Clone)]
 struct AppState {
     data_path: PathBuf,
+    query_map: Arc<std::collections::HashMap<String, usize>>,
 }
 
 #[derive(Deserialize)]
@@ -34,9 +35,13 @@ async fn main() {
     std::env::set_var("POLARS_FMT_STR_LEN", "10000");
     std::env::set_var("POLARS_TABLE_WIDTH", "10000");
 
-    let state = AppState {
-        data_path: PathBuf::from(DATA_PATH),
-    };
+    let mut qmap = std::collections::HashMap::new();
+    if let Ok(c) = fs::read_to_string("queries.sql") {
+        for (i, l) in c.lines().enumerate() {
+            if !l.trim().is_empty() { qmap.insert(l.trim().to_string(), i + 1); }
+        }
+    }
+    let state = AppState { data_path: PathBuf::from(DATA_PATH), query_map: Arc::new(qmap) };
 
     let app = Router::new()
         .route("/health", get(health))
@@ -84,7 +89,8 @@ async fn execute_query(
     State(state): State<Arc<AppState>>,
     Json(payload): Json<QueryPayload>,
 ) -> impl IntoResponse {
-    let q_id: usize = payload.query.trim().parse().unwrap_or(0);
+    let tq = payload.query.trim();
+    let q_id: usize = state.query_map.get(tq).copied().unwrap_or_else(|| tq.parse().unwrap_or(0));
     let path = state.data_path.clone();
 
     let result = tokio::task::spawn_blocking(move || -> PolarsResult<(String, f64)> {

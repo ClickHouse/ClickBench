@@ -1,11 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
-
-q="$1"
-
-RESPONSE=$(curl -sS -X POST -H "Content-Type: application/json" \
-     -d "{\"query\": \"$q\"}" \
-     -w "%{http_code} %header{X-Runtime}" \
-     "http://127.0.0" -o /dev/null)
-
-echo "$RESPONSE"
+HOST="127.0.0.1"; PORT="8000"
+Q=$(cat)
+JSON_BODY=$(python3 -c 'import json, sys; print(json.dumps({"query": sys.stdin.read()}))' <<< "$Q")
+RUNTIME=$(curl -sS -X POST -H "Content-Type: application/json" -d "$JSON_BODY" -w "%header{X-Runtime}" "http://${HOST}:${PORT}/query" -o /dev/null)
+echo "$RUNTIME" >&2
