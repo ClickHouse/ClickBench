@@ -45,6 +45,8 @@ MAX_TEXT = 4000
 # documents escape the commentary, so this is about what a reader is told.
 LINK_OR_MARKUP = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://|(?<![\w/:])//\w|\bwww\.|"
                             r"\b(?:javascript|vbscript|data|mailto|file):(?=\S)|<[A-Za-z/!?]", re.I)
+# Who wrote a text: what llm.describe() gives, "provider:model". Not a sentence.
+MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,39}:[A-Za-z0-9][A-Za-z0-9._/:-]{0,59}")
 # A version has a digit: a word of the line is not one.
 VERSION = re.compile(r"(?=[^0-9]*[0-9])[0-9A-Za-z][0-9A-Za-z._+-]{0,39}")
 
@@ -337,8 +339,8 @@ def shape_problems(prose):
     if not isinstance(prose["versions"], dict) or not all(
             isinstance(v, dict) and text(v.get("version")) and text(v.get("evidence")) for v in prose["versions"].values()):
         bad.append("\"versions\" must be an object of directory: {version, evidence}")
-    if "model" in prose and not result_checks.is_plain_text(prose["model"], 100):
-        bad.append("\"model\" must be a name")
+    if "model" in prose and not (isinstance(prose["model"], str) and MODEL.fullmatch(prose["model"])):
+        bad.append("\"model\" must be the name of a model")
     return bad
 
 

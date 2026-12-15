@@ -127,10 +127,17 @@ SHARED_STORAGE = {"Iceberg": "Iceberg", "Parquet": "Parquet", "Parquet, partitio
                   "data lake, single": "a single-file data lake"}
 
 
-def default_title(m):
-    """The systems and the machines, in words; a count for a long list. A
-    storage that all the names share is said once: "ClickHouse, DuckDB, and
-    Trino on Iceberg", not "ClickHouse (Iceberg), DuckDB (Iceberg), ..."."""
+# A title is one or two lines of a slide.
+MAX_TITLE = 80
+
+
+def title(m):
+    """The title of the documents: the systems and the machines, in words.
+    A storage that all the names share is said once: "ClickHouse, DuckDB,
+    and Trino on Iceberg", not "ClickHouse (Iceberg), DuckDB (Iceberg), ...".
+    When the names make the title too long, they are written without their
+    qualifiers, if they still tell the systems apart; a long list is
+    counted."""
     names = [m["names"][d] for d in m["order"]]
     machines = data.join_names(mm["machine"] for mm in m["machines"])
     parts = [re.fullmatch(r"(.+) \(([^()]+)\)", name) for name in names]
@@ -138,15 +145,13 @@ def default_title(m):
     if len(names) > 1 and all(parts) and len({p.group(2) for p in parts}) == 1 and parts[0].group(2) in SHARED_STORAGE:
         storage = f" on {SHARED_STORAGE[parts[0].group(2)]}"
         names = [p.group(1) for p in parts]
-    if len(names) <= 4:
-        return f"{data.join_names(names)}{storage} on {machines}"
-    return f"{len(names)} analytical database systems{storage} on {machines}"
-
-
-def title(m):
-    """The title of the documents: the one that the proof-reading gave
-    (proofread.py), or the default one."""
-    return m.get("edited_title") or default_title(m)
+    counted = f"{len(names)} analytical database systems{storage} on {machines}"
+    if len(names) > 4:
+        return counted
+    short = [data.short_name(name) for name in names]
+    candidates = [names] + ([short] if len(set(short)) == len(short) else [])
+    return next((t for t in (f"{data.join_names(c)}{storage} on {machines}" for c in candidates) if len(t) <= MAX_TITLE),
+                counted)
 
 
 def outcome(cell):

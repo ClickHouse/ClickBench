@@ -191,19 +191,22 @@ Then the model proofreads the documents as a reader gets them
 (`whitepaper/proofread.py`): the commentary is written from the figures, and
 the rest of the text is composed by the program, so nobody has seen the
 finished pages. It gets the text of the report and of the slides, block by
-block, and returns corrections: a title that fits its place, and a new text
-for the paragraphs and the list items that need one - a clumsy sentence, a
-repetition, a bullet that is too long for a slide. A correction can only word
-a block again: it is refused if it has a figure, a query, a name or a piece
-of code that the block does not have, a new word of quantity, order,
-comparison or negation ("twice", "first", "slower", "not"), or any markup;
-a title is made of the names of the systems and of the machines and of a few
-words more; and the headings, the tables, the charts, the SQL and the quoted
-lines of the logs cannot be corrected at all. The model is told what was
-refused and answers again, up to three times; a correction that is still
-refused leaves the text as it was. These checks keep the figures and the
-names. Whether a sentence still means the same is the judgment of the model,
-as the commentary is. `proofreading.json` keeps the corrections,
+block, and returns a new text for the paragraphs and the list items that
+need one: a garbled or clumsy sentence, a repetition, a bullet that is too
+long for a slide. A correction is made of what its block has. Every figure,
+id, name and unit of it must be in the block, written the same, and so must
+every word, apart from the words that join the others ("and", "of", "is");
+its characters are the ones of the block or plain ASCII; it has no markup
+and no link. So it can leave words out and put them in another order, and
+it cannot bring anything in. The model is told what was refused and answers
+again, up to three times; a correction that is still refused leaves the
+text as it was. What these checks cannot tell is whether a sentence that is
+made of the same words still means the same: that is the judgment of the
+model, as the commentary is. The headings, the tables, the charts, the SQL,
+the quoted lines of the logs, the captions and the disclosure cannot be
+corrected at all, and the title is computed: a storage that all the systems
+share is said once ("ClickHouse, DuckDB, Trino, and Presto on Iceberg on
+c6a.4xlarge"). `proofreading.json` keeps the corrections,
 `--proofreading <file>` applies them again (after the same checks, and only
 to the blocks that still read as they did), and `--no-proofreading` leaves
 the pass out.

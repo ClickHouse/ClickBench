@@ -23,8 +23,8 @@ and commentary.json, the commentary of the language model (prose.py), which
 The numbers, the tables and the charts never come from the model (model.py).
 
 After the commentary, the model proofreads the documents as they are
-rendered (proofread.py): it can give them a better title and correct their
-paragraphs and list items, within checks that keep the facts as they are.
+rendered (proofread.py): it can correct their paragraphs and list items,
+with what each of them has: a correction brings no figure, name or word in.
 The corrections are written to proofreading.json, which --proofreading takes
 back; --no-proofreading leaves the pass out. The documents of --commentary
 without --proofreading are not proofread: that needs the model.
@@ -302,7 +302,7 @@ def main():
     generated = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
 
     def render(kinds):
-        """{"report": HTML, "presentation": HTML}, with the title of m."""
+        """{"report": HTML, "presentation": HTML}"""
         out = {}
         if "report" in kinds:
             out["report"] = paper.render(m, commentary, logs, generated)
@@ -317,8 +317,8 @@ def main():
         import proofread
         with open(args.proofreading) as f:
             try:
-                corrections = proofread.checked(json.load(f), m, render(("report", "presentation")), note)
-            except ValueError as e:
+                corrections = proofread.checked(json.load(f), render(("report", "presentation")), note)
+            except (ValueError, RecursionError) as e:
                 sys.exit(f"whitepaper: {args.proofreading}: {e}")
     elif commentary and not args.commentary and not args.no_proofreading:
         import proofread
@@ -337,12 +337,10 @@ def main():
              if wanted]
     if corrections:
         import proofread
-        m["edited_title"] = corrections["title"]
-        m["proofread"] = corrections.get("model") or "unknown"
+        # The documents say who proofread them, in a paragraph that is not one of the corrected ones.
+        m["proofread"] = corrections["model"]
         documents = {kind: proofread.apply(kind, source, corrections) for kind, source in render(kinds).items()}
-        note(f"whitepaper: proofread by {corrections.get('model') or 'unknown'}: "
-             + ("a new title, " if corrections["title"] else "")
-             + f"{len(corrections['edits'])} corrections")
+        note(f"whitepaper: proofread by {corrections['model']}: {len(corrections['edits'])} corrections")
     else:
         documents = render(kinds)
 

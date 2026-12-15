@@ -742,8 +742,9 @@ def limitations(doc, m, prose):
             "The explanations of why a system is fast or slow on a query are the reading of the model: the benchmark "
             "records times and errors, not query plans."
             + (f" The finished text was then proofread by a language model ({esc(m['proofread'])}), which can word a "
-               "paragraph again; the program refuses a correction that brings a figure, a query, a name or code that "
-               "the paragraph did not have." if m.get("proofread") else "") + "</p>")
+               "paragraph again with the words and the figures it has; the program refuses a correction that brings "
+               "in a figure, a name or a word that the paragraph did not have, apart from words such as \u201cand\u201d "
+               "or \u201cof\u201d." if m.get("proofread") else "") + "</p>")
     return "".join(out)
 
 

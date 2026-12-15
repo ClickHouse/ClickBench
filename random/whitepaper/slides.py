@@ -314,12 +314,13 @@ def requirements_slide(m, mm):
 
 
 def caveats_slide(m, prose):
-    items = list(prose["caveats"]) if prose else []
-    items += ["One run of one set of random queries: another group has other queries and other figures.",
-              "ClickBench is developed by ClickHouse, which is one of the compared systems and computes the reference "
-              "results. The method, the code, the queries, the results and the logs are public."]
-    items = items[:6]
-    return slide("Limitations", f'<ul class="points n{len(items)}">{"".join(f"<li>{inline(t)}</li>" for t in items)}</ul>')
+    # The last two are of every whitepaper, whatever the commentary says, and the proof-reading leaves them alone.
+    fixed = ["One run of one set of random queries: another group has other queries and other figures.",
+             "ClickBench is developed by ClickHouse, which is one of the compared systems and computes the reference "
+             "results. The method, the code, the queries, the results and the logs are public."]
+    items = [f"<li>{inline(t)}</li>" for t in (prose["caveats"] if prose else [])[:6 - len(fixed)]]
+    items += [f'<li class="fixed">{inline(t)}</li>' for t in fixed]
+    return slide("Limitations", f'<ul class="points n{len(items)}">{"".join(items)}</ul>')
 
 
 def reproduce_slide(m):
