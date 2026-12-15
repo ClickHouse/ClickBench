@@ -143,6 +143,17 @@ def short_name(name):
     return name.split(" (")[0].strip() or name
 
 
+def brief_names(names):
+    """{name: the name without a qualifier that all the names share}, for
+    the places with little room: when every system is on Iceberg, the title
+    says so, and a small chart can say ClickHouse for ClickHouse (Iceberg).
+    Names that have different qualifiers, or none, stay as they are."""
+    names = list(names)
+    tails = {name[len(short_name(name)):] for name in names}
+    shared = len(names) > 1 and len(tails) == 1 and tails != {""}
+    return {name: short_name(name) if shared else name for name in names}
+
+
 def kind_tags(name, tags):
     """The tags of a system without the one that repeats its name: the
     entries of ClickHouse have the tag "ClickHouse derivative", which says

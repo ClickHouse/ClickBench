@@ -230,6 +230,7 @@ def heatmap_slide(m, mm):
 
 def mini_bars(mm, qid):
     """The times of the systems on a query, as small bars."""
+    brief = data.brief_names(s["name"] for s in mm["systems"] + mm["missing"])
     top = max((s["cells"][qid]["average"] or 0 for s in mm["systems"]), default=0)
     out = []
     for s in mm["systems"][:6]:
@@ -240,7 +241,7 @@ def mini_bars(mm, qid):
             value, width = "failed", 0
         else:
             value, width = f"{data.seconds(cell['average'])} s", (100 * cell["average"] / top if top else 0)
-        out.append(f'<div class="mini"><span class="who">{esc(charts.shorten(s["name"], 18))}</span>'
+        out.append(f'<div class="mini"><span class="who">{esc(charts.shorten(brief[s["name"]], 18))}</span>'
                    f'<span class="track"><i style="width:{width:.1f}%"></i></span><span class="val">{value}</span></div>')
     return "".join(out)
 
