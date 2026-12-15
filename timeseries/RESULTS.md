@@ -13,14 +13,19 @@ Size, step, run mode, and machine allocation live in
 `sizes/<size>/config.json`. Collection rejects a JSON file whose machine
 label does not match that config.
 
-The interactive board is not stored in git. Build it locally:
+The interactive board is published at
+<https://benchmark.clickhouse.com/timeseries/>. The "Build the website"
+workflow rebuilds its data (`sizes.json` and `<size>/dashboard.json`, next to
+`index.html`) hourly with `python3 lib/site_build.py --root . --out .`.
+
+To preview it locally without touching the published data:
 
 ```bash
 python3 lib/site_build.py --root . --out site-dist
 python3 -m http.server --directory site-dist 8080
 ```
 
-`tools/build-site.sh` runs the same command.
+`tools/build-site.sh` runs the same build.
 Open `http://127.0.0.1:8080/`. Opening files through `file://` does not load
 JSON.
 
@@ -119,6 +124,6 @@ python3 lib/run_compare.py \
   --output <comparison.json>
 ```
 
-Copy `site/compare.html`, `site/compare.js`, and `site/styles.css` next to
+Copy `compare.html`, `compare.js`, and `styles.css` next to
 that JSON. Open the page with
 `#data=<comparison.json>&metric=<cold|warm>&theme=<light|dark>`.

@@ -90,7 +90,7 @@ loadgen  ->  online write API  ->  settled system
 <adapter>/results/<size>/<date>/<machine>.json
                                      |
                                      v
-lib/site_build.py  ->  site-dist/ (gitignored UI)
+lib/site_build.py  ->  index.html + <size>/dashboard.json (benchmark.clickhouse.com/timeseries/)
 ```
 
 ## Rules and contributions

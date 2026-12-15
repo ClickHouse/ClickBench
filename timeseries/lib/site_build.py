@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Build the ClickBench timeseries UI from adapter result JSON files.
 
-Copies site/ sources into --out and writes per-size dashboard.json plus
-sizes.json. The output directory is not tracked. Local preview uses this command.
+Copies the page sources (SITE_FILES) into --out and writes per-size
+dashboard.json plus sizes.json. With --out . the data is written next to the
+sources: that is the board published at benchmark.clickhouse.com/timeseries/,
+rebuilt by the "Build the website" workflow.
 """
 
 from __future__ import annotations
@@ -28,20 +30,24 @@ from lib.scale_size import SIZE_ORDER, load_size_config
 from lib.series_matched import count_matched_series
 
 
-def site_source_dir(root):
-    return os.path.join(root, "site")
+# The page sources, at the root next to the adapter directories.
+SITE_FILES = ("index.html", "app.js", "styles.css", "compare.html", "compare.js")
+
+
+def building_in_place(root, out_dir):
+    return os.path.isdir(out_dir) and os.path.samefile(root, out_dir)
 
 
 def copy_site_sources(root, out_dir):
-    src = site_source_dir(root)
-    if not os.path.isdir(src):
-        raise SystemExit(f"ERROR: missing site source directory: {src}")
     os.makedirs(out_dir, exist_ok=True)
     copied = []
-    for name in os.listdir(src):
-        path = os.path.join(src, name)
+    if building_in_place(root, out_dir):
+        # The sources are already there.
+        return copied
+    for name in SITE_FILES:
+        path = os.path.join(root, name)
         if not os.path.isfile(path):
-            continue
+            raise SystemExit(f"ERROR: missing site source: {path}")
         dest = os.path.join(out_dir, name)
         shutil.copy2(path, dest)
         copied.append(dest)
@@ -83,9 +89,12 @@ def build_site(root, out_dir, eps=1e-6, rel_eps=1e-9):
             written.extend(built)
     sizes_path, index_md_path, catalog = write_sizes_catalog(out_dir)
     written.extend([sizes_path, index_md_path])
-    nojekyll = os.path.join(out_dir, ".nojekyll")
-    open(nojekyll, "a").close()
-    written.append(nojekyll)
+    if not building_in_place(root, out_dir):
+        # In place, the site is part of ClickBench's, where only a .nojekyll at
+        # the repository root would count.
+        nojekyll = os.path.join(out_dir, ".nojekyll")
+        open(nojekyll, "a").close()
+        written.append(nojekyll)
     return written, catalog
 
 
