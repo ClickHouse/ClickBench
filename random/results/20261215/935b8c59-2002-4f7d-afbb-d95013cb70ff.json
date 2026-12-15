@@ -1281,7 +1281,7 @@
    "data_size_after": 114362498593,
    "total_time": 985.557,
    "penalized_time": 985.557,
-   "geomean": 1.0303,
+   "geomean": 1.0361,
    "counts": {
     "ok": 300
    },
@@ -4214,7 +4214,7 @@
    "data_size_after": 107627239336,
    "total_time": 3960.509,
    "penalized_time": 6660.509,
-   "geomean": 4.3064,
+   "geomean": 4.5063,
    "counts": {
     "ok": 282,
     "error": 13,
@@ -7045,6 +7045,2948 @@
      "reported_time": 21.758
     }
    ]
+  },
+  {
+   "directory": "presto-iceberg",
+   "system": "Presto (Iceberg)",
+   "machine": "c6a.metal",
+   "proprietary": "no",
+   "tuned": "no",
+   "tags": [
+    "Java",
+    "column-oriented"
+   ],
+   "repo": "ClickHouse/ClickBench",
+   "branch": "trino-iceberg-insert-series",
+   "commit": "dc878ca0ee7b6cb8e8696a52ccf651c5b988aae2",
+   "translator": "anthropic:claude-opus-5-5",
+   "translations": {
+    "q001": "WITH weekly AS (SELECT CASE WHEN EventDate <= DATE '2013-07-07' THEN 1 ELSE 4 END AS wk, SearchPhrase, COUNT(DISTINCT UserID) AS users FROM hits WHERE SearchPhrase <> '' AND (EventDate <= DATE '2013-07-07' OR EventDate >= DATE '2013-07-25') GROUP BY CASE WHEN EventDate <= DATE '2013-07-07' THEN 1 ELSE 4 END, SearchPhrase), ranked AS (SELECT wk, SearchPhrase, users, ROW_NUMBER() OVER (PARTITION BY wk ORDER BY users DESC, SearchPhrase) AS rk FROM weekly), top_lists AS (SELECT SearchPhrase, rk AS rank_first, CAST(0 AS BIGINT) AS rank_last FROM ranked WHERE wk = 1 AND rk <= 15 UNION ALL SELECT SearchPhrase, CAST(0 AS BIGINT) AS rank_first, rk AS rank_last FROM ranked WHERE wk = 4 AND rk <= 15) SELECT SearchPhrase, MAX(rank_first) AS rank_first_week, MAX(rank_last) AS rank_last_week, CASE WHEN MAX(rank_first) = 0 THEN 'entered' WHEN MAX(rank_last) = 0 THEN 'dropped' ELSE 'stayed' END AS movement FROM top_lists GROUP BY SearchPhrase ORDER BY movement, rank_first_week, rank_last_week, SearchPhrase",
+    "q002": "WITH top_users AS (SELECT UserID, COUNT(*) AS hit_cnt FROM hits GROUP BY UserID ORDER BY hit_cnt DESC, UserID LIMIT 50), stats AS (SELECT UserID, COUNT(DISTINCT EventDate) AS days, AVG(IsRefresh) AS refresh_rate, AVG(DNSTiming) AS avg_dns, SUM(WithHash) AS hash_hits, COUNT(DISTINCT BrowserCountry) AS countries FROM hits WHERE UserID IN (SELECT UserID FROM top_users) GROUP BY UserID), res AS (SELECT UserID, ResolutionHeight, ROW_NUMBER() OVER (PARTITION BY UserID ORDER BY cnt DESC, ResolutionHeight) AS rn FROM (SELECT UserID, ResolutionHeight, COUNT(*) AS cnt FROM hits WHERE UserID IN (SELECT UserID FROM top_users) GROUP BY UserID, ResolutionHeight) g) SELECT t.UserID, t.hit_cnt, s.days, s.countries, ROUND(s.refresh_rate, 4) AS refresh_share, ROUND(s.avg_dns, 2) AS avg_dns_ms, s.hash_hits, r.ResolutionHeight AS main_height FROM top_users t JOIN stats s ON s.UserID = t.UserID JOIN res r ON r.UserID = t.UserID WHERE r.rn = 1 ORDER BY t.hit_cnt DESC, t.UserID",
+    "q003": "SELECT h.RegionID, COUNT(*) AS hits_cnt, ROUND(AVG(h.WindowClientWidth), 2) AS avg_win_w, COUNT(DISTINCT h.UserID) AS users FROM hits h WHERE h.EventDate >= DATE '2013-07-15' AND h.RegionID IN (SELECT m.RegionID FROM hits m WHERE m.IsMobile = 1 AND m.HistoryLength > 10) GROUP BY h.RegionID HAVING COUNT(*) > 1000 ORDER BY hits_cnt DESC, h.RegionID LIMIT 20",
+    "q004": "SELECT RegionID, COUNT(*) AS hits_cnt, COUNT(DISTINCT UserID) AS users FROM hits GROUP BY RegionID HAVING COUNT(*) > 20 * (SELECT AVG(c) FROM (SELECT COUNT(*) AS c FROM hits GROUP BY RegionID) t) ORDER BY hits_cnt DESC, RegionID LIMIT 30",
+    "q005": "SELECT source, shape, cnt, distinct_values, avg_len FROM (SELECT 'search_phrase' AS source, CASE WHEN SearchPhrase LIKE '% %' THEN 'multi_word' ELSE 'single_word' END AS shape, COUNT(*) AS cnt, COUNT(DISTINCT SearchPhrase) AS distinct_values, AVG(length(SearchPhrase)) AS avg_len FROM hits WHERE SearchPhrase <> '' GROUP BY CASE WHEN SearchPhrase LIKE '% %' THEN 'multi_word' ELSE 'single_word' END UNION ALL SELECT 'utm_term' AS source, CASE WHEN UTMTerm LIKE '% %' THEN 'multi_word' ELSE 'single_word' END AS shape, COUNT(*) AS cnt, COUNT(DISTINCT UTMTerm) AS distinct_values, AVG(length(UTMTerm)) AS avg_len FROM hits WHERE UTMTerm <> '' GROUP BY CASE WHEN UTMTerm LIKE '% %' THEN 'multi_word' ELSE 'single_word' END) t ORDER BY source, shape",
+    "q006": "WITH top_counters AS (SELECT CounterID FROM hits GROUP BY CounterID ORDER BY COUNT(*) DESC, CounterID LIMIT 5), hourly AS (SELECT h.CounterID, CAST(EXTRACT(HOUR FROM h.LocalEventTime) AS INTEGER) AS local_hour, COUNT(*) AS c FROM hits h WHERE h.CounterID IN (SELECT CounterID FROM top_counters) GROUP BY h.CounterID, CAST(EXTRACT(HOUR FROM h.LocalEventTime) AS INTEGER)) SELECT CounterID, local_hour, c, rnk FROM (SELECT CounterID, local_hour, c, DENSE_RANK() OVER (PARTITION BY CounterID ORDER BY c DESC) AS rnk FROM hourly) t WHERE rnk <= 3 ORDER BY CounterID, rnk, local_hour",
+    "q007": "WITH ud AS (SELECT UserID, EventDate, COUNT(DISTINCT URLRegionID) AS regions, COUNT(*) AS c FROM hits GROUP BY UserID, EventDate HAVING COUNT(DISTINCT URLRegionID) >= 3), uc AS (SELECT UserID, MIN(BrowserCountry) AS country FROM hits WHERE UserID IN (SELECT UserID FROM ud) GROUP BY UserID) SELECT uc.country, COUNT(DISTINCT ud.UserID) AS users, SUM(ud.c) AS hits_total, MAX(ud.regions) AS max_regions FROM ud INNER JOIN uc ON ud.UserID = uc.UserID GROUP BY uc.country ORDER BY users DESC, hits_total DESC, uc.country LIMIT 20",
+    "q008": "SELECT EXTRACT(DAY FROM d.EventDate) AS day_of_month, COUNT(*) AS hits_cnt, COUNT(DISTINCT d.CounterID) AS counters, SUM(CASE WHEN d.ParamCurrencyID > 0 THEN 1 ELSE 0 END) AS currency_hits FROM hits d WHERE d.CounterID IN (SELECT p.CounterID FROM hits p WHERE p.ParamOrderID <> '' OR p.ParamCurrencyID > 0 OR p.OpenstatCampaignID <> '') GROUP BY EXTRACT(DAY FROM d.EventDate) ORDER BY day_of_month",
+    "q009": "WITH ranked AS (SELECT UserID, TraficSourceID, ROW_NUMBER() OVER (PARTITION BY UserID ORDER BY EventTime, WatchID) AS rn FROM hits), first_touch AS (SELECT UserID, TraficSourceID AS first_source FROM ranked WHERE rn = 1), activity AS (SELECT UserID, COUNT(DISTINCT EventDate) AS active_days FROM hits GROUP BY UserID) SELECT f.first_source, COUNT(*) AS users, AVG(a.active_days) AS avg_active_days, CAST(SUM(CASE WHEN a.active_days >= 7 THEN 1 ELSE 0 END) AS DOUBLE) / COUNT(*) AS week_plus_share FROM first_touch f JOIN activity a ON f.UserID = a.UserID GROUP BY f.first_source ORDER BY users DESC, f.first_source",
+    "q010": "SELECT COUNT(*) AS social_only_users, (SELECT COUNT(DISTINCT UserID) FROM hits WHERE SocialSourcePage <> '') AS social_users FROM (SELECT UserID FROM hits WHERE SocialSourcePage <> '' GROUP BY UserID) s LEFT JOIN (SELECT DISTINCT UserID FROM hits WHERE SearchPhrase <> '') x ON x.UserID = s.UserID WHERE x.UserID IS NULL",
+    "q011": "SELECT SearchEngineID, SearchPhrase, users, rn FROM (SELECT SearchEngineID, SearchPhrase, users, ROW_NUMBER() OVER (PARTITION BY SearchEngineID ORDER BY users DESC, SearchPhrase) AS rn FROM (SELECT SearchEngineID, SearchPhrase, COUNT(DISTINCT UserID) AS users FROM hits WHERE SearchPhrase LIKE '% %' AND SearchEngineID <> 0 GROUP BY SearchEngineID, SearchPhrase) g) r WHERE rn <= 3 ORDER BY SearchEngineID, rn LIMIT 100",
+    "q012": "SELECT RemoteIP, COUNT(*) AS hit_count, COUNT(DISTINCT UserID) AS users, COUNT(DISTINCT EventDate) AS active_days FROM hits WHERE RemoteIP IN (SELECT RemoteIP FROM hits WHERE EventDate IN (DATE '2013-07-06', DATE '2013-07-07', DATE '2013-07-13', DATE '2013-07-14', DATE '2013-07-20', DATE '2013-07-21', DATE '2013-07-27', DATE '2013-07-28') GROUP BY RemoteIP HAVING COUNT(*) >= 50 EXCEPT SELECT RemoteIP FROM hits WHERE EventDate NOT IN (DATE '2013-07-06', DATE '2013-07-07', DATE '2013-07-13', DATE '2013-07-14', DATE '2013-07-20', DATE '2013-07-21', DATE '2013-07-27', DATE '2013-07-28') GROUP BY RemoteIP) GROUP BY RemoteIP ORDER BY hit_count DESC, RemoteIP LIMIT 30",
+    "q013": "WITH dc AS (SELECT CAST(EXTRACT(DAY FROM EventDate) AS INTEGER) AS dn, BrowserCountry, COUNT(*) AS c FROM hits WHERE BrowserCountry <> '' GROUP BY EventDate, BrowserCountry), rk AS (SELECT dn, CAST(dn + 1 AS INTEGER) AS next_dn, BrowserCountry, c, RANK() OVER (PARTITION BY dn ORDER BY c DESC) AS rnk FROM dc) SELECT cur.dn, cur.BrowserCountry, prev.rnk AS prev_rank, cur.rnk AS cur_rank, CAST(prev.rnk AS BIGINT) - CAST(cur.rnk AS BIGINT) AS climb, cur.c FROM rk cur INNER JOIN rk prev ON cur.BrowserCountry = prev.BrowserCountry AND cur.dn = prev.next_dn WHERE cur.rnk <= 20 ORDER BY climb DESC, cur.dn, cur.BrowserCountry LIMIT 25",
+    "q014": "WITH c AS (SELECT HitColor, ResolutionHeight, COUNT(*) AS hit_cnt FROM hits WHERE ResolutionHeight > 0 GROUP BY HitColor, ResolutionHeight) SELECT HitColor, ResolutionHeight, hit_cnt FROM (SELECT HitColor, ResolutionHeight, hit_cnt, ROW_NUMBER() OVER (PARTITION BY HitColor ORDER BY hit_cnt DESC, ResolutionHeight) AS rn FROM c) c1 WHERE rn <= 3 OR HitColor IS NULL ORDER BY HitColor, hit_cnt DESC, ResolutionHeight",
+    "q015": "WITH spans AS (SELECT UserID, EventDate, COUNT(*) AS pages, (EXTRACT(HOUR FROM MAX(EventTime)) * 60 + EXTRACT(MINUTE FROM MAX(EventTime))) - (EXTRACT(HOUR FROM MIN(EventTime)) * 60 + EXTRACT(MINUTE FROM MIN(EventTime))) AS span_min FROM hits GROUP BY UserID, EventDate HAVING COUNT(*) >= 2) SELECT CASE WHEN span_min < 5 THEN 1 WHEN span_min < 30 THEN 2 WHEN span_min < 120 THEN 3 ELSE 4 END AS span_bucket, COUNT(*) AS user_days, AVG(pages) AS avg_pages, MAX(span_min) AS max_span_min FROM spans GROUP BY CASE WHEN span_min < 5 THEN 1 WHEN span_min < 30 THEN 2 WHEN span_min < 120 THEN 3 ELSE 4 END ORDER BY span_bucket",
+    "q016": "WITH gone AS (SELECT DISTINCT RegionID FROM hits WHERE EventDate <= DATE '2013-07-07' EXCEPT SELECT DISTINCT RegionID FROM hits WHERE EventDate >= DATE '2013-07-25') SELECT h.RegionID, COUNT(*) AS early_hits, COUNT(DISTINCT h.UserID) AS users, MAX(h.EventDate) AS last_seen FROM hits h WHERE h.RegionID IN (SELECT RegionID FROM gone) GROUP BY h.RegionID ORDER BY early_hits DESC, h.RegionID LIMIT 20",
+    "q017": "SELECT TraficSourceID, ref_prefix, c, rnk FROM (SELECT TraficSourceID, from_utf8(substr(to_utf8(Referer), 1, 20)) AS ref_prefix, COUNT(*) AS c, RANK() OVER (PARTITION BY TraficSourceID ORDER BY COUNT(*) DESC) AS rnk FROM hits WHERE Referer <> '' GROUP BY TraficSourceID, from_utf8(substr(to_utf8(Referer), 1, 20))) t WHERE rnk <= 3 ORDER BY TraficSourceID, rnk, ref_prefix LIMIT 100",
+    "q018": "WITH early AS (SELECT CounterID, COUNT(*) AS c FROM hits WHERE EventDate < DATE '2013-07-08' GROUP BY CounterID) SELECT CASE WHEN e.c < 100 THEN 1 WHEN e.c < 10000 THEN 2 ELSE 3 END AS size_tier, COUNT(*) AS retained_counters, SUM(e.c) AS early_hits FROM early e WHERE e.CounterID IN (SELECT h.CounterID FROM hits h WHERE h.EventDate >= DATE '2013-07-22') GROUP BY CASE WHEN e.c < 100 THEN 1 WHEN e.c < 10000 THEN 2 ELSE 3 END ORDER BY size_tier",
+    "q019": "SELECT day_of_month, dau, AVG(dau) OVER (ORDER BY day_of_month ROWS BETWEEN 6 PRECEDING AND CURRENT ROW) AS dau_7d_avg, MAX(dau) OVER (ORDER BY day_of_month ROWS BETWEEN 6 PRECEDING AND CURRENT ROW) AS dau_7d_max, CAST(dau AS DOUBLE) / (SELECT COUNT(DISTINCT UserID) FROM hits) AS stickiness FROM (SELECT EXTRACT(DAY FROM EventDate) AS day_of_month, COUNT(DISTINCT UserID) AS dau FROM hits GROUP BY EXTRACT(DAY FROM EventDate)) d ORDER BY day_of_month",
+    "q020": "WITH landing AS (SELECT URL AS page, COUNT(*) AS views, COUNT(DISTINCT UserID) AS viewers FROM hits WHERE URL <> '' GROUP BY URL HAVING COUNT(*) >= 10000), outbound AS (SELECT Referer AS page, COUNT(*) AS onward_hits FROM hits WHERE Referer IN (SELECT page FROM landing) GROUP BY Referer) SELECT l.page, l.views, l.viewers, COALESCE(o.onward_hits, 0) AS onward, CAST(COALESCE(o.onward_hits, 0) AS DOUBLE) / l.views AS onward_ratio FROM landing l LEFT JOIN outbound o ON l.page = o.page ORDER BY l.views DESC, onward DESC, l.page LIMIT 20",
+    "q021": "SELECT d, user_days, ROUND(mean_hits, 3) AS avg_hits, heavy, heavy - LAG(heavy, 1, heavy) OVER (ORDER BY d) AS heavy_delta FROM (SELECT EXTRACT(DAY FROM EventDate) AS d, COUNT(*) AS user_days, AVG(c) AS mean_hits, SUM(CASE WHEN c > 10 THEN 1 ELSE 0 END) AS heavy FROM (SELECT UserID, EventDate, COUNT(*) AS c FROM hits GROUP BY UserID, EventDate) ud GROUP BY EXTRACT(DAY FROM EventDate)) t ORDER BY d",
+    "q022": "SELECT RefererCategoryID, RefererHash, hits_cnt, max_len, rn FROM (SELECT RefererCategoryID, RefererHash, COUNT(*) AS hits_cnt, MAX(length(Referer)) AS max_len, ROW_NUMBER() OVER (PARTITION BY RefererCategoryID ORDER BY COUNT(*) DESC, RefererHash) AS rn FROM hits WHERE Referer <> '' GROUP BY RefererCategoryID, RefererHash) t WHERE rn <= 3 ORDER BY RefererCategoryID, rn LIMIT 60",
+    "q023": "WITH wk1 AS (SELECT CounterID FROM hits WHERE EventDate BETWEEN DATE '2013-07-01' AND DATE '2013-07-07' GROUP BY CounterID), wk4 AS (SELECT CounterID FROM hits WHERE EventDate BETWEEN DATE '2013-07-22' AND DATE '2013-07-28' GROUP BY CounterID) SELECT (SELECT COUNT(*) FROM wk1) AS week1_counters, (SELECT COUNT(*) FROM (SELECT CounterID FROM wk1 EXCEPT SELECT CounterID FROM wk4) x) AS churned_counters, (SELECT COUNT(*) FROM (SELECT CounterID FROM wk4 EXCEPT SELECT CounterID FROM wk1) y) AS new_counters ORDER BY week1_counters",
+    "q024": "WITH uip AS (SELECT UserID, RemoteIP, COUNT(*) AS hit_count FROM hits GROUP BY UserID, RemoteIP), main_ip AS (SELECT UserID, RemoteIP FROM (SELECT UserID, RemoteIP, ROW_NUMBER() OVER (PARTITION BY UserID ORDER BY hit_count DESC, RemoteIP) AS rn FROM uip) x WHERE rn = 1), ipstats AS (SELECT RemoteIP, COUNT(*) AS user_count, SUM(hit_count) AS ip_total FROM uip GROUP BY RemoteIP HAVING COUNT(*) >= 50) SELECT m.RemoteIP AS remote_ip, COUNT(*) AS primary_users, MIN(s.user_count) AS all_users, MIN(s.ip_total) AS ip_hits FROM main_ip m INNER JOIN ipstats s ON m.RemoteIP = s.RemoteIP GROUP BY m.RemoteIP ORDER BY primary_users DESC, remote_ip LIMIT 25",
+    "q025": "SELECT EXTRACT(DAY FROM s.first_search) AS search_day, COUNT(*) AS onward_searchers FROM (SELECT UserID, MIN(EventTime) AS first_search FROM hits WHERE SearchPhrase <> '' GROUP BY UserID) s JOIN (SELECT UserID, MAX(EventTime) AS last_plain FROM hits WHERE SearchPhrase = '' AND IsRefresh = 0 GROUP BY UserID) p ON p.UserID = s.UserID WHERE p.last_plain > s.first_search GROUP BY EXTRACT(DAY FROM s.first_search) ORDER BY search_day",
+    "q026": "WITH searchers AS (SELECT UserID, COUNT(DISTINCT SearchPhrase) AS phrases FROM hits WHERE SearchPhrase <> '' GROUP BY UserID), clickers AS (SELECT UserID, COUNT(*) AS link_clicks FROM hits WHERE IsLink = 1 GROUP BY UserID) SELECT CASE WHEN s.phrases = 1 THEN 1 WHEN s.phrases <= 3 THEN 2 WHEN s.phrases <= 10 THEN 3 ELSE 4 END AS breadth_bucket, COUNT(*) AS users, SUM(CASE WHEN COALESCE(c.link_clicks, 0) > 0 THEN 1 ELSE 0 END) AS users_with_links, AVG(COALESCE(c.link_clicks, 0)) AS avg_link_clicks, MAX(s.phrases) AS max_phrases FROM searchers s LEFT JOIN clickers c ON s.UserID = c.UserID GROUP BY CASE WHEN s.phrases = 1 THEN 1 WHEN s.phrases <= 3 THEN 2 WHEN s.phrases <= 10 THEN 3 ELSE 4 END ORDER BY breadth_bucket",
+    "q027": "SELECT CounterID, COUNT(*) AS hit_count, COUNT(DISTINCT Title) AS titles, SUM(CASE WHEN Title = '' THEN 1 ELSE 0 END) AS empty_titles, ROUND(AVG(length(Title)), 2) AS avg_title_len, COUNT(DISTINCT UserID) AS users FROM hits GROUP BY CounterID HAVING COUNT(*) >= 1000 AND COUNT(DISTINCT Title) <= 3 ORDER BY hit_count DESC, CounterID LIMIT 25",
+    "q028": "SELECT TraficSourceID, SearchEngineID, users FROM (SELECT TraficSourceID, SearchEngineID, users, ROW_NUMBER() OVER (PARTITION BY TraficSourceID ORDER BY users DESC, SearchEngineID) AS rn FROM (SELECT TraficSourceID, SearchEngineID, COUNT(DISTINCT UserID) AS users FROM hits WHERE TraficSourceID IN (SELECT TraficSourceID FROM hits GROUP BY TraficSourceID ORDER BY COUNT(*) DESC, TraficSourceID LIMIT 5) GROUP BY TraficSourceID, SearchEngineID) a) b WHERE rn <= 3 ORDER BY TraficSourceID, users DESC, SearchEngineID",
+    "q029": "SELECT (SELECT COUNT(DISTINCT UserID) FROM hits WHERE SearchPhrase <> '') AS searchers, (SELECT COUNT(*) FROM (SELECT DISTINCT UserID FROM hits WHERE SearchPhrase <> '' INTERSECT SELECT DISTINCT UserID FROM hits WHERE IsLink = 1) t) AS searchers_with_links ORDER BY searchers",
+    "q030": "WITH cd AS (SELECT DISTINCT BrowserCountry, EXTRACT(DAY FROM EventDate) AS d FROM hits WHERE BrowserCountry <> '') SELECT cd.d AS d, COUNT(*) AS returning_absent_countries FROM cd LEFT JOIN cd p ON p.BrowserCountry = cd.BrowserCountry AND p.d = cd.d - 1 WHERE cd.d > 1 AND p.BrowserCountry IS NULL GROUP BY cd.d ORDER BY cd.d",
+    "q031": "SELECT days_active, COUNT(*) AS users, SUM(ad_hits) AS ad_hits_total FROM (SELECT UserID, COUNT(DISTINCT EventDate) AS days_active, SUM(CASE WHEN AdvEngineID <> 0 THEN 1 ELSE 0 END) AS ad_hits FROM hits GROUP BY UserID HAVING SUM(CASE WHEN AdvEngineID <> 0 THEN 1 ELSE 0 END) > 0) t GROUP BY days_active ORDER BY days_active",
+    "q032": "WITH top_engines AS (SELECT SearchEngineID FROM hits WHERE SearchEngineID <> 0 AND SearchPhrase <> '' GROUP BY SearchEngineID ORDER BY COUNT(DISTINCT UserID) DESC, SearchEngineID LIMIT 5), ranked AS (SELECT SearchEngineID, SearchPhrase, COUNT(DISTINCT UserID) AS fresh_users, ROW_NUMBER() OVER (PARTITION BY SearchEngineID ORDER BY COUNT(DISTINCT UserID) DESC, SearchPhrase) AS rn FROM hits WHERE SearchPhrase <> '' AND IsRefresh = 0 AND SearchEngineID IN (SELECT SearchEngineID FROM top_engines) GROUP BY SearchEngineID, SearchPhrase) SELECT SearchEngineID, SearchPhrase, fresh_users, rn FROM ranked WHERE rn <= 3 ORDER BY SearchEngineID, rn",
+    "q033": "SELECT CounterID, COUNT(*) AS campaign_hits, SUM(CASE WHEN URL NOT LIKE '%?%' THEN 1 ELSE 0 END) AS bare_urls, CAST(SUM(CASE WHEN URL NOT LIKE '%?%' THEN 1 ELSE 0 END) AS DOUBLE) / COUNT(*) AS bare_share, COUNT(DISTINCT UTMCampaign) AS campaigns, ROUND(AVG(length(UTMCampaign)), 2) AS avg_campaign_len FROM hits WHERE UTMCampaign <> '' GROUP BY CounterID HAVING COUNT(*) >= 20 ORDER BY bare_share DESC, campaign_hits DESC, CounterID LIMIT 20",
+    "q034": "WITH cd AS (SELECT CounterID, EventDate FROM hits GROUP BY CounterID, EventDate), gaps AS (SELECT CounterID, CAST(EXTRACT(DAY FROM EventDate) AS INTEGER) - CAST(EXTRACT(DAY FROM LAG(EventDate, 1, EventDate) OVER (PARTITION BY CounterID ORDER BY EventDate)) AS INTEGER) AS gap_days FROM cd) SELECT CounterID, COUNT(*) AS active_days, MAX(gap_days) AS longest_gap FROM gaps GROUP BY CounterID HAVING COUNT(*) >= 3 ORDER BY longest_gap DESC, active_days DESC, CounterID LIMIT 20",
+    "q035": "SELECT COUNT(*) AS opener_windows, (SELECT COUNT(DISTINCT WindowName) FROM hits WHERE WindowName <> 0) AS all_windows FROM (SELECT DISTINCT WindowName FROM hits WHERE WindowName <> 0 INTERSECT SELECT DISTINCT OpenerName FROM hits WHERE OpenerName <> 0) t ORDER BY opener_windows",
+    "q036": "WITH h AS (SELECT EventDate, EXTRACT(HOUR FROM EventTime) AS hr, COUNT(*) AS hit_cnt, AVG(DNSTiming) AS avg_dns FROM hits WHERE DNSTiming > 0 GROUP BY EventDate, EXTRACT(HOUR FROM EventTime) HAVING COUNT(*) >= 500), r AS (SELECT EventDate, hr, hit_cnt, avg_dns, ROW_NUMBER() OVER (PARTITION BY EventDate ORDER BY avg_dns DESC, hr) AS rn FROM h) SELECT EventDate, rn, hr, hit_cnt, ROUND(avg_dns, 2) AS avg_dns_ms FROM r WHERE rn <= 2 ORDER BY EventDate, rn",
+    "q037": "WITH touches AS (SELECT UserID, CASE WHEN AdvEngineID <> 0 THEN 'ad' WHEN SearchEngineID <> 0 THEN 'search' ELSE 'social' END AS channel, ROW_NUMBER() OVER (PARTITION BY UserID ORDER BY EventTime, WatchID) AS rn_first, ROW_NUMBER() OVER (PARTITION BY UserID ORDER BY EventTime DESC, WatchID DESC) AS rn_last FROM hits WHERE EventDate >= DATE '2013-07-01' AND EventDate <= DATE '2013-07-07' AND (AdvEngineID <> 0 OR SearchEngineID <> 0 OR SocialSourceNetworkID <> 0)), per_user AS (SELECT UserID, MAX(CASE WHEN rn_first = 1 THEN channel END) AS first_touch, MAX(CASE WHEN rn_last = 1 THEN channel END) AS last_touch, COUNT(*) AS touches_cnt FROM touches GROUP BY UserID) SELECT first_touch, last_touch, COUNT(*) AS users, SUM(touches_cnt) AS touches_total FROM per_user GROUP BY first_touch, last_touch ORDER BY users DESC, first_touch, last_touch",
+    "q038": "SELECT c.RefererCategoryID, c.hits_cnt, COALESCE(x.cnt, 0) AS mobile_nojava_hits, COALESCE(y.cnt, 0) AS deep_regions FROM (SELECT RefererCategoryID, COUNT(*) AS hits_cnt FROM hits GROUP BY RefererCategoryID ORDER BY hits_cnt DESC, RefererCategoryID LIMIT 5) c LEFT JOIN (SELECT RefererCategoryID, COUNT(*) AS cnt FROM hits WHERE IsMobile = 1 AND JavaEnable = 0 GROUP BY RefererCategoryID) x ON x.RefererCategoryID = c.RefererCategoryID LEFT JOIN (SELECT RefererCategoryID, COUNT(DISTINCT RegionID) AS cnt FROM hits WHERE HistoryLength > 5 GROUP BY RefererCategoryID) y ON y.RefererCategoryID = c.RefererCategoryID ORDER BY c.hits_cnt DESC, c.RefererCategoryID",
+    "q039": "WITH ad_users AS (SELECT UserID, MIN(EventTime) AS first_ad FROM hits WHERE AdvEngineID <> 0 GROUP BY UserID), post AS (SELECT h.UserID AS uid, COUNT(*) AS post_hits, SUM(h.IsNotBounce) AS post_engaged FROM hits h JOIN ad_users a ON h.UserID = a.UserID WHERE h.EventTime > a.first_ad GROUP BY h.UserID) SELECT CASE WHEN post_hits >= 100 THEN 'c_100_plus' WHEN post_hits >= 10 THEN 'b_10_99' ELSE 'a_1_9' END AS bucket, COUNT(*) AS users, SUM(post_engaged) AS engaged_hits, SUM(post_hits) AS total_post_hits FROM post GROUP BY CASE WHEN post_hits >= 100 THEN 'c_100_plus' WHEN post_hits >= 10 THEN 'b_10_99' ELSE 'a_1_9' END ORDER BY bucket",
+    "q040": "SELECT step_no, step_name, users FROM (SELECT 1 AS step_no, 'all_visitors' AS step_name, COUNT(DISTINCT UserID) AS users FROM hits UNION ALL SELECT 2, 'searchers', COUNT(DISTINCT UserID) FROM hits WHERE SearchPhrase <> '' UNION ALL SELECT 3, 'engaged_searchers', COUNT(DISTINCT UserID) FROM hits WHERE SearchPhrase <> '' AND IsNotBounce = 1 UNION ALL SELECT 4, 'searchers_with_events', COUNT(DISTINCT UserID) FROM hits WHERE IsEvent = 1 AND UserID IN (SELECT UserID FROM hits WHERE SearchPhrase <> '')) f ORDER BY step_no",
+    "q041": "WITH rs AS (SELECT TraficSourceID, RegionID, COUNT(*) AS c FROM hits GROUP BY TraficSourceID, RegionID HAVING COUNT(*) >= 100) SELECT a.TraficSourceID, MIN(a.RegionID) AS top_region, MAX(a.c) AS hits_cnt FROM rs a JOIN (SELECT TraficSourceID, MAX(c) AS mc FROM rs GROUP BY TraficSourceID) m ON a.TraficSourceID = m.TraficSourceID AND a.c = m.mc GROUP BY a.TraficSourceID ORDER BY a.TraficSourceID",
+    "q042": "WITH t AS (SELECT UserID, EventTime, LAG(EventTime) OVER (PARTITION BY UserID ORDER BY EventTime, WatchID) AS prev_time FROM hits WHERE EventDate >= DATE '2013-07-08' AND EventDate <= DATE '2013-07-14') SELECT UserID, COUNT(*) AS hit_count, SUM(CASE WHEN EventTime = prev_time THEN 1 ELSE 0 END) AS same_second_hits FROM t GROUP BY UserID HAVING COUNT(*) >= 100 ORDER BY same_second_hits DESC, hit_count DESC, UserID LIMIT 20",
+    "q043": "SELECT COUNT(*) AS new_phrases, AVG(length(SearchPhrase)) AS avg_len, MAX(length(SearchPhrase)) AS max_len FROM (SELECT DISTINCT SearchPhrase FROM hits WHERE SearchPhrase <> '' AND EventDate >= DATE '2013-07-25' EXCEPT SELECT DISTINCT SearchPhrase FROM hits WHERE SearchPhrase <> '' AND EventDate < DATE '2013-07-25') t ORDER BY new_phrases",
+    "q044": "SELECT t.RefererCategoryID, t.hit_cnt, t.users, COALESCE(e.event_users, 0) AS event_users FROM (SELECT RefererCategoryID, COUNT(*) AS hit_cnt, COUNT(DISTINCT UserID) AS users FROM hits GROUP BY RefererCategoryID ORDER BY hit_cnt DESC, RefererCategoryID LIMIT 10) t LEFT JOIN (SELECT RefererCategoryID, COUNT(DISTINCT UserID) AS event_users FROM hits WHERE IsEvent = 1 GROUP BY RefererCategoryID) e ON e.RefererCategoryID = t.RefererCategoryID ORDER BY t.hit_cnt DESC, t.RefererCategoryID",
+    "q045": "WITH uc AS (SELECT CounterID, UserID, COUNT(DISTINCT EventDate) AS days FROM hits GROUP BY CounterID, UserID) SELECT CounterID, COUNT(*) AS users, SUM(CASE WHEN days >= 2 THEN 1 ELSE 0 END) AS repeat_users, CAST(SUM(CASE WHEN days >= 2 THEN 1 ELSE 0 END) AS DOUBLE) / COUNT(*) AS repeat_rate, MAX(days) AS max_days FROM uc GROUP BY CounterID HAVING COUNT(*) >= 500 ORDER BY repeat_rate DESC, users DESC, CounterID LIMIT 20",
+    "q046": "SELECT day_of_month, FlashMajor, users, rnk FROM (SELECT CAST(EXTRACT(DAY FROM EventDate) AS INTEGER) AS day_of_month, FlashMajor, COUNT(DISTINCT UserID) AS users, RANK() OVER (PARTITION BY CAST(EXTRACT(DAY FROM EventDate) AS INTEGER) ORDER BY COUNT(DISTINCT UserID) DESC) AS rnk FROM hits WHERE FlashMajor > 0 GROUP BY CAST(EXTRACT(DAY FROM EventDate) AS INTEGER), FlashMajor) t WHERE rnk <= 2 ORDER BY day_of_month, rnk, FlashMajor LIMIT 100",
+    "q047": "WITH ud AS (SELECT DISTINCT UserID, CAST(EXTRACT(DAY FROM EventDate) AS INTEGER) AS d FROM hits), shifted AS (SELECT UserID, d, d + 1 AS next_d FROM ud), retained AS (SELECT s.d AS d, COUNT(*) AS retained_users FROM shifted s JOIN ud u ON s.UserID = u.UserID AND s.next_d = u.d GROUP BY s.d), totals AS (SELECT d, COUNT(*) AS active_users FROM ud GROUP BY d) SELECT t.d AS day_of_month, t.active_users, r.retained_users, CAST(r.retained_users AS DOUBLE) / t.active_users AS next_day_rate FROM totals t JOIN retained r ON t.d = r.d ORDER BY day_of_month",
+    "q048": "WITH noads AS (SELECT URLRegionID FROM hits WHERE SearchEngineID <> 0 GROUP BY URLRegionID EXCEPT SELECT URLRegionID FROM hits WHERE AdvEngineID <> 0 GROUP BY URLRegionID) SELECT URLRegionID, COUNT(*) AS search_hits, COUNT(DISTINCT SearchPhrase) AS phrases FROM hits WHERE SearchEngineID <> 0 AND URLRegionID IN (SELECT URLRegionID FROM noads) GROUP BY URLRegionID ORDER BY search_hits DESC, URLRegionID LIMIT 20",
+    "q049": "SELECT h.URLHash, COUNT(*) AS search_hits, COUNT(DISTINCT h.UserID) AS users FROM hits h WHERE h.SearchEngineID > 0 AND NOT EXISTS (SELECT 1 FROM hits a WHERE a.URLHash = h.URLHash AND a.AdvEngineID <> 0) GROUP BY h.URLHash ORDER BY search_hits DESC, h.URLHash LIMIT 20",
+    "q050": "SELECT word_bucket, COUNT(*) AS searches, COUNT(DISTINCT SearchPhrase) AS phrases, SUM(CASE WHEN AdvEngineID <> 0 THEN 1 ELSE 0 END) AS ad_searches, AVG(length(SearchPhrase)) AS avg_chars FROM (SELECT CASE WHEN SearchPhrase LIKE '% % % %' THEN 4 WHEN SearchPhrase LIKE '% % %' THEN 3 WHEN SearchPhrase LIKE '% %' THEN 2 ELSE 1 END AS word_bucket, SearchPhrase, AdvEngineID FROM hits WHERE SearchPhrase <> '') t GROUP BY word_bucket ORDER BY word_bucket",
+    "q051": "SELECT RemoteIP, COUNT(*) AS hit_count, COUNT(DISTINCT UserID) AS users, CAST(COUNT(*) AS DOUBLE) / CAST((SELECT AVG(ip_hits) FROM (SELECT COUNT(*) AS ip_hits FROM hits GROUP BY RemoteIP) t) AS DOUBLE) AS times_avg FROM hits GROUP BY RemoteIP HAVING COUNT(*) > 200 * (SELECT AVG(ip_hits) FROM (SELECT COUNT(*) AS ip_hits FROM hits GROUP BY RemoteIP) t2) ORDER BY hit_count DESC, RemoteIP LIMIT 30",
+    "q052": "WITH top_c AS (SELECT BrowserCountry FROM hits WHERE BrowserCountry <> '' GROUP BY BrowserCountry ORDER BY COUNT(*) DESC, BrowserCountry LIMIT 5), cl AS (SELECT BrowserCountry, BrowserLanguage, COUNT(*) AS c FROM hits WHERE BrowserCountry IN (SELECT BrowserCountry FROM top_c) GROUP BY BrowserCountry, BrowserLanguage), r AS (SELECT BrowserCountry, BrowserLanguage, c, ROW_NUMBER() OVER (PARTITION BY BrowserCountry ORDER BY c DESC, BrowserLanguage) AS rn FROM cl) SELECT BrowserCountry, BrowserLanguage, c, rn FROM r WHERE rn <= 3 ORDER BY BrowserCountry, rn",
+    "q053": "WITH du AS (SELECT UserID, EXTRACT(DAY FROM EventDate) AS d FROM hits GROUP BY UserID, EXTRACT(DAY FROM EventDate)), cohort AS (SELECT d, COUNT(*) AS users FROM du GROUP BY d), ret AS (SELECT a.d AS d, COUNT(*) AS retained FROM du a INNER JOIN (SELECT UserID, d - 1 AS prev_d FROM du) b ON a.UserID = b.UserID AND a.d = b.prev_d GROUP BY a.d) SELECT c.d AS day_of_month, c.users, COALESCE(r.retained, 0) AS retained_next_day, CAST(COALESCE(r.retained, 0) AS DOUBLE) / c.users AS next_day_rate FROM cohort c LEFT JOIN ret r ON c.d = r.d ORDER BY day_of_month",
+    "q054": "SELECT len_bucket, COUNT(*) AS hits, COUNT(DISTINCT CounterID) AS counters, ROUND(AVG(ResolutionHeight), 1) AS avg_height, SUM(CASE WHEN Title LIKE '%-%' THEN 1 ELSE 0 END) AS dashed_titles FROM (SELECT CAST(FLOOR(CAST(length(Title) AS DOUBLE) / 20) AS INTEGER) * 20 AS len_bucket, CounterID, ResolutionHeight, Title FROM hits WHERE Title <> '') t GROUP BY len_bucket ORDER BY len_bucket LIMIT 50",
+    "q055": "WITH age_hist AS (SELECT Age, AVG(HistoryLength) AS avg_hist FROM hits GROUP BY Age) SELECT h.IsMobile, h.Age, COUNT(*) AS deep_hits, COUNT(DISTINCT h.UserID) AS users FROM hits h JOIN age_hist a ON a.Age = h.Age WHERE h.HistoryLength > a.avg_hist GROUP BY h.IsMobile, h.Age ORDER BY h.IsMobile, h.Age LIMIT 100",
+    "q056": "WITH phones AS (SELECT MobilePhone FROM hits WHERE MobilePhone <> 0 GROUP BY MobilePhone ORDER BY COUNT(*) DESC, MobilePhone LIMIT 10), pr AS (SELECT MobilePhone, URLRegionID, COUNT(*) AS hit_count FROM hits WHERE MobilePhone IN (SELECT MobilePhone FROM phones) GROUP BY MobilePhone, URLRegionID), r AS (SELECT MobilePhone, URLRegionID, hit_count, CAST(hit_count AS DOUBLE) / CAST(SUM(hit_count) OVER (PARTITION BY MobilePhone) AS DOUBLE) AS share, ROW_NUMBER() OVER (PARTITION BY MobilePhone ORDER BY hit_count DESC, URLRegionID) AS rn FROM pr) SELECT MobilePhone, rn, URLRegionID, hit_count, share FROM r WHERE rn <= 3 ORDER BY MobilePhone, rn",
+    "q057": "WITH first_seen AS (SELECT UserID, MIN(EventDate) AS first_day FROM hits GROUP BY UserID HAVING MIN(EventDate) <= DATE '2013-07-03'), daily AS (SELECT UserID, EventDate FROM hits WHERE EventDate <= DATE '2013-07-10' GROUP BY UserID, EventDate) SELECT f.first_day AS cohort_day, EXTRACT(DAY FROM d.EventDate) - EXTRACT(DAY FROM f.first_day) AS day_offset, COUNT(*) AS active_users FROM daily d INNER JOIN first_seen f ON d.UserID = f.UserID GROUP BY f.first_day, EXTRACT(DAY FROM d.EventDate) - EXTRACT(DAY FROM f.first_day) ORDER BY cohort_day, day_offset",
+    "q058": "SELECT h.SearchEngineID, COUNT(DISTINCT h.UserID) AS never_refreshing_users, COUNT(*) AS hits FROM hits h WHERE h.SearchEngineID <> 0 AND NOT EXISTS (SELECT 1 FROM hits r WHERE r.UserID = h.UserID AND r.IsRefresh = 1) GROUP BY h.SearchEngineID ORDER BY never_refreshing_users DESC, h.SearchEngineID LIMIT 20",
+    "q059": "SELECT HasGCLID, has_query, has_utm, COUNT(*) AS hits_total, COUNT(DISTINCT UserID) AS users, SUM(CASE WHEN UTMCampaign <> '' THEN 1 ELSE 0 END) AS tagged_campaign FROM (SELECT HasGCLID, CASE WHEN URL LIKE '%?%' THEN 1 ELSE 0 END AS has_query, CASE WHEN LOWER(URL) LIKE '%utm%' THEN 1 ELSE 0 END AS has_utm, UserID, UTMCampaign FROM hits) t GROUP BY HasGCLID, has_query, has_utm ORDER BY hits_total DESC, HasGCLID, has_query, has_utm",
+    "q060": "WITH langs AS (SELECT BrowserLanguage FROM hits WHERE BrowserLanguage <> '' GROUP BY BrowserLanguage ORDER BY COUNT(*) DESC, MIN(WatchID) LIMIT 8), cv AS (SELECT BrowserLanguage, CodeVersion, COUNT(*) AS hit_count FROM hits WHERE BrowserLanguage IN (SELECT BrowserLanguage FROM langs) GROUP BY BrowserLanguage, CodeVersion), r AS (SELECT BrowserLanguage, CodeVersion, hit_count, CAST(hit_count AS DOUBLE) / CAST(SUM(hit_count) OVER (PARTITION BY BrowserLanguage) AS DOUBLE) AS share, RANK() OVER (PARTITION BY BrowserLanguage ORDER BY hit_count DESC) AS rnk FROM cv) SELECT BrowserLanguage, rnk, CodeVersion, hit_count, share FROM r WHERE rnk <= 2 ORDER BY BrowserLanguage, rnk, CodeVersion LIMIT 100",
+    "q061": "SELECT (SELECT COUNT(*) FROM (SELECT UserID FROM hits WHERE EventDate <= DATE '2013-07-07' GROUP BY UserID INTERSECT SELECT UserID FROM hits WHERE EventDate >= DATE '2013-07-25' GROUP BY UserID) r) AS retained_users, (SELECT COUNT(*) FROM (SELECT UserID FROM hits WHERE EventDate <= DATE '2013-07-07' GROUP BY UserID EXCEPT SELECT UserID FROM hits WHERE EventDate >= DATE '2013-07-25' GROUP BY UserID) c) AS churned_users ORDER BY retained_users, churned_users",
+    "q062": "WITH user_days AS (SELECT UserID, MIN(EventDate) AS first_day, COUNT(DISTINCT EventDate) AS active_days FROM hits GROUP BY UserID) SELECT EXTRACT(DAY FROM first_day) AS cohort_day, COUNT(*) AS users, SUM(CASE WHEN active_days > 1 THEN 1 ELSE 0 END) AS returning_users, CAST(SUM(CASE WHEN active_days > 1 THEN 1 ELSE 0 END) AS DOUBLE) / COUNT(*) AS return_rate FROM user_days GROUP BY EXTRACT(DAY FROM first_day) ORDER BY cohort_day",
+    "q063": "WITH w1 AS (SELECT CounterID, COUNT(*) AS c1, AVG(ResponseStartTiming) AS r1 FROM hits WHERE EventDate BETWEEN DATE '2013-07-01' AND DATE '2013-07-07' GROUP BY CounterID HAVING COUNT(*) >= 500), w4 AS (SELECT CounterID, COUNT(*) AS c4, AVG(ResponseStartTiming) AS r4 FROM hits WHERE EventDate BETWEEN DATE '2013-07-22' AND DATE '2013-07-28' GROUP BY CounterID HAVING COUNT(*) >= 500) SELECT w1.CounterID, w1.c1, w4.c4, ROUND(CAST(w4.c4 AS DOUBLE) / w1.c1, 3) AS growth, ROUND(w4.r4 - w1.r1, 1) AS rst_drift FROM w1 INNER JOIN w4 ON w1.CounterID = w4.CounterID ORDER BY growth DESC, w1.CounterID LIMIT 30",
+    "q064": "SELECT h.EventDate, COUNT(*) AS search_hits, COUNT(DISTINCT h.UserID) AS searchers FROM hits h JOIN (SELECT DISTINCT UserID, EventDate FROM hits WHERE IsRefresh = 1) r ON r.UserID = h.UserID AND r.EventDate = h.EventDate WHERE h.SearchPhrase <> '' GROUP BY h.EventDate ORDER BY h.EventDate",
+    "q065": "WITH cv AS (SELECT EventDate, CodeVersion, COUNT(DISTINCT UserID) AS users FROM hits WHERE EventDate <= DATE '2013-07-10' AND IsRefresh = 0 GROUP BY EventDate, CodeVersion), r AS (SELECT EventDate, CodeVersion, users, DENSE_RANK() OVER (PARTITION BY EventDate ORDER BY users DESC) AS dr FROM cv) SELECT EventDate, dr, CodeVersion, users FROM r WHERE dr <= 3 ORDER BY EventDate, dr, CodeVersion LIMIT 100",
+    "q066": "SELECT hr, hit_count, SUM(hit_count) OVER (ORDER BY hr ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS running_hits, CAST(SUM(hit_count) OVER (ORDER BY hr ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS DOUBLE) / CAST(SUM(hit_count) OVER () AS DOUBLE) AS running_share FROM (SELECT EXTRACT(HOUR FROM EventTime) AS hr, COUNT(*) AS hit_count FROM hits WHERE IsRefresh = 1 AND EventDate = DATE '2013-07-15' AND CounterID = (SELECT CounterID FROM hits WHERE IsRefresh = 1 GROUP BY CounterID ORDER BY COUNT(*) DESC, CounterID LIMIT 1) GROUP BY EXTRACT(HOUR FROM EventTime)) h ORDER BY hr",
+    "q067": "WITH d AS (SELECT CounterID, EXTRACT(DAY FROM EventDate) AS dom, COUNT(*) AS hit_count FROM hits GROUP BY CounterID, EXTRACT(DAY FROM EventDate) HAVING COUNT(*) >= 1000) SELECT a.CounterID AS counter_id, a.dom AS base_day, a.hit_count AS base_hits, b.hit_count AS next_hits, CAST(b.hit_count AS DOUBLE) / NULLIF(a.hit_count, 0) AS growth FROM d a INNER JOIN d b ON a.CounterID = b.CounterID AND b.dom = a.dom + 1 ORDER BY growth DESC, counter_id, base_day LIMIT 25",
+    "q068": "SELECT h.URLRegionID, COUNT(*) AS search_hits, COUNT(DISTINCT h.UserID) AS users FROM hits h LEFT JOIN (SELECT DISTINCT URLRegionID FROM hits WHERE HasGCLID = 1) r ON r.URLRegionID = h.URLRegionID WHERE h.SearchEngineID <> 0 AND r.URLRegionID IS NULL GROUP BY h.URLRegionID ORDER BY search_hits DESC, h.URLRegionID LIMIT 20",
+    "q069": "WITH wk AS (SELECT CAST(FLOOR(CAST(EXTRACT(DAY FROM EventDate) - 1 AS DOUBLE) / 7) AS INTEGER) + 1 AS week_no, TraficSourceID, COUNT(DISTINCT UserID) AS users FROM hits GROUP BY CAST(FLOOR(CAST(EXTRACT(DAY FROM EventDate) - 1 AS DOUBLE) / 7) AS INTEGER) + 1, TraficSourceID), ranked AS (SELECT week_no, TraficSourceID, users, RANK() OVER (PARTITION BY week_no ORDER BY users DESC, TraficSourceID) AS rnk FROM wk) SELECT week_no, TraficSourceID, users, rnk FROM ranked WHERE rnk <= 3 ORDER BY week_no, rnk",
+    "q070": "SELECT substr(BrowserLanguage, 1, 2) AS lang2, COUNT(*) AS hits_cnt, SUM(CASE WHEN Referer LIKE '%?%' THEN 1 ELSE 0 END) AS query_referers, SUM(CASE WHEN Referer LIKE '%utm_%' THEN 1 ELSE 0 END) AS utm_referers FROM hits WHERE BrowserLanguage <> '' GROUP BY substr(BrowserLanguage, 1, 2) HAVING COUNT(*) > 1000 ORDER BY hits_cnt DESC, lang2 LIMIT 20",
+    "q071": "SELECT has_artificial, TraficSourceID, COUNT(*) AS hit_count, COUNT(DISTINCT UserID) AS users FROM (SELECT CASE WHEN UserID IN (SELECT UserID FROM hits WHERE IsArtifical <> 0) THEN 1 ELSE 0 END AS has_artificial, TraficSourceID, UserID FROM hits WHERE IsArtifical = 0) t GROUP BY has_artificial, TraficSourceID ORDER BY has_artificial, TraficSourceID",
+    "q072": "SELECT clock, hr, hit_count, users FROM (SELECT 'server' AS clock, EXTRACT(HOUR FROM EventTime) AS hr, COUNT(*) AS hit_count, COUNT(DISTINCT UserID) AS users FROM hits WHERE IsRefresh = 0 GROUP BY EXTRACT(HOUR FROM EventTime) UNION ALL SELECT 'local' AS clock, EXTRACT(HOUR FROM LocalEventTime) AS hr, COUNT(*) AS hit_count, COUNT(DISTINCT UserID) AS users FROM hits WHERE IsRefresh = 0 GROUP BY EXTRACT(HOUR FROM LocalEventTime)) t ORDER BY clock, hr",
+    "q073": "WITH s AS (SELECT UserID, EventDate, MIN(EventTime) AS first_search FROM hits WHERE SearchEngineID <> 0 GROUP BY UserID, EventDate), a AS (SELECT UserID, EventDate, MAX(EventTime) AS last_adv FROM hits WHERE AdvEngineID <> 0 GROUP BY UserID, EventDate) SELECT s.EventDate, COUNT(*) AS users_with_both, SUM(CASE WHEN a.last_adv > s.first_search THEN 1 ELSE 0 END) AS adv_after_search FROM s JOIN a ON s.UserID = a.UserID AND s.EventDate = a.EventDate GROUP BY s.EventDate ORDER BY s.EventDate",
+    "q074": "SELECT h.UserID, COUNT(*) AS hits_cnt, COUNT(DISTINCT h.RefererHash) AS referers FROM hits h LEFT JOIN (SELECT DISTINCT UserID FROM hits WHERE IsRefresh = 1) r ON r.UserID = h.UserID WHERE h.TraficSourceID = 2 AND r.UserID IS NULL GROUP BY h.UserID ORDER BY hits_cnt DESC, referers DESC, h.UserID LIMIT 15",
+    "q075": "SELECT CASE WHEN Referer LIKE 'https://%' THEN 'https' WHEN Referer LIKE 'http://%' THEN 'http' ELSE 'other' END AS scheme, RefererCategoryID, COUNT(*) AS hits_cnt, ROUND(AVG(length(Referer)), 1) AS avg_len FROM hits WHERE Referer <> '' GROUP BY CASE WHEN Referer LIKE 'https://%' THEN 'https' WHEN Referer LIKE 'http://%' THEN 'http' ELSE 'other' END, RefererCategoryID HAVING COUNT(*) > 500 ORDER BY scheme, RefererCategoryID LIMIT 100",
+    "q076": "WITH u AS (SELECT SearchEngineID, UserID, COUNT(*) AS hits_per_user FROM hits WHERE SearchEngineID <> 0 GROUP BY SearchEngineID, UserID) SELECT SearchEngineID, COUNT(*) AS users, ROUND(AVG(hits_per_user), 2) AS avg_hits_per_user, MAX(hits_per_user) AS max_hits_per_user, CAST(SUM(CASE WHEN hits_per_user = 1 THEN 1 ELSE 0 END) AS DOUBLE) / NULLIF(COUNT(*), 0) AS single_hit_share FROM u GROUP BY SearchEngineID HAVING COUNT(*) >= 100 ORDER BY users DESC, SearchEngineID LIMIT 20",
+    "q077": "WITH a AS (SELECT ParamCurrency AS cur, COUNT(*) AS c1 FROM hits WHERE ParamCurrency <> '' AND EventDate < DATE '2013-07-16' GROUP BY ParamCurrency), b AS (SELECT ParamCurrency AS cur, COUNT(*) AS c2 FROM hits WHERE ParamCurrency <> '' AND EventDate >= DATE '2013-07-16' GROUP BY ParamCurrency) SELECT CASE WHEN COALESCE(a.c1, 0) > 0 THEN a.cur ELSE b.cur END AS currency, COALESCE(a.c1, 0) AS first_half, COALESCE(b.c2, 0) AS second_half, COALESCE(a.c1, 0) + COALESCE(b.c2, 0) AS total FROM a FULL OUTER JOIN b ON a.cur = b.cur ORDER BY total DESC, currency LIMIT 30",
+    "q078": "SELECT EXTRACT(DAY FROM h) AS d, EXTRACT(HOUR FROM h) AS peak_hour, c AS peak_hits, ROUND(CAST(c AS DOUBLE) / day_total, 4) AS peak_share FROM (SELECT h, c, ROW_NUMBER() OVER (PARTITION BY EXTRACT(DAY FROM h) ORDER BY c DESC, h) AS rn, SUM(c) OVER (PARTITION BY EXTRACT(DAY FROM h)) AS day_total FROM (SELECT DATE_TRUNC('hour', EventTime) AS h, COUNT(*) AS c FROM hits WHERE IsRefresh = 0 GROUP BY DATE_TRUNC('hour', EventTime)) x) y WHERE rn = 1 ORDER BY d",
+    "q079": "WITH comets AS (SELECT UserID FROM hits GROUP BY UserID HAVING COUNT(DISTINCT EventDate) = 1 AND COUNT(*) >= 50) SELECT h.TraficSourceID, COUNT(DISTINCT h.UserID) AS comet_users, COUNT(*) AS hits_cnt, ROUND(AVG(h.DNSTiming), 2) AS avg_dns FROM hits h WHERE h.UserID IN (SELECT UserID FROM comets) GROUP BY h.TraficSourceID ORDER BY comet_users DESC, h.TraficSourceID",
+    "q080": "SELECT CASE WHEN span_min = 0 THEN 0 WHEN span_min < 5 THEN 1 WHEN span_min < 30 THEN 2 WHEN span_min < 120 THEN 3 ELSE 4 END AS span_bucket, COUNT(*) AS user_days, CAST(SUM(CASE WHEN events > 0 THEN 1 ELSE 0 END) AS DOUBLE) / COUNT(*) AS event_day_share, CAST(SUM(hit_cnt) AS DOUBLE) / COUNT(*) AS avg_hits FROM (SELECT UserID, EventDate, (EXTRACT(HOUR FROM MAX(EventTime)) * 60 + EXTRACT(MINUTE FROM MAX(EventTime))) - (EXTRACT(HOUR FROM MIN(EventTime)) * 60 + EXTRACT(MINUTE FROM MIN(EventTime))) AS span_min, SUM(IsEvent) AS events, COUNT(*) AS hit_cnt FROM hits GROUP BY UserID, EventDate) d GROUP BY 1 ORDER BY span_bucket",
+    "q081": "SELECT SearchEngineID, hr, search_hits FROM (SELECT SearchEngineID, EXTRACT(HOUR FROM EventTime) AS hr, COUNT(*) AS search_hits, ROW_NUMBER() OVER (PARTITION BY SearchEngineID ORDER BY COUNT(*) DESC, EXTRACT(HOUR FROM EventTime)) AS rn FROM hits WHERE SearchEngineID <> 0 AND SearchPhrase <> '' GROUP BY SearchEngineID, EXTRACT(HOUR FROM EventTime)) t WHERE rn <= 2 ORDER BY SearchEngineID, rn LIMIT 100",
+    "q082": "SELECT h.TraficSourceID, COUNT(*) AS slow_dns_hits, SUM(h.IsMobile) AS mobile_slow FROM hits h JOIN (SELECT TraficSourceID, AVG(DNSTiming) AS avg_dns FROM hits GROUP BY TraficSourceID) s ON s.TraficSourceID = h.TraficSourceID WHERE h.DNSTiming > s.avg_dns GROUP BY h.TraficSourceID ORDER BY h.TraficSourceID",
+    "q083": "WITH d AS (SELECT CAST(EXTRACT(DAY FROM EventDate) AS INTEGER) AS dn, CAST(EXTRACT(DAY FROM EventDate) + 1 AS INTEGER) AS next_dn, COUNT(*) AS c, SUM(CASE WHEN Robotness > 0 THEN 1 ELSE 0 END) AS robots FROM hits WHERE EventDate >= DATE '2013-07-01' AND EventDate <= DATE '2013-07-31' GROUP BY EventDate) SELECT cur.dn, cur.c, prev.c AS prev_c, cur.robots, prev.robots AS prev_robots, CAST(cur.robots AS BIGINT) - CAST(prev.robots AS BIGINT) AS robot_delta FROM d cur INNER JOIN d prev ON cur.dn = prev.next_dn ORDER BY robot_delta DESC, cur.dn LIMIT 10",
+    "q084": "SELECT OS, UserAgent FROM (SELECT OS, UserAgent FROM hits WHERE JavaEnable = 1 GROUP BY OS, UserAgent HAVING COUNT(*) >= 100 EXCEPT SELECT OS, UserAgent FROM hits WHERE IsMobile = 1 GROUP BY OS, UserAgent) t ORDER BY OS, UserAgent LIMIT 100",
+    "q085": "SELECT first_day, new_users, SUM(new_users) OVER (ORDER BY first_day ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS cumulative_users FROM (SELECT first_day, COUNT(*) AS new_users FROM (SELECT UserID, MIN(EventDate) AS first_day FROM hits GROUP BY UserID) u GROUP BY first_day) d ORDER BY first_day",
+    "q086": "WITH ed AS (SELECT SearchEngineID, EventDate, COUNT(*) AS c FROM hits WHERE SearchEngineID <> 0 AND SearchPhrase <> '' GROUP BY SearchEngineID, EventDate) SELECT e.SearchEngineID, e.EventDate, e.c AS search_hits FROM ed e JOIN (SELECT SearchEngineID, MAX(c) AS mc FROM ed GROUP BY SearchEngineID) m ON m.SearchEngineID = e.SearchEngineID AND e.c = m.mc ORDER BY search_hits DESC, e.SearchEngineID, e.EventDate LIMIT 50",
+    "q087": "SELECT scheme, has_query, is_html, IsMobile, COUNT(*) AS c, ROUND(AVG(url_len), 2) AS avg_len FROM (SELECT CASE WHEN URL LIKE 'https://%' THEN 'https' WHEN URL LIKE 'http://%' THEN 'http' ELSE 'other' END AS scheme, CASE WHEN URL LIKE '%?%' THEN 1 ELSE 0 END AS has_query, CASE WHEN LOWER(URL) LIKE '%.htm%' THEN 1 ELSE 0 END AS is_html, IsMobile, length(URL) AS url_len FROM hits WHERE URL <> '') t GROUP BY scheme, has_query, is_html, IsMobile ORDER BY scheme, has_query, is_html, IsMobile",
+    "q088": "WITH ad AS (SELECT UserID, EventTime, AdvEngineID FROM hits WHERE AdvEngineID <> 0), bounds AS (SELECT UserID, MIN(EventTime) AS t0, MAX(EventTime) AS t1 FROM ad GROUP BY UserID), touches AS (SELECT a.AdvEngineID AS engine, a.UserID AS uid, CASE WHEN a.EventTime = b.t0 THEN 1 ELSE 0 END AS is_first, CASE WHEN a.EventTime = b.t1 THEN 1 ELSE 0 END AS is_last FROM ad a JOIN bounds b ON a.UserID = b.UserID) SELECT engine, COUNT(DISTINCT CASE WHEN is_first = 1 THEN uid END) AS first_touch_users, COUNT(DISTINCT CASE WHEN is_last = 1 THEN uid END) AS last_touch_users, COUNT(DISTINCT uid) AS any_touch_users FROM touches GROUP BY engine ORDER BY first_touch_users DESC, engine LIMIT 30",
+    "q089": "WITH rd AS (SELECT URLRegionID, EventDate, COUNT(*) AS c FROM hits GROUP BY URLRegionID, EventDate) SELECT rd.URLRegionID, rd.EventDate, rd.c FROM rd JOIN (SELECT URLRegionID, AVG(c) AS ac FROM rd GROUP BY URLRegionID) a ON a.URLRegionID = rd.URLRegionID WHERE rd.c > 2 * a.ac ORDER BY rd.c DESC, rd.URLRegionID, rd.EventDate LIMIT 25",
+    "q090": "SELECT Age, RegionID, users FROM (SELECT Age, RegionID, COUNT(DISTINCT UserID) AS users, ROW_NUMBER() OVER (PARTITION BY Age ORDER BY COUNT(DISTINCT UserID) DESC, RegionID) AS rn FROM hits WHERE Age > 0 GROUP BY Age, RegionID) t WHERE rn <= 3 ORDER BY Age, rn LIMIT 99",
+    "q091": "SELECT dim_order, dim, val, c, searches, ROUND(CAST(searches AS DOUBLE) / c, 4) AS search_share FROM (SELECT 1 AS dim_order, 'IsMobile' AS dim, IsMobile AS val, COUNT(*) AS c, SUM(CASE WHEN SearchPhrase <> '' THEN 1 ELSE 0 END) AS searches FROM hits GROUP BY IsMobile UNION ALL SELECT 2, 'JavaEnable', JavaEnable, COUNT(*), SUM(CASE WHEN SearchPhrase <> '' THEN 1 ELSE 0 END) FROM hits GROUP BY JavaEnable UNION ALL SELECT 3, 'CookieEnable', CookieEnable, COUNT(*), SUM(CASE WHEN SearchPhrase <> '' THEN 1 ELSE 0 END) FROM hits GROUP BY CookieEnable UNION ALL SELECT 4, 'IsNotBounce', IsNotBounce, COUNT(*), SUM(CASE WHEN SearchPhrase <> '' THEN 1 ELSE 0 END) FROM hits GROUP BY IsNotBounce) t ORDER BY dim_order, val",
+    "q092": "SELECT UTMTerm, length(UTMTerm) AS term_len, COUNT(*) AS c, COUNT(DISTINCT UserID) AS users FROM hits WHERE UTMTerm <> '' GROUP BY UTMTerm HAVING COUNT(DISTINCT UserID) >= 2 ORDER BY users DESC, c DESC, UTMTerm LIMIT 30",
+    "q093": "WITH h AS (SELECT CAST(DATE_TRUNC('day', LocalEventTime) AS DATE) AS d, EXTRACT(HOUR FROM LocalEventTime) AS hr, COUNT(*) AS c FROM hits GROUP BY CAST(DATE_TRUNC('day', LocalEventTime) AS DATE), EXTRACT(HOUR FROM LocalEventTime)), r AS (SELECT d, hr, c, ROW_NUMBER() OVER (PARTITION BY d ORDER BY c DESC, hr) AS rn FROM h) SELECT d, hr, c FROM r WHERE rn = 1 ORDER BY d",
+    "q094": "WITH firsts AS (SELECT UserID, MIN(EventTime) AS t0 FROM hits GROUP BY UserID) SELECT h.TraficSourceID AS first_source, COUNT(DISTINCT h.UserID) AS users, SUM(CASE WHEN h.AdvEngineID <> 0 THEN 1 ELSE 0 END) AS ad_first_hits FROM hits h JOIN firsts f ON h.UserID = f.UserID AND h.EventTime = f.t0 GROUP BY h.TraficSourceID ORDER BY users DESC, first_source",
+    "q095": "WITH d AS (SELECT CounterID, EventDate, COUNT(*) AS cnt FROM hits WHERE IsRefresh = 0 GROUP BY CounterID, EventDate) SELECT d.CounterID, d.EventDate, d.cnt FROM d JOIN (SELECT CounterID, MAX(cnt) AS mc FROM d GROUP BY CounterID) m ON m.CounterID = d.CounterID AND d.cnt = m.mc WHERE d.cnt >= 1000 ORDER BY d.cnt DESC, d.CounterID, d.EventDate LIMIT 30",
+    "q096": "SELECT CASE WHEN ips = 1 THEN 1 WHEN ips <= 3 THEN 2 WHEN ips <= 10 THEN 3 WHEN ips <= 50 THEN 4 ELSE 5 END AS bucket, COUNT(*) AS users, MIN(ips) AS min_ips, MAX(ips) AS max_ips, ROUND(AVG(hit_count), 2) AS avg_hits, MAX(hit_count) AS max_hits FROM (SELECT UserID, COUNT(DISTINCT RemoteIP) AS ips, COUNT(*) AS hit_count FROM hits GROUP BY UserID) u GROUP BY CASE WHEN ips = 1 THEN 1 WHEN ips <= 3 THEN 2 WHEN ips <= 10 THEN 3 WHEN ips <= 50 THEN 4 ELSE 5 END ORDER BY bucket",
+    "q097": "SELECT HitColor, rn, BrowserCountry, users FROM (SELECT HitColor, BrowserCountry, users, ROW_NUMBER() OVER (PARTITION BY HitColor ORDER BY users DESC, BrowserCountry) AS rn FROM (SELECT HitColor, BrowserCountry, COUNT(DISTINCT UserID) AS users FROM hits WHERE BrowserCountry <> '' GROUP BY HitColor, BrowserCountry) g) t WHERE rn <= 3 ORDER BY HitColor, rn",
+    "q098": "SELECT scheme, COUNT(*) AS hits_total, AVG(url_len) AS avg_len, SUM(rewritten) AS rewritten_hits FROM (SELECT CASE WHEN OriginalURL = '' THEN 'empty' WHEN OriginalURL LIKE 'https://%' THEN 'https' WHEN OriginalURL LIKE 'http://%' THEN 'http' ELSE 'other' END AS scheme, length(OriginalURL) AS url_len, CASE WHEN OriginalURL <> '' AND OriginalURL <> URL THEN 1 ELSE 0 END AS rewritten FROM hits) t GROUP BY scheme ORDER BY hits_total DESC, scheme",
+    "q099": "WITH ud AS (SELECT UserID, EventDate, COUNT(*) AS hit_cnt, MAX(EXTRACT(HOUR FROM EventTime) * 60 + EXTRACT(MINUTE FROM EventTime)) - MIN(EXTRACT(HOUR FROM EventTime) * 60 + EXTRACT(MINUTE FROM EventTime)) AS span_min FROM hits WHERE IsRefresh = 0 GROUP BY UserID, EventDate), b AS (SELECT CASE WHEN span_min = 0 THEN 0 WHEN span_min < 10 THEN 1 WHEN span_min < 60 THEN 2 WHEN span_min < 240 THEN 3 ELSE 4 END AS span_bucket, hit_cnt FROM ud) SELECT span_bucket, COUNT(*) AS user_days, ROUND(AVG(hit_cnt), 2) AS avg_hits, MAX(hit_cnt) AS max_hits FROM b GROUP BY span_bucket ORDER BY span_bucket",
+    "q100": "SELECT AdvEngineID, SearchPhrase, users FROM (SELECT AdvEngineID, SearchPhrase, users, ROW_NUMBER() OVER (PARTITION BY AdvEngineID ORDER BY users DESC, SearchPhrase) AS rn FROM (SELECT AdvEngineID, SearchPhrase, COUNT(DISTINCT UserID) AS users FROM hits WHERE AdvEngineID <> 0 AND SearchPhrase <> '' GROUP BY AdvEngineID, SearchPhrase) a) b WHERE rn <= 3 ORDER BY AdvEngineID, users DESC, SearchPhrase LIMIT 100"
+   },
+   "load_time": 11805.584,
+   "data_size": 112876189753,
+   "data_size_after": 112876189753,
+   "total_time": 5405.996,
+   "penalized_time": 6305.996,
+   "geomean": 9.8348,
+   "counts": {
+    "ok": 294,
+    "error": 3,
+    "wrong": 3
+   },
+   "revalidated": true,
+   "error_rate": 0.02,
+   "restarts": 0,
+   "reference": {
+    "q001": {
+     "status": "ok",
+     "time": 19.032
+    },
+    "q002": {
+     "status": "ok",
+     "time": 4.727
+    },
+    "q003": {
+     "status": "ok",
+     "time": 3.29
+    },
+    "q004": {
+     "status": "ok",
+     "time": 3.533
+    },
+    "q005": {
+     "status": "ok",
+     "time": 3.614
+    },
+    "q006": {
+     "status": "ok",
+     "time": 0.8
+    },
+    "q007": {
+     "status": "ok",
+     "time": 8.038
+    },
+    "q008": {
+     "status": "ok",
+     "time": 1.192
+    },
+    "q009": {
+     "status": "ok",
+     "time": 32.453
+    },
+    "q010": {
+     "status": "ok",
+     "time": 1.689
+    },
+    "q011": {
+     "status": "ok",
+     "time": 43.787
+    },
+    "q012": {
+     "status": "ok",
+     "time": 4.803
+    },
+    "q013": {
+     "status": "ok",
+     "time": 1.383
+    },
+    "q014": {
+     "status": "ok",
+     "time": 1.399
+    },
+    "q015": {
+     "status": "ok",
+     "time": 6.482
+    },
+    "q016": {
+     "status": "ok",
+     "time": 0.79
+    },
+    "q017": {
+     "status": "ok",
+     "time": 6.999
+    },
+    "q018": {
+     "status": "ok",
+     "time": 0.457
+    },
+    "q019": {
+     "status": "ok",
+     "time": 4.205
+    },
+    "q020": {
+     "status": "ok",
+     "time": 27.386
+    },
+    "q021": {
+     "status": "ok",
+     "time": 2.777
+    },
+    "q022": {
+     "status": "ok",
+     "time": 13.242
+    },
+    "q023": {
+     "status": "ok",
+     "time": 0.605
+    },
+    "q024": {
+     "status": "ok",
+     "time": 7.168
+    },
+    "q025": {
+     "status": "ok",
+     "time": 43.361
+    },
+    "q026": {
+     "status": "ok",
+     "time": 3.896
+    },
+    "q027": {
+     "status": "ok",
+     "time": 11.32
+    },
+    "q028": {
+     "status": "ok",
+     "time": 4.683
+    },
+    "q029": {
+     "status": "ok",
+     "time": 14.29
+    },
+    "q030": {
+     "status": "ok",
+     "time": 1.512
+    },
+    "q031": {
+     "status": "ok",
+     "time": 5.265
+    },
+    "q032": {
+     "status": "ok",
+     "time": 28.793
+    },
+    "q033": {
+     "status": "ok",
+     "time": 0.899
+    },
+    "q034": {
+     "status": "ok",
+     "time": 0.411
+    },
+    "q035": {
+     "status": "ok",
+     "time": 0.738
+    },
+    "q036": {
+     "status": "ok",
+     "time": 0.456
+    },
+    "q037": {
+     "status": "ok",
+     "time": 4.435
+    },
+    "q038": {
+     "status": "ok",
+     "time": 0.763
+    },
+    "q039": {
+     "status": "ok",
+     "time": 1.514
+    },
+    "q040": {
+     "status": "ok",
+     "time": 23.619
+    },
+    "q041": {
+     "status": "ok",
+     "time": 0.813
+    },
+    "q042": {
+     "status": "ok",
+     "time": 4.125
+    },
+    "q043": {
+     "status": "ok",
+     "time": 46.392
+    },
+    "q044": {
+     "status": "ok",
+     "time": 3.727
+    },
+    "q045": {
+     "status": "ok",
+     "time": 6.076
+    },
+    "q046": {
+     "status": "ok",
+     "time": 2.666
+    },
+    "q047": {
+     "status": "ok",
+     "time": 138.535
+    },
+    "q048": {
+     "status": "ok",
+     "time": 0.632
+    },
+    "q049": {
+     "status": "ok",
+     "time": 3.257
+    },
+    "q050": {
+     "status": "ok",
+     "time": 3.473
+    },
+    "q051": {
+     "status": "ok",
+     "time": 6.108
+    },
+    "q052": {
+     "status": "ok",
+     "time": 1.167
+    },
+    "q053": {
+     "status": "ok",
+     "time": 25.557
+    },
+    "q054": {
+     "status": "ok",
+     "time": 1.969
+    },
+    "q055": {
+     "status": "ok",
+     "time": 1.55
+    },
+    "q056": {
+     "status": "ok",
+     "time": 0.489
+    },
+    "q057": {
+     "status": "ok",
+     "time": 4.78
+    },
+    "q058": {
+     "status": "ok",
+     "time": 30.457
+    },
+    "q059": {
+     "status": "ok",
+     "time": 5.272
+    },
+    "q060": {
+     "status": "ok",
+     "time": 1.109
+    },
+    "q061": {
+     "status": "ok",
+     "time": 12.583
+    },
+    "q062": {
+     "status": "ok",
+     "time": 4.646
+    },
+    "q063": {
+     "status": "ok",
+     "time": 0.491
+    },
+    "q064": {
+     "status": "ok",
+     "time": 2.046
+    },
+    "q065": {
+     "status": "ok",
+     "time": 1.746
+    },
+    "q066": {
+     "status": "ok",
+     "time": 0.368
+    },
+    "q067": {
+     "status": "ok",
+     "time": 0.522
+    },
+    "q068": {
+     "status": "ok",
+     "time": 1.827
+    },
+    "q069": {
+     "status": "ok",
+     "time": 3.937
+    },
+    "q070": {
+     "status": "ok",
+     "time": 1.564
+    },
+    "q071": {
+     "status": "ok",
+     "time": 8.479
+    },
+    "q072": {
+     "status": "ok",
+     "time": 5.567
+    },
+    "q073": {
+     "status": "ok",
+     "time": 2.378
+    },
+    "q074": {
+     "status": "ok",
+     "time": 4.411
+    },
+    "q075": {
+     "status": "ok",
+     "time": 2.14
+    },
+    "q076": {
+     "status": "ok",
+     "time": 1.674
+    },
+    "q077": {
+     "status": "ok",
+     "time": 0.536
+    },
+    "q078": {
+     "status": "ok",
+     "time": 0.491
+    },
+    "q079": {
+     "status": "ok",
+     "time": 4.795
+    },
+    "q080": {
+     "status": "ok",
+     "time": 6.99
+    },
+    "q081": {
+     "status": "ok",
+     "time": 0.562
+    },
+    "q082": {
+     "status": "ok",
+     "time": 1.189
+    },
+    "q083": {
+     "status": "ok",
+     "time": 0.573
+    },
+    "q084": {
+     "status": "ok",
+     "time": 0.584
+    },
+    "q085": {
+     "status": "ok",
+     "time": 3.729
+    },
+    "q086": {
+     "status": "ok",
+     "time": 0.648
+    },
+    "q087": {
+     "status": "ok",
+     "time": 3.049
+    },
+    "q088": {
+     "status": "ok",
+     "time": 1.039
+    },
+    "q089": {
+     "status": "ok",
+     "time": 0.519
+    },
+    "q090": {
+     "status": "ok",
+     "time": 1.922
+    },
+    "q091": {
+     "status": "ok",
+     "time": 0.96
+    },
+    "q092": {
+     "status": "ok",
+     "time": 0.357
+    },
+    "q093": {
+     "status": "ok",
+     "time": 0.472
+    },
+    "q094": {
+     "status": "ok",
+     "time": 19.615
+    },
+    "q095": {
+     "status": "ok",
+     "time": 0.609
+    },
+    "q096": {
+     "status": "ok",
+     "time": 5.138
+    },
+    "q097": {
+     "status": "ok",
+     "time": 3.761
+    },
+    "q098": {
+     "status": "ok",
+     "time": 4.626
+    },
+    "q099": {
+     "status": "ok",
+     "time": 6.025
+    },
+    "q100": {
+     "status": "ok",
+     "time": 1.17
+    }
+   },
+   "runs": [
+    {
+     "id": "q088",
+     "repeat": 3,
+     "status": "ok",
+     "start": 0.001,
+     "time": 51.288,
+     "reported_time": 51.141
+    },
+    {
+     "id": "q096",
+     "repeat": 3,
+     "status": "ok",
+     "start": 0.001,
+     "time": 77.821,
+     "reported_time": 77.701
+    },
+    {
+     "id": "q004",
+     "repeat": 3,
+     "status": "ok",
+     "start": 0.001,
+     "time": 78.392,
+     "reported_time": 78.267
+    },
+    {
+     "id": "q085",
+     "repeat": 3,
+     "status": "ok",
+     "start": 0.002,
+     "time": 31.857,
+     "reported_time": 31.736
+    },
+    {
+     "id": "q058",
+     "repeat": 3,
+     "status": "ok",
+     "start": 31.859,
+     "time": 67.64,
+     "reported_time": 67.466
+    },
+    {
+     "id": "q082",
+     "repeat": 2,
+     "status": "ok",
+     "start": 51.289,
+     "time": 106.853,
+     "reported_time": 106.682
+    },
+    {
+     "id": "q086",
+     "repeat": 2,
+     "status": "ok",
+     "start": 77.823,
+     "time": 45.365,
+     "reported_time": 45.23
+    },
+    {
+     "id": "q050",
+     "repeat": 2,
+     "status": "ok",
+     "start": 78.393,
+     "time": 50.345,
+     "reported_time": 50.205
+    },
+    {
+     "id": "q015",
+     "repeat": 2,
+     "status": "ok",
+     "start": 99.499,
+     "time": 50.92,
+     "reported_time": 50.752
+    },
+    {
+     "id": "q030",
+     "repeat": 2,
+     "status": "ok",
+     "start": 123.187,
+     "time": 42.432,
+     "reported_time": 42.137
+    },
+    {
+     "id": "q051",
+     "repeat": 2,
+     "status": "ok",
+     "start": 128.738,
+     "time": 94.951,
+     "reported_time": 94.817
+    },
+    {
+     "id": "q098",
+     "repeat": 2,
+     "status": "ok",
+     "start": 150.418,
+     "time": 44.552,
+     "reported_time": 44.396
+    },
+    {
+     "id": "q073",
+     "repeat": 3,
+     "status": "ok",
+     "start": 158.142,
+     "time": 95.13,
+     "reported_time": 94.913
+    },
+    {
+     "id": "q053",
+     "repeat": 2,
+     "status": "ok",
+     "start": 165.619,
+     "time": 121.492,
+     "reported_time": 121.106
+    },
+    {
+     "id": "q007",
+     "repeat": 2,
+     "status": "ok",
+     "start": 194.971,
+     "time": 141.152,
+     "reported_time": 141.011
+    },
+    {
+     "id": "q077",
+     "repeat": 2,
+     "status": "ok",
+     "start": 223.69,
+     "time": 48.814,
+     "reported_time": 48.669
+    },
+    {
+     "id": "q034",
+     "repeat": 3,
+     "status": "ok",
+     "start": 253.272,
+     "time": 23.637,
+     "reported_time": 23.364
+    },
+    {
+     "id": "q032",
+     "repeat": 2,
+     "status": "ok",
+     "start": 272.504,
+     "time": 345.215,
+     "reported_time": 345.083
+    },
+    {
+     "id": "q053",
+     "repeat": 3,
+     "status": "ok",
+     "start": 276.91,
+     "time": 112.609,
+     "reported_time": 112.481
+    },
+    {
+     "id": "q093",
+     "repeat": 1,
+     "status": "ok",
+     "start": 287.111,
+     "time": 67.487,
+     "reported_time": 67.199
+    },
+    {
+     "id": "q039",
+     "repeat": 1,
+     "status": "ok",
+     "start": 336.123,
+     "time": 89.93,
+     "reported_time": 89.804
+    },
+    {
+     "id": "q066",
+     "repeat": 3,
+     "status": "ok",
+     "start": 354.598,
+     "time": 52.303,
+     "reported_time": 52.174
+    },
+    {
+     "id": "q071",
+     "repeat": 1,
+     "status": "ok",
+     "start": 389.519,
+     "time": 104.885,
+     "reported_time": 104.569
+    },
+    {
+     "id": "q034",
+     "repeat": 1,
+     "status": "ok",
+     "start": 406.901,
+     "time": 16.164,
+     "reported_time": 16.046
+    },
+    {
+     "id": "q086",
+     "repeat": 3,
+     "status": "ok",
+     "start": 423.065,
+     "time": 27.364,
+     "reported_time": 27.235
+    },
+    {
+     "id": "q011",
+     "repeat": 1,
+     "status": "ok",
+     "start": 426.053,
+     "time": 61.745,
+     "reported_time": 61.265
+    },
+    {
+     "id": "q092",
+     "repeat": 1,
+     "status": "ok",
+     "start": 450.429,
+     "time": 15.267,
+     "reported_time": 15.153
+    },
+    {
+     "id": "q098",
+     "repeat": 1,
+     "status": "ok",
+     "start": 465.696,
+     "time": 22.864,
+     "reported_time": 22.72
+    },
+    {
+     "id": "q087",
+     "repeat": 3,
+     "status": "ok",
+     "start": 487.798,
+     "time": 42.675,
+     "reported_time": 42.506
+    },
+    {
+     "id": "q011",
+     "repeat": 2,
+     "status": "ok",
+     "start": 488.56,
+     "time": 71.06,
+     "reported_time": 70.821
+    },
+    {
+     "id": "q024",
+     "repeat": 2,
+     "status": "ok",
+     "start": 494.404,
+     "time": 93.59,
+     "reported_time": 93.33
+    },
+    {
+     "id": "q035",
+     "repeat": 2,
+     "status": "ok",
+     "start": 530.474,
+     "time": 29.492,
+     "reported_time": 29.323
+    },
+    {
+     "id": "q002",
+     "repeat": 1,
+     "status": "ok",
+     "start": 559.622,
+     "time": 123.551,
+     "reported_time": 123.317
+    },
+    {
+     "id": "q056",
+     "repeat": 2,
+     "status": "ok",
+     "start": 559.966,
+     "time": 55.023,
+     "reported_time": 54.889
+    },
+    {
+     "id": "q050",
+     "repeat": 3,
+     "status": "ok",
+     "start": 587.994,
+     "time": 41.547,
+     "reported_time": 41.422
+    },
+    {
+     "id": "q003",
+     "repeat": 2,
+     "status": "ok",
+     "start": 614.989,
+     "time": 86.84,
+     "reported_time": 86.696
+    },
+    {
+     "id": "q060",
+     "repeat": 1,
+     "status": "ok",
+     "start": 617.719,
+     "time": 83.433,
+     "reported_time": 83.287
+    },
+    {
+     "id": "q066",
+     "repeat": 2,
+     "status": "ok",
+     "start": 629.541,
+     "time": 54.539,
+     "reported_time": 54.41
+    },
+    {
+     "id": "q021",
+     "repeat": 3,
+     "status": "ok",
+     "start": 683.173,
+     "time": 34.639,
+     "reported_time": 34.489
+    },
+    {
+     "id": "q055",
+     "repeat": 1,
+     "status": "ok",
+     "start": 684.08,
+     "time": 92.751,
+     "reported_time": 92.571
+    },
+    {
+     "id": "q096",
+     "repeat": 1,
+     "status": "ok",
+     "start": 701.152,
+     "time": 63.989,
+     "reported_time": 63.79
+    },
+    {
+     "id": "q031",
+     "repeat": 1,
+     "status": "ok",
+     "start": 701.829,
+     "time": 79.347,
+     "reported_time": 79.178
+    },
+    {
+     "id": "q063",
+     "repeat": 2,
+     "status": "ok",
+     "start": 717.812,
+     "time": 27.993,
+     "reported_time": 27.847
+    },
+    {
+     "id": "q007",
+     "repeat": 3,
+     "status": "ok",
+     "start": 745.806,
+     "time": 102.383,
+     "reported_time": 102.254
+    },
+    {
+     "id": "q062",
+     "repeat": 2,
+     "status": "ok",
+     "start": 765.141,
+     "time": 66.859,
+     "reported_time": 66.709
+    },
+    {
+     "id": "q026",
+     "repeat": 3,
+     "status": "ok",
+     "start": 776.831,
+     "time": 55.787,
+     "reported_time": 55.631
+    },
+    {
+     "id": "q064",
+     "repeat": 1,
+     "status": "ok",
+     "start": 781.176,
+     "time": 46.786,
+     "reported_time": 46.595
+    },
+    {
+     "id": "q023",
+     "repeat": 3,
+     "status": "ok",
+     "start": 827.963,
+     "time": 53.389,
+     "reported_time": 53.224
+    },
+    {
+     "id": "q049",
+     "repeat": 3,
+     "status": "ok",
+     "start": 832.0,
+     "time": 79.048,
+     "reported_time": 78.806
+    },
+    {
+     "id": "q021",
+     "repeat": 2,
+     "status": "ok",
+     "start": 832.617,
+     "time": 56.32,
+     "reported_time": 56.127
+    },
+    {
+     "id": "q018",
+     "repeat": 2,
+     "status": "ok",
+     "start": 848.189,
+     "time": 47.812,
+     "reported_time": 47.651
+    },
+    {
+     "id": "q047",
+     "repeat": 3,
+     "status": "ok",
+     "start": 881.352,
+     "time": 77.357,
+     "reported_time": 77.08
+    },
+    {
+     "id": "q057",
+     "repeat": 2,
+     "status": "ok",
+     "start": 888.938,
+     "time": 62.813,
+     "reported_time": 62.574
+    },
+    {
+     "id": "q053",
+     "repeat": 1,
+     "status": "ok",
+     "start": 896.0,
+     "time": 110.122,
+     "reported_time": 109.923
+    },
+    {
+     "id": "q069",
+     "repeat": 2,
+     "status": "ok",
+     "start": 911.049,
+     "time": 51.164,
+     "reported_time": 50.943
+    },
+    {
+     "id": "q100",
+     "repeat": 1,
+     "status": "ok",
+     "start": 951.751,
+     "time": 12.755,
+     "reported_time": 12.603
+    },
+    {
+     "id": "q031",
+     "repeat": 3,
+     "status": "ok",
+     "start": 958.709,
+     "time": 66.89,
+     "reported_time": 66.742
+    },
+    {
+     "id": "q047",
+     "repeat": 2,
+     "status": "ok",
+     "start": 962.213,
+     "time": 56.128,
+     "reported_time": 55.969
+    },
+    {
+     "id": "q055",
+     "repeat": 3,
+     "status": "ok",
+     "start": 964.505,
+     "time": 89.316,
+     "reported_time": 89.157
+    },
+    {
+     "id": "q013",
+     "repeat": 1,
+     "status": "ok",
+     "start": 1006.122,
+     "time": 23.765,
+     "reported_time": 23.622
+    },
+    {
+     "id": "q044",
+     "repeat": 3,
+     "status": "ok",
+     "start": 1018.341,
+     "time": 81.247,
+     "reported_time": 81.116
+    },
+    {
+     "id": "q035",
+     "repeat": 1,
+     "status": "ok",
+     "start": 1025.599,
+     "time": 32.965,
+     "reported_time": 32.489
+    },
+    {
+     "id": "q019",
+     "repeat": 1,
+     "status": "ok",
+     "start": 1029.888,
+     "time": 55.659,
+     "reported_time": 55.524
+    },
+    {
+     "id": "q098",
+     "repeat": 3,
+     "status": "ok",
+     "start": 1053.822,
+     "time": 28.584,
+     "reported_time": 28.443
+    },
+    {
+     "id": "q026",
+     "repeat": 1,
+     "status": "ok",
+     "start": 1058.565,
+     "time": 58.275,
+     "reported_time": 57.779
+    },
+    {
+     "id": "q048",
+     "repeat": 1,
+     "status": "ok",
+     "start": 1082.406,
+     "time": 75.077,
+     "reported_time": 74.836
+    },
+    {
+     "id": "q052",
+     "repeat": 3,
+     "status": "ok",
+     "start": 1085.547,
+     "time": 104.91,
+     "reported_time": 104.756
+    },
+    {
+     "id": "q022",
+     "repeat": 3,
+     "status": "ok",
+     "start": 1099.588,
+     "time": 77.944,
+     "reported_time": 77.8
+    },
+    {
+     "id": "q001",
+     "repeat": 2,
+     "status": "ok",
+     "start": 1116.84,
+     "time": 51.703,
+     "reported_time": 51.569
+    },
+    {
+     "id": "q031",
+     "repeat": 2,
+     "status": "ok",
+     "start": 1157.484,
+     "time": 69.947,
+     "reported_time": 69.75
+    },
+    {
+     "id": "q014",
+     "repeat": 1,
+     "status": "ok",
+     "start": 1168.544,
+     "time": 22.307,
+     "reported_time": 22.165
+    },
+    {
+     "id": "q067",
+     "repeat": 2,
+     "status": "ok",
+     "start": 1177.532,
+     "time": 29.039,
+     "reported_time": 28.896
+    },
+    {
+     "id": "q081",
+     "repeat": 3,
+     "status": "ok",
+     "start": 1190.457,
+     "time": 17.262,
+     "reported_time": 17.114
+    },
+    {
+     "id": "q033",
+     "repeat": 2,
+     "status": "ok",
+     "start": 1190.851,
+     "time": 31.781,
+     "reported_time": 31.627
+    },
+    {
+     "id": "q001",
+     "repeat": 1,
+     "status": "ok",
+     "start": 1206.571,
+     "time": 51.413,
+     "reported_time": 51.184
+    },
+    {
+     "id": "q089",
+     "repeat": 2,
+     "status": "ok",
+     "start": 1207.72,
+     "time": 43.572,
+     "reported_time": 43.428
+    },
+    {
+     "id": "q038",
+     "repeat": 1,
+     "status": "ok",
+     "start": 1222.632,
+     "time": 34.532,
+     "reported_time": 34.303
+    },
+    {
+     "id": "q037",
+     "repeat": 1,
+     "status": "ok",
+     "start": 1227.431,
+     "time": 257.684,
+     "reported_time": 257.535
+    },
+    {
+     "id": "q021",
+     "repeat": 1,
+     "status": "ok",
+     "start": 1251.293,
+     "time": 44.675,
+     "reported_time": 44.52
+    },
+    {
+     "id": "q070",
+     "repeat": 3,
+     "status": "ok",
+     "start": 1257.165,
+     "time": 32.576,
+     "reported_time": 32.409
+    },
+    {
+     "id": "q085",
+     "repeat": 2,
+     "status": "ok",
+     "start": 1257.984,
+     "time": 37.936,
+     "reported_time": 37.721
+    },
+    {
+     "id": "q012",
+     "repeat": 1,
+     "status": "ok",
+     "start": 1289.741,
+     "time": 97.784,
+     "reported_time": 97.638
+    },
+    {
+     "id": "q074",
+     "repeat": 2,
+     "status": "ok",
+     "start": 1295.921,
+     "time": 80.535,
+     "reported_time": 80.42
+    },
+    {
+     "id": "q086",
+     "repeat": 1,
+     "status": "ok",
+     "start": 1295.968,
+     "time": 56.324,
+     "reported_time": 56.199
+    },
+    {
+     "id": "q029",
+     "repeat": 1,
+     "status": "ok",
+     "start": 1352.292,
+     "time": 29.205,
+     "reported_time": 29.084
+    },
+    {
+     "id": "q049",
+     "repeat": 1,
+     "status": "ok",
+     "start": 1376.456,
+     "time": 66.597,
+     "reported_time": 66.473
+    },
+    {
+     "id": "q094",
+     "repeat": 3,
+     "status": "ok",
+     "start": 1381.497,
+     "time": 162.917,
+     "reported_time": 162.766
+    },
+    {
+     "id": "q042",
+     "repeat": 1,
+     "status": "ok",
+     "start": 1387.525,
+     "time": 78.703,
+     "reported_time": 78.576
+    },
+    {
+     "id": "q035",
+     "repeat": 3,
+     "status": "ok",
+     "start": 1443.053,
+     "time": 22.987,
+     "reported_time": 22.858
+    },
+    {
+     "id": "q083",
+     "repeat": 1,
+     "status": "ok",
+     "start": 1466.039,
+     "time": 36.909,
+     "reported_time": 36.782
+    },
+    {
+     "id": "q058",
+     "repeat": 2,
+     "status": "ok",
+     "start": 1466.228,
+     "time": 36.774,
+     "reported_time": 36.645
+    },
+    {
+     "id": "q097",
+     "repeat": 1,
+     "status": "ok",
+     "start": 1485.115,
+     "time": 64.814,
+     "reported_time": 64.682
+    },
+    {
+     "id": "q040",
+     "repeat": 1,
+     "status": "ok",
+     "start": 1502.948,
+     "time": 42.619,
+     "reported_time": 42.321
+    },
+    {
+     "id": "q022",
+     "repeat": 1,
+     "status": "ok",
+     "start": 1503.002,
+     "time": 55.046,
+     "reported_time": 54.83
+    },
+    {
+     "id": "q014",
+     "repeat": 2,
+     "status": "ok",
+     "start": 1544.414,
+     "time": 37.964,
+     "reported_time": 37.769
+    },
+    {
+     "id": "q058",
+     "repeat": 1,
+     "status": "ok",
+     "start": 1545.568,
+     "time": 53.431,
+     "reported_time": 53.089
+    },
+    {
+     "id": "q061",
+     "repeat": 2,
+     "status": "ok",
+     "start": 1549.929,
+     "time": 51.534,
+     "reported_time": 51.408
+    },
+    {
+     "id": "q062",
+     "repeat": 3,
+     "status": "ok",
+     "start": 1558.048,
+     "time": 54.337,
+     "reported_time": 54.219
+    },
+    {
+     "id": "q095",
+     "repeat": 3,
+     "status": "ok",
+     "start": 1582.379,
+     "time": 46.502,
+     "reported_time": 46.372
+    },
+    {
+     "id": "q041",
+     "repeat": 3,
+     "status": "ok",
+     "start": 1599.0,
+     "time": 34.257,
+     "reported_time": 34.039
+    },
+    {
+     "id": "q010",
+     "repeat": 3,
+     "status": "ok",
+     "start": 1601.464,
+     "time": 105.83,
+     "reported_time": 105.698
+    },
+    {
+     "id": "q016",
+     "repeat": 1,
+     "status": "ok",
+     "start": 1612.386,
+     "time": 86.193,
+     "reported_time": 86.073
+    },
+    {
+     "id": "q014",
+     "repeat": 3,
+     "status": "ok",
+     "start": 1628.881,
+     "time": 46.32,
+     "reported_time": 46.191
+    },
+    {
+     "id": "q079",
+     "repeat": 1,
+     "status": "ok",
+     "start": 1633.257,
+     "time": 107.099,
+     "reported_time": 106.978
+    },
+    {
+     "id": "q037",
+     "repeat": 3,
+     "status": "ok",
+     "start": 1675.201,
+     "time": 204.153,
+     "reported_time": 204.022
+    },
+    {
+     "id": "q092",
+     "repeat": 2,
+     "status": "ok",
+     "start": 1698.579,
+     "time": 6.97,
+     "reported_time": 6.828
+    },
+    {
+     "id": "q028",
+     "repeat": 2,
+     "status": "ok",
+     "start": 1705.549,
+     "time": 229.814,
+     "reported_time": 229.685
+    },
+    {
+     "id": "q025",
+     "repeat": 1,
+     "status": "ok",
+     "start": 1707.294,
+     "time": 62.038,
+     "reported_time": 61.893
+    },
+    {
+     "id": "q005",
+     "repeat": 3,
+     "status": "ok",
+     "start": 1740.356,
+     "time": 37.961,
+     "reported_time": 37.824
+    },
+    {
+     "id": "q020",
+     "repeat": 2,
+     "status": "error",
+     "start": 1769.331,
+     "time": 465.689,
+     "reported_time": null,
+     "detail": "DED_LOCAL_MEMORY_LIMIT, message=\"Query exceeded per-node user memory limit of 87GB [Allocated: 86.94GB, Delta: 304.03MB (HashAggregationOperator), Top Consumers: {MarkDistinctOperator=57.45GB, HashAggregationOperator=29.49GB, InMemoryHashAggregationBuilder=145.87MB}, Details: [{\"taskId\":\"2.0.0\",\"res"
+    },
+    {
+     "id": "q057",
+     "repeat": 3,
+     "status": "ok",
+     "start": 1778.317,
+     "time": 69.824,
+     "reported_time": 69.681
+    },
+    {
+     "id": "q019",
+     "repeat": 3,
+     "status": "ok",
+     "start": 1848.141,
+     "time": 84.977,
+     "reported_time": 84.855
+    },
+    {
+     "id": "q090",
+     "repeat": 1,
+     "status": "ok",
+     "start": 1879.355,
+     "time": 94.228,
+     "reported_time": 94.1
+    },
+    {
+     "id": "q060",
+     "repeat": 2,
+     "status": "ok",
+     "start": 1933.119,
+     "time": 126.092,
+     "reported_time": 125.903
+    },
+    {
+     "id": "q024",
+     "repeat": 1,
+     "status": "ok",
+     "start": 1935.363,
+     "time": 145.812,
+     "reported_time": 145.66
+    },
+    {
+     "id": "q034",
+     "repeat": 2,
+     "status": "ok",
+     "start": 1973.583,
+     "time": 48.976,
+     "reported_time": 48.836
+    },
+    {
+     "id": "q072",
+     "repeat": 3,
+     "status": "ok",
+     "start": 2022.56,
+     "time": 70.183,
+     "reported_time": 70.007
+    },
+    {
+     "id": "q003",
+     "repeat": 1,
+     "status": "ok",
+     "start": 2059.211,
+     "time": 112.501,
+     "reported_time": 112.34
+    },
+    {
+     "id": "q072",
+     "repeat": 2,
+     "status": "ok",
+     "start": 2081.175,
+     "time": 67.789,
+     "reported_time": 67.559
+    },
+    {
+     "id": "q093",
+     "repeat": 2,
+     "status": "ok",
+     "start": 2092.743,
+     "time": 35.322,
+     "reported_time": 35.123
+    },
+    {
+     "id": "q059",
+     "repeat": 1,
+     "status": "ok",
+     "start": 2128.066,
+     "time": 123.822,
+     "reported_time": 123.658
+    },
+    {
+     "id": "q054",
+     "repeat": 2,
+     "status": "ok",
+     "start": 2148.965,
+     "time": 91.444,
+     "reported_time": 91.277
+    },
+    {
+     "id": "q091",
+     "repeat": 2,
+     "status": "ok",
+     "start": 2171.712,
+     "time": 38.17,
+     "reported_time": 37.979
+    },
+    {
+     "id": "q078",
+     "repeat": 3,
+     "status": "ok",
+     "start": 2209.883,
+     "time": 17.549,
+     "reported_time": 17.361
+    },
+    {
+     "id": "q016",
+     "repeat": 2,
+     "status": "ok",
+     "start": 2227.434,
+     "time": 60.285,
+     "reported_time": 60.122
+    },
+    {
+     "id": "q064",
+     "repeat": 2,
+     "status": "ok",
+     "start": 2237.804,
+     "time": 72.118,
+     "reported_time": 71.964
+    },
+    {
+     "id": "q032",
+     "repeat": 1,
+     "status": "ok",
+     "start": 2240.409,
+     "time": 325.787,
+     "reported_time": 325.615
+    },
+    {
+     "id": "q066",
+     "repeat": 1,
+     "status": "ok",
+     "start": 2251.888,
+     "time": 72.203,
+     "reported_time": 72.035
+    },
+    {
+     "id": "q074",
+     "repeat": 1,
+     "status": "ok",
+     "start": 2287.719,
+     "time": 60.097,
+     "reported_time": 59.981
+    },
+    {
+     "id": "q040",
+     "repeat": 2,
+     "status": "ok",
+     "start": 2309.922,
+     "time": 38.462,
+     "reported_time": 38.317
+    },
+    {
+     "id": "q081",
+     "repeat": 2,
+     "status": "ok",
+     "start": 2324.091,
+     "time": 23.495,
+     "reported_time": 23.326
+    },
+    {
+     "id": "q016",
+     "repeat": 3,
+     "status": "ok",
+     "start": 2347.587,
+     "time": 90.509,
+     "reported_time": 90.378
+    },
+    {
+     "id": "q008",
+     "repeat": 1,
+     "status": "ok",
+     "start": 2347.816,
+     "time": 101.165,
+     "reported_time": 101.004
+    },
+    {
+     "id": "q087",
+     "repeat": 1,
+     "status": "ok",
+     "start": 2348.384,
+     "time": 71.427,
+     "reported_time": 71.292
+    },
+    {
+     "id": "q047",
+     "repeat": 1,
+     "status": "ok",
+     "start": 2419.811,
+     "time": 55.757,
+     "reported_time": 55.626
+    },
+    {
+     "id": "q069",
+     "repeat": 3,
+     "status": "ok",
+     "start": 2438.096,
+     "time": 38.499,
+     "reported_time": 38.283
+    },
+    {
+     "id": "q069",
+     "repeat": 1,
+     "status": "ok",
+     "start": 2448.981,
+     "time": 34.585,
+     "reported_time": 34.368
+    },
+    {
+     "id": "q085",
+     "repeat": 1,
+     "status": "ok",
+     "start": 2475.568,
+     "time": 24.248,
+     "reported_time": 24.054
+    },
+    {
+     "id": "q091",
+     "repeat": 3,
+     "status": "ok",
+     "start": 2476.596,
+     "time": 43.431,
+     "reported_time": 43.287
+    },
+    {
+     "id": "q080",
+     "repeat": 1,
+     "status": "ok",
+     "start": 2483.566,
+     "time": 49.037,
+     "reported_time": 48.618
+    },
+    {
+     "id": "q079",
+     "repeat": 2,
+     "status": "ok",
+     "start": 2499.816,
+     "time": 126.91,
+     "reported_time": 126.767
+    },
+    {
+     "id": "q017",
+     "repeat": 1,
+     "status": "wrong",
+     "start": 2520.027,
+     "time": 19.123,
+     "reported_time": 18.987,
+     "detail": "no match for the row [\"5\", \"http://vk.com/fee=ме\", \"204210\", \"3\"]",
+     "output": "-1\thttp://smeshariki.ru\t52247764\t1\n-1\thttps://go.mail/fold\t38596542\t2\n-1\thttp://video.yandex.\t17391626\t3\n0\thttp:%2F%2Fviewtopic\t2\t1\n0\thttp://kalininet_tv/\t2\t1\n0\thttp://love &clid=4&\t2\t1\n0\thttp://smeshariki.ru\t2\t1\n0\thttp://wildberries.r\t2\t1\n0\thttp://yandsearch?ut\t2\t1\n0\thttp://yurgid=6&sqi=\t2\t1\n0\thttps://good/blog/24\t2\t1\n0\thttps://google.com/u\t2\t1\n0\thttps://google.ru/im\t2\t1\n1\thttp://smeshariki.ru\t6666121\t1\n1\thttp:%2F%2Fviewtopic\t4113185\t2\n1\thttps://go.mail/fold\t3601568\t3\n2\thttp://smeshariki.ru\t13123656\t1\n2\thttp://tambov.irr.ru\t8255968\t2\n2\thttps://go.mail/fold\t7324327\t3\n3\thttp://tyutchiki&ei=\t8199470\t1\n3\thttp://omsk.mlsn.ru/\t8187377\t2\n3\thttp://sp-mamrostkov\t4439168\t3\n4\thttps://go.mail/fold\t541842\t1\n4\thttp://smeshariki.ru\t400565\t2\n4\thttp://video.yandex.\t273536\t3\n5\thttp://smeshariki.ru\t321160\t1\n5\thttps://go.mail/fold\t244179\t2\n5\thttp://vk.com/fee=м\t204210\t3\n6\thttp://smeshariki.ru\t18005\t1\n6\thttps://google.ru/fi\t8749\t2\n6\thttp://saint-peters=\t8743\t3\n7\thttp://video.yandex.\t464286\t1\n7\thttps://go.mail/fold\t402815\t2\n7\thttp://smeshariki.ru\t351834\t3\n8\thttps://go.mail/fold\t103707\t1\n8\thttp://roma.ru/yande\t26403\t2\n8\thttp://holodilnik.ru\t18917\t3\n9\thttp://autodoc.ru/pr\t26372\t1\n9\thttp://nevbrake.ru/t\t17139\t2\n9\thttp://bonprix.ru/ya\t15616\t3\n10\thttp://smeshariki.ru\t46850\t1\n10\thttp://yandsearch&ev\t28872\t2\n10\thttps://smeshariki\t26380\t3\n11\thttp://saint-peters-\t80882\t1\n11\thttp://saint-petersb\t27499\t2\n11\thttp://rihannetown/h\t26373\t3\n12\thttps://go.mail/fold\t54078\t1\n12\thttp://mysw.info/ima\t39531\t2\n12\thttp:%2F%2Fsc.chelov\t30609\t3\n13\thttp://yurgid=64602/\t58409\t1\n13\thttp://static.diary.\t26444\t2\n13\thttp://video.yandex.\t24991\t3\n15\thttps://go.mail/fold\t87708\t1\n15\thttp://smeshariki.ru\t36332\t2\n15\thttp://auto.ria.ua/s\t28408\t3\n"
+    },
+    {
+     "id": "q094",
+     "repeat": 2,
+     "status": "ok",
+     "start": 2532.604,
+     "time": 170.444,
+     "reported_time": 170.158
+    },
+    {
+     "id": "q091",
+     "repeat": 1,
+     "status": "ok",
+     "start": 2539.15,
+     "time": 63.767,
+     "reported_time": 63.633
+    },
+    {
+     "id": "q088",
+     "repeat": 1,
+     "status": "ok",
+     "start": 2566.196,
+     "time": 48.776,
+     "reported_time": 48.642
+    },
+    {
+     "id": "q029",
+     "repeat": 2,
+     "status": "ok",
+     "start": 2602.917,
+     "time": 36.309,
+     "reported_time": 36.029
+    },
+    {
+     "id": "q046",
+     "repeat": 1,
+     "status": "ok",
+     "start": 2614.972,
+     "time": 23.163,
+     "reported_time": 23.014
+    },
+    {
+     "id": "q093",
+     "repeat": 3,
+     "status": "ok",
+     "start": 2626.726,
+     "time": 26.746,
+     "reported_time": 26.518
+    },
+    {
+     "id": "q051",
+     "repeat": 1,
+     "status": "ok",
+     "start": 2638.136,
+     "time": 90.895,
+     "reported_time": 90.72
+    },
+    {
+     "id": "q071",
+     "repeat": 3,
+     "status": "ok",
+     "start": 2639.226,
+     "time": 88.052,
+     "reported_time": 87.852
+    },
+    {
+     "id": "q013",
+     "repeat": 2,
+     "status": "ok",
+     "start": 2653.472,
+     "time": 35.304,
+     "reported_time": 35.152
+    },
+    {
+     "id": "q049",
+     "repeat": 2,
+     "status": "ok",
+     "start": 2688.776,
+     "time": 43.943,
+     "reported_time": 43.813
+    },
+    {
+     "id": "q030",
+     "repeat": 3,
+     "status": "ok",
+     "start": 2703.049,
+     "time": 34.229,
+     "reported_time": 33.97
+    },
+    {
+     "id": "q070",
+     "repeat": 1,
+     "status": "ok",
+     "start": 2727.278,
+     "time": 34.136,
+     "reported_time": 33.941
+    },
+    {
+     "id": "q095",
+     "repeat": 1,
+     "status": "ok",
+     "start": 2729.031,
+     "time": 53.366,
+     "reported_time": 53.19
+    },
+    {
+     "id": "q025",
+     "repeat": 3,
+     "status": "ok",
+     "start": 2732.719,
+     "time": 57.632,
+     "reported_time": 57.404
+    },
+    {
+     "id": "q083",
+     "repeat": 2,
+     "status": "ok",
+     "start": 2737.278,
+     "time": 50.767,
+     "reported_time": 50.502
+    },
+    {
+     "id": "q054",
+     "repeat": 3,
+     "status": "ok",
+     "start": 2761.415,
+     "time": 85.623,
+     "reported_time": 85.482
+    },
+    {
+     "id": "q018",
+     "repeat": 3,
+     "status": "ok",
+     "start": 2782.397,
+     "time": 32.055,
+     "reported_time": 31.83
+    },
+    {
+     "id": "q099",
+     "repeat": 3,
+     "status": "ok",
+     "start": 2788.045,
+     "time": 47.957,
+     "reported_time": 47.778
+    },
+    {
+     "id": "q097",
+     "repeat": 2,
+     "status": "ok",
+     "start": 2790.352,
+     "time": 55.017,
+     "reported_time": 54.697
+    },
+    {
+     "id": "q059",
+     "repeat": 2,
+     "status": "ok",
+     "start": 2814.452,
+     "time": 131.316,
+     "reported_time": 130.994
+    },
+    {
+     "id": "q084",
+     "repeat": 1,
+     "status": "ok",
+     "start": 2836.001,
+     "time": 41.855,
+     "reported_time": 41.685
+    },
+    {
+     "id": "q072",
+     "repeat": 1,
+     "status": "ok",
+     "start": 2845.369,
+     "time": 75.751,
+     "reported_time": 75.595
+    },
+    {
+     "id": "q054",
+     "repeat": 1,
+     "status": "ok",
+     "start": 2847.038,
+     "time": 96.865,
+     "reported_time": 96.632
+    },
+    {
+     "id": "q009",
+     "repeat": 1,
+     "status": "ok",
+     "start": 2877.857,
+     "time": 120.082,
+     "reported_time": 119.924
+    },
+    {
+     "id": "q043",
+     "repeat": 1,
+     "status": "ok",
+     "start": 2921.121,
+     "time": 50.921,
+     "reported_time": 50.77
+    },
+    {
+     "id": "q017",
+     "repeat": 3,
+     "status": "wrong",
+     "start": 2943.904,
+     "time": 28.249,
+     "reported_time": 28.076,
+     "detail": "no match for the row [\"5\", \"http://vk.com/fee=ме\", \"204210\", \"3\"]"
+    },
+    {
+     "id": "q042",
+     "repeat": 3,
+     "status": "ok",
+     "start": 2945.768,
+     "time": 53.571,
+     "reported_time": 53.279
+    },
+    {
+     "id": "q082",
+     "repeat": 3,
+     "status": "ok",
+     "start": 2972.042,
+     "time": 84.242,
+     "reported_time": 84.034
+    },
+    {
+     "id": "q061",
+     "repeat": 3,
+     "status": "ok",
+     "start": 2972.153,
+     "time": 55.025,
+     "reported_time": 54.813
+    },
+    {
+     "id": "q027",
+     "repeat": 3,
+     "status": "ok",
+     "start": 2997.939,
+     "time": 241.939,
+     "reported_time": 241.804
+    },
+    {
+     "id": "q032",
+     "repeat": 3,
+     "status": "ok",
+     "start": 2999.34,
+     "time": 358.134,
+     "reported_time": 358.006
+    },
+    {
+     "id": "q006",
+     "repeat": 2,
+     "status": "ok",
+     "start": 3027.178,
+     "time": 85.08,
+     "reported_time": 84.895
+    },
+    {
+     "id": "q084",
+     "repeat": 3,
+     "status": "ok",
+     "start": 3056.284,
+     "time": 40.249,
+     "reported_time": 40.11
+    },
+    {
+     "id": "q039",
+     "repeat": 3,
+     "status": "ok",
+     "start": 3096.533,
+     "time": 56.31,
+     "reported_time": 56.179
+    },
+    {
+     "id": "q062",
+     "repeat": 1,
+     "status": "ok",
+     "start": 3112.259,
+     "time": 49.964,
+     "reported_time": 49.819
+    },
+    {
+     "id": "q067",
+     "repeat": 3,
+     "status": "ok",
+     "start": 3152.843,
+     "time": 26.437,
+     "reported_time": 26.284
+    },
+    {
+     "id": "q065",
+     "repeat": 2,
+     "status": "ok",
+     "start": 3162.223,
+     "time": 17.287,
+     "reported_time": 17.166
+    },
+    {
+     "id": "q030",
+     "repeat": 1,
+     "status": "ok",
+     "start": 3179.28,
+     "time": 24.156,
+     "reported_time": 24.021
+    },
+    {
+     "id": "q003",
+     "repeat": 3,
+     "status": "ok",
+     "start": 3179.51,
+     "time": 61.338,
+     "reported_time": 61.202
+    },
+    {
+     "id": "q015",
+     "repeat": 3,
+     "status": "ok",
+     "start": 3203.437,
+     "time": 31.07,
+     "reported_time": 30.916
+    },
+    {
+     "id": "q083",
+     "repeat": 3,
+     "status": "ok",
+     "start": 3234.507,
+     "time": 35.974,
+     "reported_time": 35.846
+    },
+    {
+     "id": "q061",
+     "repeat": 1,
+     "status": "ok",
+     "start": 3239.878,
+     "time": 51.449,
+     "reported_time": 51.257
+    },
+    {
+     "id": "q045",
+     "repeat": 1,
+     "status": "ok",
+     "start": 3240.849,
+     "time": 88.061,
+     "reported_time": 87.94
+    },
+    {
+     "id": "q040",
+     "repeat": 3,
+     "status": "ok",
+     "start": 3270.481,
+     "time": 28.326,
+     "reported_time": 28.139
+    },
+    {
+     "id": "q087",
+     "repeat": 2,
+     "status": "ok",
+     "start": 3291.327,
+     "time": 34.805,
+     "reported_time": 34.639
+    },
+    {
+     "id": "q043",
+     "repeat": 2,
+     "status": "ok",
+     "start": 3298.807,
+     "time": 48.287,
+     "reported_time": 48.135
+    },
+    {
+     "id": "q060",
+     "repeat": 3,
+     "status": "ok",
+     "start": 3326.132,
+     "time": 42.221,
+     "reported_time": 42.004
+    },
+    {
+     "id": "q038",
+     "repeat": 3,
+     "status": "ok",
+     "start": 3328.91,
+     "time": 38.938,
+     "reported_time": 38.78
+    },
+    {
+     "id": "q081",
+     "repeat": 1,
+     "status": "ok",
+     "start": 3347.094,
+     "time": 25.629,
+     "reported_time": 25.491
+    },
+    {
+     "id": "q048",
+     "repeat": 3,
+     "status": "ok",
+     "start": 3357.474,
+     "time": 86.327,
+     "reported_time": 86.205
+    },
+    {
+     "id": "q036",
+     "repeat": 1,
+     "status": "ok",
+     "start": 3367.848,
+     "time": 61.306,
+     "reported_time": 61.084
+    },
+    {
+     "id": "q090",
+     "repeat": 3,
+     "status": "ok",
+     "start": 3368.354,
+     "time": 67.756,
+     "reported_time": 67.631
+    },
+    {
+     "id": "q002",
+     "repeat": 3,
+     "status": "ok",
+     "start": 3372.723,
+     "time": 136.401,
+     "reported_time": 135.987
+    },
+    {
+     "id": "q090",
+     "repeat": 2,
+     "status": "ok",
+     "start": 3429.154,
+     "time": 28.222,
+     "reported_time": 27.997
+    },
+    {
+     "id": "q096",
+     "repeat": 2,
+     "status": "ok",
+     "start": 3436.11,
+     "time": 60.665,
+     "reported_time": 60.518
+    },
+    {
+     "id": "q036",
+     "repeat": 3,
+     "status": "ok",
+     "start": 3443.801,
+     "time": 18.506,
+     "reported_time": 18.346
+    },
+    {
+     "id": "q100",
+     "repeat": 3,
+     "status": "ok",
+     "start": 3457.376,
+     "time": 24.35,
+     "reported_time": 24.181
+    },
+    {
+     "id": "q082",
+     "repeat": 1,
+     "status": "ok",
+     "start": 3462.307,
+     "time": 87.118,
+     "reported_time": 86.971
+    },
+    {
+     "id": "q043",
+     "repeat": 3,
+     "status": "ok",
+     "start": 3481.726,
+     "time": 43.131,
+     "reported_time": 42.995
+    },
+    {
+     "id": "q075",
+     "repeat": 2,
+     "status": "ok",
+     "start": 3496.776,
+     "time": 21.21,
+     "reported_time": 21.031
+    },
+    {
+     "id": "q065",
+     "repeat": 3,
+     "status": "ok",
+     "start": 3509.125,
+     "time": 51.886,
+     "reported_time": 51.579
+    },
+    {
+     "id": "q020",
+     "repeat": 3,
+     "status": "error",
+     "start": 3517.986,
+     "time": 397.679,
+     "reported_time": null,
+     "detail": "sage=\"Query exceeded per-node user memory limit of 87GB [Allocated: 86.94GB, Delta: 304.04MB (HashAggregationOperator), Top Consumers: {MarkDistinctOperator=58.04GB, HashAggregationOperator=28.90GB, InMemoryHashAggregationBuilder=160.53MB}, Details: [{\"taskId\":\"2.0.0\",\"reservation\":\"58.22GB\",\"topCon"
+    },
+    {
+     "id": "q006",
+     "repeat": 3,
+     "status": "ok",
+     "start": 3524.857,
+     "time": 106.728,
+     "reported_time": 106.603
+    },
+    {
+     "id": "q073",
+     "repeat": 2,
+     "status": "ok",
+     "start": 3549.425,
+     "time": 103.269,
+     "reported_time": 103.143
+    },
+    {
+     "id": "q068",
+     "repeat": 2,
+     "status": "ok",
+     "start": 3561.011,
+     "time": 88.113,
+     "reported_time": 87.99
+    },
+    {
+     "id": "q050",
+     "repeat": 1,
+     "status": "ok",
+     "start": 3631.585,
+     "time": 39.822,
+     "reported_time": 39.699
+    },
+    {
+     "id": "q089",
+     "repeat": 1,
+     "status": "ok",
+     "start": 3649.124,
+     "time": 40.366,
+     "reported_time": 40.227
+    },
+    {
+     "id": "q077",
+     "repeat": 1,
+     "status": "ok",
+     "start": 3652.694,
+     "time": 48.771,
+     "reported_time": 48.627
+    },
+    {
+     "id": "q002",
+     "repeat": 2,
+     "status": "ok",
+     "start": 3671.407,
+     "time": 136.488,
+     "reported_time": 136.308
+    },
+    {
+     "id": "q015",
+     "repeat": 1,
+     "status": "ok",
+     "start": 3689.491,
+     "time": 100.592,
+     "reported_time": 100.452
+    },
+    {
+     "id": "q009",
+     "repeat": 2,
+     "status": "ok",
+     "start": 3701.466,
+     "time": 158.698,
+     "reported_time": 158.572
+    },
+    {
+     "id": "q009",
+     "repeat": 3,
+     "status": "ok",
+     "start": 3790.083,
+     "time": 139.774,
+     "reported_time": 139.589
+    },
+    {
+     "id": "q074",
+     "repeat": 3,
+     "status": "ok",
+     "start": 3807.895,
+     "time": 105.423,
+     "reported_time": 105.171
+    },
+    {
+     "id": "q004",
+     "repeat": 1,
+     "status": "ok",
+     "start": 3860.164,
+     "time": 77.895,
+     "reported_time": 77.768
+    },
+    {
+     "id": "q023",
+     "repeat": 2,
+     "status": "ok",
+     "start": 3913.318,
+     "time": 30.82,
+     "reported_time": 30.684
+    },
+    {
+     "id": "q027",
+     "repeat": 1,
+     "status": "ok",
+     "start": 3918.038,
+     "time": 324.364,
+     "reported_time": 324.223
+    },
+    {
+     "id": "q063",
+     "repeat": 3,
+     "status": "ok",
+     "start": 3929.857,
+     "time": 29.727,
+     "reported_time": 29.514
+    },
+    {
+     "id": "q078",
+     "repeat": 2,
+     "status": "ok",
+     "start": 3938.059,
+     "time": 23.882,
+     "reported_time": 23.681
+    },
+    {
+     "id": "q088",
+     "repeat": 2,
+     "status": "ok",
+     "start": 3944.138,
+     "time": 33.584,
+     "reported_time": 33.434
+    },
+    {
+     "id": "q005",
+     "repeat": 2,
+     "status": "ok",
+     "start": 3959.585,
+     "time": 37.551,
+     "reported_time": 37.36
+    },
+    {
+     "id": "q001",
+     "repeat": 3,
+     "status": "ok",
+     "start": 3961.941,
+     "time": 34.907,
+     "reported_time": 34.71
+    },
+    {
+     "id": "q078",
+     "repeat": 1,
+     "status": "ok",
+     "start": 3977.722,
+     "time": 21.906,
+     "reported_time": 21.734
+    },
+    {
+     "id": "q056",
+     "repeat": 1,
+     "status": "ok",
+     "start": 3996.849,
+     "time": 50.88,
+     "reported_time": 50.701
+    },
+    {
+     "id": "q073",
+     "repeat": 1,
+     "status": "ok",
+     "start": 3997.136,
+     "time": 74.941,
+     "reported_time": 74.558
+    },
+    {
+     "id": "q033",
+     "repeat": 1,
+     "status": "ok",
+     "start": 3999.629,
+     "time": 57.593,
+     "reported_time": 57.291
+    },
+    {
+     "id": "q017",
+     "repeat": 2,
+     "status": "wrong",
+     "start": 4047.73,
+     "time": 28.747,
+     "reported_time": 28.584,
+     "detail": "no match for the row [\"5\", \"http://vk.com/fee=ме\", \"204210\", \"3\"]"
+    },
+    {
+     "id": "q075",
+     "repeat": 3,
+     "status": "ok",
+     "start": 4057.222,
+     "time": 38.421,
+     "reported_time": 38.134
+    },
+    {
+     "id": "q012",
+     "repeat": 3,
+     "status": "ok",
+     "start": 4072.077,
+     "time": 103.409,
+     "reported_time": 103.229
+    },
+    {
+     "id": "q075",
+     "repeat": 1,
+     "status": "ok",
+     "start": 4076.477,
+     "time": 39.337,
+     "reported_time": 39.012
+    },
+    {
+     "id": "q029",
+     "repeat": 3,
+     "status": "ok",
+     "start": 4095.643,
+     "time": 49.175,
+     "reported_time": 48.989
+    },
+    {
+     "id": "q020",
+     "repeat": 1,
+     "status": "error",
+     "start": 4115.814,
+     "time": 420.786,
+     "reported_time": null,
+     "detail": "ory limit of 87GB [Allocated: 86.87GB, Delta: 304.04MB (HashAggregationOperator), Top Consumers: {MarkDistinctOperator=57.10GB, HashAggregationOperator=29.76GB, InMemoryHashAggregationBuilder=134.98MB}, Details: [{\"taskId\":\"2.0.0\",\"reservation\":\"57.25GB\",\"topConsumers\":[{\"type\":\"MarkDistinctOperator"
+    },
+    {
+     "id": "q008",
+     "repeat": 2,
+     "status": "ok",
+     "start": 4144.818,
+     "time": 135.812,
+     "reported_time": 135.668
+    },
+    {
+     "id": "q008",
+     "repeat": 3,
+     "status": "ok",
+     "start": 4175.486,
+     "time": 138.165,
+     "reported_time": 138.011
+    },
+    {
+     "id": "q084",
+     "repeat": 2,
+     "status": "ok",
+     "start": 4242.402,
+     "time": 65.299,
+     "reported_time": 65.177
+    },
+    {
+     "id": "q007",
+     "repeat": 1,
+     "status": "ok",
+     "start": 4280.63,
+     "time": 164.143,
+     "reported_time": 163.989
+    },
+    {
+     "id": "q013",
+     "repeat": 3,
+     "status": "ok",
+     "start": 4307.701,
+     "time": 77.377,
+     "reported_time": 77.21
+    },
+    {
+     "id": "q055",
+     "repeat": 2,
+     "status": "ok",
+     "start": 4313.651,
+     "time": 125.523,
+     "reported_time": 125.303
+    },
+    {
+     "id": "q080",
+     "repeat": 3,
+     "status": "ok",
+     "start": 4385.078,
+     "time": 54.626,
+     "reported_time": 54.462
+    },
+    {
+     "id": "q010",
+     "repeat": 2,
+     "status": "ok",
+     "start": 4439.174,
+     "time": 99.077,
+     "reported_time": 98.925
+    },
+    {
+     "id": "q038",
+     "repeat": 2,
+     "status": "ok",
+     "start": 4439.705,
+     "time": 28.909,
+     "reported_time": 28.68
+    },
+    {
+     "id": "q064",
+     "repeat": 3,
+     "status": "ok",
+     "start": 4444.773,
+     "time": 35.881,
+     "reported_time": 35.657
+    },
+    {
+     "id": "q100",
+     "repeat": 2,
+     "status": "ok",
+     "start": 4468.614,
+     "time": 26.27,
+     "reported_time": 26.142
+    },
+    {
+     "id": "q076",
+     "repeat": 1,
+     "status": "ok",
+     "start": 4480.654,
+     "time": 17.984,
+     "reported_time": 17.839
+    },
+    {
+     "id": "q077",
+     "repeat": 3,
+     "status": "ok",
+     "start": 4494.883,
+     "time": 23.768,
+     "reported_time": 23.583
+    },
+    {
+     "id": "q044",
+     "repeat": 2,
+     "status": "ok",
+     "start": 4498.638,
+     "time": 65.902,
+     "reported_time": 65.691
+    },
+    {
+     "id": "q045",
+     "repeat": 3,
+     "status": "ok",
+     "start": 4518.651,
+     "time": 49.113,
+     "reported_time": 48.97
+    },
+    {
+     "id": "q068",
+     "repeat": 1,
+     "status": "ok",
+     "start": 4536.868,
+     "time": 27.303,
+     "reported_time": 27.139
+    },
+    {
+     "id": "q033",
+     "repeat": 3,
+     "status": "ok",
+     "start": 4538.252,
+     "time": 31.297,
+     "reported_time": 31.167
+    },
+    {
+     "id": "q056",
+     "repeat": 3,
+     "status": "ok",
+     "start": 4564.171,
+     "time": 26.757,
+     "reported_time": 26.637
+    },
+    {
+     "id": "q044",
+     "repeat": 1,
+     "status": "ok",
+     "start": 4564.54,
+     "time": 67.2,
+     "reported_time": 67.08
+    },
+    {
+     "id": "q063",
+     "repeat": 1,
+     "status": "ok",
+     "start": 4567.765,
+     "time": 28.446,
+     "reported_time": 28.32
+    },
+    {
+     "id": "q042",
+     "repeat": 2,
+     "status": "ok",
+     "start": 4569.549,
+     "time": 69.661,
+     "reported_time": 69.52
+    },
+    {
+     "id": "q012",
+     "repeat": 2,
+     "status": "ok",
+     "start": 4590.927,
+     "time": 84.765,
+     "reported_time": 84.483
+    },
+    {
+     "id": "q070",
+     "repeat": 2,
+     "status": "ok",
+     "start": 4596.211,
+     "time": 23.769,
+     "reported_time": 23.632
+    },
+    {
+     "id": "q089",
+     "repeat": 3,
+     "status": "ok",
+     "start": 4619.98,
+     "time": 40.529,
+     "reported_time": 40.344
+    },
+    {
+     "id": "q094",
+     "repeat": 1,
+     "status": "ok",
+     "start": 4631.74,
+     "time": 112.209,
+     "reported_time": 112.064
+    },
+    {
+     "id": "q048",
+     "repeat": 2,
+     "status": "ok",
+     "start": 4639.21,
+     "time": 57.917,
+     "reported_time": 57.759
+    },
+    {
+     "id": "q080",
+     "repeat": 2,
+     "status": "ok",
+     "start": 4660.509,
+     "time": 42.803,
+     "reported_time": 42.589
+    },
+    {
+     "id": "q028",
+     "repeat": 3,
+     "status": "ok",
+     "start": 4675.692,
+     "time": 245.767,
+     "reported_time": 245.563
+    },
+    {
+     "id": "q037",
+     "repeat": 2,
+     "status": "ok",
+     "start": 4697.127,
+     "time": 230.916,
+     "reported_time": 230.743
+    },
+    {
+     "id": "q041",
+     "repeat": 2,
+     "status": "ok",
+     "start": 4703.312,
+     "time": 22.351,
+     "reported_time": 22.011
+    },
+    {
+     "id": "q041",
+     "repeat": 1,
+     "status": "ok",
+     "start": 4725.663,
+     "time": 18.357,
+     "reported_time": 18.219
+    },
+    {
+     "id": "q018",
+     "repeat": 1,
+     "status": "ok",
+     "start": 4743.949,
+     "time": 26.228,
+     "reported_time": 26.108
+    },
+    {
+     "id": "q092",
+     "repeat": 3,
+     "status": "ok",
+     "start": 4744.021,
+     "time": 11.071,
+     "reported_time": 10.943
+    },
+    {
+     "id": "q006",
+     "repeat": 1,
+     "status": "ok",
+     "start": 4755.092,
+     "time": 40.076,
+     "reported_time": 39.945
+    },
+    {
+     "id": "q095",
+     "repeat": 2,
+     "status": "ok",
+     "start": 4770.178,
+     "time": 24.646,
+     "reported_time": 24.524
+    },
+    {
+     "id": "q010",
+     "repeat": 1,
+     "status": "ok",
+     "start": 4794.825,
+     "time": 54.209,
+     "reported_time": 54.079
+    },
+    {
+     "id": "q036",
+     "repeat": 2,
+     "status": "ok",
+     "start": 4795.168,
+     "time": 30.801,
+     "reported_time": 30.666
+    },
+    {
+     "id": "q005",
+     "repeat": 1,
+     "status": "ok",
+     "start": 4825.969,
+     "time": 20.38,
+     "reported_time": 20.254
+    },
+    {
+     "id": "q019",
+     "repeat": 2,
+     "status": "ok",
+     "start": 4846.349,
+     "time": 35.094,
+     "reported_time": 34.969
+    },
+    {
+     "id": "q097",
+     "repeat": 3,
+     "status": "ok",
+     "start": 4849.034,
+     "time": 44.493,
+     "reported_time": 44.348
+    },
+    {
+     "id": "q099",
+     "repeat": 2,
+     "status": "ok",
+     "start": 4881.443,
+     "time": 29.248,
+     "reported_time": 29.098
+    },
+    {
+     "id": "q052",
+     "repeat": 2,
+     "status": "ok",
+     "start": 4893.527,
+     "time": 56.277,
+     "reported_time": 56.126
+    },
+    {
+     "id": "q051",
+     "repeat": 3,
+     "status": "ok",
+     "start": 4910.691,
+     "time": 73.723,
+     "reported_time": 73.584
+    },
+    {
+     "id": "q004",
+     "repeat": 2,
+     "status": "ok",
+     "start": 4921.46,
+     "time": 60.416,
+     "reported_time": 60.225
+    },
+    {
+     "id": "q052",
+     "repeat": 1,
+     "status": "ok",
+     "start": 4928.043,
+     "time": 78.286,
+     "reported_time": 78.051
+    },
+    {
+     "id": "q026",
+     "repeat": 2,
+     "status": "ok",
+     "start": 4949.804,
+     "time": 32.553,
+     "reported_time": 32.408
+    },
+    {
+     "id": "q067",
+     "repeat": 1,
+     "status": "ok",
+     "start": 4981.876,
+     "time": 41.351,
+     "reported_time": 41.215
+    },
+    {
+     "id": "q079",
+     "repeat": 3,
+     "status": "ok",
+     "start": 4982.357,
+     "time": 99.552,
+     "reported_time": 99.249
+    },
+    {
+     "id": "q011",
+     "repeat": 3,
+     "status": "ok",
+     "start": 4984.414,
+     "time": 37.557,
+     "reported_time": 37.431
+    },
+    {
+     "id": "q023",
+     "repeat": 1,
+     "status": "ok",
+     "start": 5006.329,
+     "time": 40.359,
+     "reported_time": 40.187
+    },
+    {
+     "id": "q076",
+     "repeat": 2,
+     "status": "ok",
+     "start": 5021.972,
+     "time": 23.673,
+     "reported_time": 23.551
+    },
+    {
+     "id": "q076",
+     "repeat": 3,
+     "status": "ok",
+     "start": 5023.228,
+     "time": 32.786,
+     "reported_time": 32.646
+    },
+    {
+     "id": "q027",
+     "repeat": 2,
+     "status": "ok",
+     "start": 5045.645,
+     "time": 318.253,
+     "reported_time": 318.13
+    },
+    {
+     "id": "q045",
+     "repeat": 2,
+     "status": "ok",
+     "start": 5046.688,
+     "time": 42.827,
+     "reported_time": 42.66
+    },
+    {
+     "id": "q071",
+     "repeat": 2,
+     "status": "ok",
+     "start": 5056.014,
+     "time": 85.089,
+     "reported_time": 84.921
+    },
+    {
+     "id": "q059",
+     "repeat": 3,
+     "status": "ok",
+     "start": 5081.909,
+     "time": 99.288,
+     "reported_time": 99.155
+    },
+    {
+     "id": "q028",
+     "repeat": 1,
+     "status": "ok",
+     "start": 5089.515,
+     "time": 316.481,
+     "reported_time": 316.353
+    },
+    {
+     "id": "q025",
+     "repeat": 2,
+     "status": "ok",
+     "start": 5141.103,
+     "time": 40.29,
+     "reported_time": 40.144
+    },
+    {
+     "id": "q024",
+     "repeat": 3,
+     "status": "ok",
+     "start": 5181.197,
+     "time": 104.004,
+     "reported_time": 103.868
+    },
+    {
+     "id": "q065",
+     "repeat": 1,
+     "status": "ok",
+     "start": 5181.393,
+     "time": 30.854,
+     "reported_time": 30.729
+    },
+    {
+     "id": "q046",
+     "repeat": 2,
+     "status": "ok",
+     "start": 5212.247,
+     "time": 29.926,
+     "reported_time": 29.785
+    },
+    {
+     "id": "q022",
+     "repeat": 2,
+     "status": "ok",
+     "start": 5242.173,
+     "time": 45.045,
+     "reported_time": 44.898
+    },
+    {
+     "id": "q068",
+     "repeat": 3,
+     "status": "ok",
+     "start": 5285.201,
+     "time": 29.212,
+     "reported_time": 29.076
+    },
+    {
+     "id": "q099",
+     "repeat": 1,
+     "status": "ok",
+     "start": 5287.218,
+     "time": 32.747,
+     "reported_time": 32.62
+    },
+    {
+     "id": "q039",
+     "repeat": 2,
+     "status": "ok",
+     "start": 5314.413,
+     "time": 53.46,
+     "reported_time": 53.328
+    },
+    {
+     "id": "q046",
+     "repeat": 3,
+     "status": "ok",
+     "start": 5319.966,
+     "time": 18.445,
+     "reported_time": 18.323
+    },
+    {
+     "id": "q057",
+     "repeat": 1,
+     "status": "ok",
+     "start": 5338.411,
+     "time": 25.941,
+     "reported_time": 25.806
+    }
+   ]
   }
  ],
  "missing": [
@@ -7052,11 +9994,6 @@
    "directory": "duckdb-iceberg",
    "machine": "c6a.metal",
    "error": "IO Error: S3 upload request for \"s3://warehouse/clickbench/hits/data/01a277b1-bc09-7d43-aec0-354c56b6e863.parquet\" could not be completed: Timeout was reached (retry quota for 'http://127.0.0.1:8333' exhausted: requests to this host keep failing)"
-  },
-  {
-   "directory": "presto-iceberg",
-   "machine": null,
-   "error": "no result and no log yet"
   }
  ],
  "production": [
@@ -7087,10 +10024,10 @@
    "restarts": 0,
    "crashed": 0,
    "timeouts": 2,
-   "random_gap": 4.179990699675791,
+   "random_gap": 4.349240012632325,
    "standard_gap": 7.02732899870553,
    "standard_date": "2026-12-12",
-   "widening": 0.5948192692338393,
+   "widening": 0.6189037134071107,
    "passes": false,
    "reasons": [
     "2 executions hit the timeout of 600 s"
@@ -7098,6 +10035,25 @@
    "challenger_passes": true,
    "challenger_reasons": [],
    "level": "challenger",
+   "demote": false
+  },
+  {
+   "machine": "c6a.metal",
+   "directory": "presto-iceberg",
+   "category": "challenger",
+   "baseline": "clickhouse-iceberg",
+   "restarts": 0,
+   "crashed": 0,
+   "timeouts": 0,
+   "random_gap": 9.492057065864643,
+   "standard_gap": 10.884131554691894,
+   "standard_date": "2026-11-09",
+   "widening": 0.8721005454746492,
+   "passes": true,
+   "reasons": [],
+   "challenger_passes": true,
+   "challenger_reasons": [],
+   "level": "production",
    "demote": false
   },
   {
