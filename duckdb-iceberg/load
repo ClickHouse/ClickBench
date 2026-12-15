@@ -1,6 +1,17 @@
 #!/bin/bash
 # Creates the Iceberg table through the REST catalog and writes the dataset
-# into it with a single INSERT with the default settings.
+# into it with a single INSERT.
+#
+# With the default settings, DuckDB is not capable of loading 1 billion rows
+# into an Iceberg table: the statement fails with "IO Error: S3 upload request
+# ... could not be completed: Timeout was reached"
+# (https://github.com/ClickHouse/ClickBench/issues/4221). Its HTTP client gives
+# up on a request that makes no progress for 30 seconds (http_timeout), and
+# during this load the storage does not take the data for about a minute,
+# more than once: DuckDB reads the source files with the whole throughput of
+# the disk, and nothing is left for the writes of the storage. To get any
+# result from it, we have to apply a workaround: a longer timeout. The
+# statement and the files it writes stay the same.
 set -e
 
 ../lib/iceberg/prepare
@@ -9,6 +20,7 @@ source ../lib/iceberg/env.sh
 # -no-agent: keep the plain CLI output; see ../duckdb/query.
 {
     ../lib/iceberg/substitute < attach.sql
+    echo "SET http_timeout = 600;"
     cat create.sql insert.sql
 } | duckdb -no-agent -init /dev/null -bail
 
