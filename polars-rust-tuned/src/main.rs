@@ -282,7 +282,7 @@ fn run_query(q_id: usize, lf: LazyFrame) -> PolarsResult<String> {
         23 => {
             let df = lf.filter(
                 col("Title").str().contains(lit("Google"), false)
-                    .and(col("URL").str().contains(lit(".google."), true).not())
+                    .and(col("URL").str().contains_literal(lit(".google.")).not())
                     .and(col("SearchPhrase").neq(lit("")))
             )
             .group_by([col("SearchPhrase")])
