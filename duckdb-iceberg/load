@@ -2,12 +2,14 @@
 # Creates the Iceberg table through the REST catalog and writes the dataset
 # into it with the default settings.
 #
-# DuckDB is not capable of loading 1 billion rows in a single INSERT: the
-# statement fails with "IO Error: S3 upload request ... could not be
-# completed: Timeout was reached". To get any result from it, we have to
-# apply a workaround: the files go in groups of at most 16 GiB, a series of
-# INSERTs, one per group. The original dataset is 13.7 GiB, a single group,
-# so it is still written with the single INSERT of insert.sql.
+# DuckDB is not capable of loading 1 billion rows into an Iceberg table in a
+# single INSERT: with the default settings, the statement fails with "IO
+# Error: S3 upload request ... could not be completed: Timeout was reached"
+# (https://github.com/ClickHouse/ClickBench/issues/4221). To get any result
+# from it, we have to apply a workaround: the files go in groups of at most
+# 16 GiB, a series of INSERTs, one per group. The original dataset is
+# 13.7 GiB, a single group, so it is still written with the single INSERT of
+# insert.sql.
 set -e
 
 ../lib/iceberg/prepare
