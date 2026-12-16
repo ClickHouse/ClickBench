@@ -20,7 +20,7 @@ if [ -n "$ssh_pubkey_b64" ]; then
     chmod 600 /home/ubuntu/.ssh/authorized_keys
 fi
 
-# Elapsed time off the monotonic /proc/uptime: the benchmark runs under a
+# Elapsed time off the monotonic /proc/uptime: the systems run under a
 # displaced wall clock (see the time-travel section), which breaks $SECONDS.
 UPTIME_START="$(cut -d. -f1 /proc/uptime)"
 elapsed() { echo $(( $(cut -d. -f1 /proc/uptime) - UPTIME_START )); }
@@ -35,7 +35,7 @@ trace() {
     printf 'timeseries-trace %s %s %s\n' "$(hostname)" "$(date -u +%FT%TZ)" "$*" \
         | curl -sS -m 10 "$RESULTS_URL" --data-binary @- || true
 }
-trap 'rc=$?; {
+trap 'rc=$?; type bench_clock_real >/dev/null 2>&1 && bench_clock_real; {
     printf "timeseries-trace %s %s EXIT rc=%s; cloud-init log tail:\n" "$(hostname)" "$(date -u +%FT%TZ)" "$rc"
     tail -c 900000 /var/log/cloud-init-output.log 2>/dev/null
     } | curl -sS -m 30 "$RESULTS_URL" --data-binary @- || true' EXIT
@@ -112,8 +112,7 @@ adapter_versions='@adapter_versions@'
 
 # The clickhouse adapters look for .bin/clickhouse first (see their
 # benchmark.sh). Fetch current master unless the run excludes the clickhouse
-# systems. It is fetched before time travel, while TLS certificates are still
-# valid.
+# systems.
 download_url=""
 if [ -z "$systems" ] || grep -q clickhouse <<< "$systems"; then
     case "$(uname -m)" in
@@ -157,10 +156,10 @@ if [ -n "$download_url" ]; then
     trace "binary downloaded"
 fi
 
-# Pre-build the Go loader while the clock is still real: the first build
-# downloads the toolchain pinned by loadgen/go.mod plus module dependencies,
-# which needs working TLS. The adapters' unconditional rebuild during the run
-# then hits warm caches and stays offline.
+# Pre-build the Go loader under the real clock: the first build downloads the
+# toolchain pinned by loadgen/go.mod plus module dependencies, which needs
+# working TLS. The adapters' unconditional rebuild, which runs under time
+# travel, then hits warm caches and stays offline.
 (cd loadgen && go build -o loadgen .)
 trace "loadgen prebuilt"
 
@@ -191,44 +190,55 @@ if [ -n "$adapter_versions" ]; then
 fi
 
 # --- Time travel --------------------------------------------------------------
-# Run the benchmark with the machine clock moved back to the dataset's native
+# Each system runs with the machine clock moved back to the dataset's native
 # window (which ends just before 2024-01-31T00:00:00Z) and BENCH_TIME_SHIFT_S=0:
 # every system then stores the manifest timestamps verbatim, so kept data and
 # query-only reruns need no shift bookkeeping. 00:05:00 reproduces the
 # now-300s window landing that run.sh would otherwise compute.
 #
-# The clock is never restored — the instance shuts down at the end. With keep=0
-# that terminates the instance. With keep=1 it stops. From 2024 every TLS
-# certificate looks "not yet valid", which would break the adapters' pinned
-# release downloads, the traces, and the result/log shipping. All of that goes
-# through curl, so ~/.curlrc carries `insecure` for the rest of the machine's
-# life. GNU timeout arms a relative timer, which a clock step does not affect;
-# $SECONDS is wall-clock-based and does not survive the jump, so elapsed()
-# (defined at the top) measures off /proc/uptime instead.
+# The clock is in 2024 only while a system runs (lib/bench_clock.sh): run.sh
+# moves it back right before each adapter, so every system starts at the same
+# instant, and puts the real time back right after. The adapters' release
+# downloads run under the real time too (bench_with_real_clock), so every
+# download, trace and result upload checks TLS certificates. The real time is
+# computed from /proc/uptime, not NTP; time sync stays off until run.sh is done
+# so that nothing slews the clock in between. GNU timeout arms a relative
+# timer, which a clock step does not affect; $SECONDS is wall-clock-based and
+# does not survive the jumps, so elapsed() (defined at the top) measures off
+# /proc/uptime instead.
 
 # Results are filed under the real date, not 20240131.
 BENCH_RUN_DATE="$(date -u +%Y%m%d)"
 export BENCH_RUN_DATE
 
-trace "starting run.sh: systems=${systems:-<default league>} size=$size machine=$BENCH_MACHINE"
-
-printf 'insecure\n' > "$HOME/.curlrc"
+# shellcheck source=lib/bench_clock.sh
+source ./lib/bench_clock.sh
 timedatectl set-ntp false || true
 systemctl disable --now chrony chronyd 2>/dev/null || true
-if date -u -s '2024-01-31 00:05:00'; then
+bench_clock_init "$(date -u -d '2024-01-31 00:05:00' +%s)"
+# Probe that the clock can be moved and put back before any system starts.
+if bench_clock_travel && bench_clock_travelling && bench_clock_real && ! bench_clock_travelling; then
     export BENCH_TIME_SHIFT_S=0
-    export BENCH_TIME_TRAVEL=1
 else
     # Automated runs must time-travel: falling back to a near-now shift would
     # publish results measured under a different time posture that are not
     # comparable to the time-traveled boards (see lib/run_diff.py). Abort the
     # run instead of producing them.
-    trace "FATAL: time travel required but 'date -s' was rejected; aborting the run"
+    bench_clock_real || true
+    trace "FATAL: time travel required but the clock could not be moved; aborting the run"
     exit 1
 fi
 
+trace "starting run.sh: systems=${systems:-<default league>} size=$size machine=$BENCH_MACHINE"
+
 timeout @timeout@ ./run.sh 2>&1 | tee -a log
-trace "run.sh finished rc=${PIPESTATUS[0]} after $(elapsed)s"
+run_rc=${PIPESTATUS[0]}
+# run.sh puts the real time back on exit; make sure of it after a timeout too,
+# then turn time sync back on (a keep=1 instance boots again later).
+bench_clock_real || true
+systemctl enable --now chrony 2>/dev/null || true
+timedatectl set-ntp true 2>/dev/null || true
+trace "run.sh finished rc=${run_rc} after $(elapsed)s"
 
 echo "Total time: $(elapsed)" | tee -a log
 

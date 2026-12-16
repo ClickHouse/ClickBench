@@ -5,6 +5,9 @@
 # Every system runs as a native binary on a dedicated machine and gets the
 # whole machine. There are no container layers and no CPU / memory caps.
 
+# shellcheck source=lib/bench_clock.sh
+source "$(dirname "${BASH_SOURCE[0]}")/bench_clock.sh"
+
 bench_host_cpus() {
   local n
   n="$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)"
@@ -216,12 +219,15 @@ bench_bin_dir() {
 
 bench_fetch_file() {
   # bench_fetch_file <url> <dest-basename>: download a raw binary (cached).
+  # The fetch helpers download under the real time (bench_with_real_clock), so
+  # TLS certificates verify even when the adapter runs under time travel; every
+  # adapter fetches before it starts its servers.
   local url="$1" dest
   dest="$(bench_bin_dir)/$2"
   if [[ ! -x "$dest" ]]; then
     mkdir -p "$(dirname "$dest")"
     echo "[bench] fetching $url" >&2
-    curl -fsSL --retry 5 --retry-delay 5 -o "$dest.part" "$url"
+    bench_with_real_clock curl -fsSL --retry 5 --retry-delay 5 -o "$dest.part" "$url"
     chmod +x "$dest.part"
     mv "$dest.part" "$dest"
   fi
@@ -237,7 +243,7 @@ bench_fetch_tarball_binary() {
     mkdir -p "$(dirname "$dest")"
     tmp="$(mktemp -d)"
     echo "[bench] fetching $url" >&2
-    curl -fsSL --retry 5 --retry-delay 5 -o "$tmp/pkg.tar.gz" "$url"
+    bench_with_real_clock curl -fsSL --retry 5 --retry-delay 5 -o "$tmp/pkg.tar.gz" "$url"
     tar -xzf "$tmp/pkg.tar.gz" -C "$tmp" "$member"
     chmod +x "$tmp/$member"
     mv "$tmp/$member" "$dest"
@@ -257,7 +263,7 @@ bench_fetch_tarball_tree() {
     mkdir -p "$(bench_bin_dir)"
     tmp="$(mktemp -d)"
     echo "[bench] fetching $url" >&2
-    curl -fsSL --retry 5 --retry-delay 5 -o "$tmp/pkg.tar.gz" "$url"
+    bench_with_real_clock curl -fsSL --retry 5 --retry-delay 5 -o "$tmp/pkg.tar.gz" "$url"
     tar -xzf "$tmp/pkg.tar.gz" -C "$tmp"
     if [[ ! -d "$tmp/$top" ]]; then
       echo "ERROR: tarball did not contain expected top-level dir $top" >&2
