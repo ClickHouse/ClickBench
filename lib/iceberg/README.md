@@ -40,7 +40,7 @@ On the website, these entries have the storage kind `Iceberg`.
    restarts the system and drops its caches, including any local cache of the
    remote objects; the storage itself is not restarted.
 
-One entry deviates from rule 3, as a workaround of a failure:
+Two entries deviate from rule 3, as a workaround of a failure:
 
 - `trino-iceberg`: Trino is not capable of loading 1 billion rows in a single
   `INSERT`. With the default settings, the statement fails with `Query exceeded
@@ -49,6 +49,13 @@ One entry deviates from rule 3, as a workaround of a failure:
   result from it, its `load` writes the files in groups of at most 16 GiB, a
   series of `INSERT`s, one per group. The original dataset (13.7 GiB) is a
   single group, so it is still written with a single `INSERT`.
+- `duckdb-iceberg`: DuckDB is not capable of loading 1 billion rows into an
+  Iceberg table in a single `INSERT`. With the default settings, the statement
+  fails with `IO Error: S3 upload request ... could not be completed: Timeout
+  was reached`
+  ([#4221](https://github.com/ClickHouse/ClickBench/issues/4221)). To get any
+  result from it, its `load` does the same: groups of at most 16 GiB, a series
+  of `INSERT`s, and a single `INSERT` for the original dataset.
 
 ## Storage and catalog
 
@@ -115,7 +122,7 @@ Implemented:
 | Entry | Writer | Catalog access |
 |---|---|---|
 | `clickhouse-iceberg` | ClickHouse, `DataLakeCatalog` database, `CREATE TABLE` + `INSERT` | REST, OAuth2 |
-| `duckdb-iceberg` | DuckDB `iceberg` extension, `ATTACH ... (TYPE ICEBERG)`, `CREATE TABLE` + `INSERT` | REST, OAuth2 |
+| `duckdb-iceberg` | DuckDB `iceberg` extension, `ATTACH ... (TYPE ICEBERG)`, `CREATE TABLE` + `INSERT` (a series of `INSERT`s for a dataset over 16 GiB, see the rules) | REST, OAuth2 |
 | `spark-iceberg` | Spark 4.1 with the Iceberg runtime 1.12, `CREATE TABLE ... USING iceberg` + `INSERT` | REST, OAuth2 |
 | `trino-iceberg` | Trino Iceberg connector, `CREATE TABLE` + `INSERT` (a series of `INSERT`s for a dataset over 16 GiB, see the rules) | REST, OAuth2 |
 | `starrocks-iceberg` | StarRocks external Iceberg catalog, `CREATE TABLE` + `INSERT ... FROM FILES()` | REST, OAuth2 |
