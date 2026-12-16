@@ -117,17 +117,24 @@ MEM_FLAG=""
 # CH_TIMEOUT (seconds), when set, wraps the client in `timeout` so a hung/slow
 # query is given up after that long. Version-agnostic — no reliance on server-side
 # settings that old builds may lack. Left empty for load/version calls.
-# This alone does NOT end the query on the server: in `exec` mode `timeout`
-# terminates only the `docker exec` process, while the client inside the container
-# keeps its connection and the server runs the query to its end. run_query therefore
-# calls stop_timed_out_query after a timeout, see there.
-exec_client()    { sudo ${CH_TIMEOUT:+timeout ${CH_TIMEOUT}} docker exec -i -e HOME=/tmp -e TZ=UTC "${CONTAINER}" clickhouse client "$@"; }
-sidecar_client() { sudo ${CH_TIMEOUT:+timeout ${CH_TIMEOUT}} docker run --rm -i -e HOME=/tmp -e TZ=UTC \
+# This alone does NOT end the query on the server:
+#   * in `exec` mode `timeout` terminates only the `docker exec` process, while the
+#     client inside the container keeps its connection and the server runs the query
+#     to its end;
+#   * in `sidecar` mode `docker run` passes the TERM signal on to the client, which is
+#     the first process of its container and ignores it, so `timeout` would wait for
+#     the query to end by itself. Hence KILL after CH_KILL_AFTER more seconds
+#     (`timeout -k`): that ends `docker run` (exit code 137) and leaves the client
+#     and the query running.
+# run_query therefore calls stop_timed_out_query after a timeout, see there.
+CH_KILL_AFTER=10
+exec_client()    { sudo ${CH_TIMEOUT:+timeout -k ${CH_KILL_AFTER} ${CH_TIMEOUT}} docker exec -i -e HOME=/tmp -e TZ=UTC "${CONTAINER}" clickhouse client "$@"; }
+sidecar_client() { sudo ${CH_TIMEOUT:+timeout -k ${CH_KILL_AFTER} ${CH_TIMEOUT}} docker run --rm -i -e HOME=/tmp -e TZ=UTC \
                        -v /usr/share/zoneinfo:/usr/share/zoneinfo:ro \
                        --network "container:${CONTAINER}" "${CLIENT_IMAGE}" "$@"; }
 # local provider: the installed clickhouse client (on PATH after `clickhouse install`),
 # connecting to the host server over TCP.
-local_client()   { ${CH_TIMEOUT:+timeout ${CH_TIMEOUT}} env HOME=/tmp TZ=UTC clickhouse client "$@"; }
+local_client()   { ${CH_TIMEOUT:+timeout -k ${CH_KILL_AFTER} ${CH_TIMEOUT}} env HOME=/tmp TZ=UTC clickhouse client "$@"; }
 client() {
     case "${CLIENT_MODE}" in
         local)   local_client "$@" ;;
@@ -525,10 +532,12 @@ revive_server() {
 
 # Number of queries running on the server, not counting this probe. Prints nothing and
 # fails when it cannot be told: the oldest versions have no system.processes, and a server
-# that is out of memory or hung does not answer.
+# that is out of memory or hung does not answer. The probe is counted out inside the
+# aggregate function and not by WHERE: old versions return no row at all for an aggregate
+# over an empty set, which an idle server would then look like.
 running_queries() {
     local n
-    n=$(CH_TIMEOUT=20 client --query "SELECT count() FROM system.processes WHERE query NOT LIKE '%system.processes%'" </dev/null 2>/dev/null | tr -d '[:space:]\r')
+    n=$(CH_TIMEOUT=30 client --query "SELECT sum(query NOT LIKE '%system.processes%') FROM system.processes" </dev/null 2>/dev/null | tr -d '[:space:]\r')
     [[ "${n}" =~ ^[0-9]+$ ]] || return 1
     echo "${n}"
 }
@@ -556,14 +565,16 @@ kill_server() {
 #      user of the server, so that is the timed-out query).
 #   2. Wait up to QUERY_KILL_TIMEOUT seconds (default 60) for the server to have no
 #      running query.
-#   3. If a query is still there (a big join or sort can take long to cancel, and the
-#      versions before KILL QUERY cannot cancel at all), or if the version cannot list
-#      its queries, kill the server and start it again. Only the caches are lost, and
-#      the page cache is dropped before every query anyway.
+#   3. If a query is still there (a big join or sort can take long to cancel), if KILL
+#      QUERY failed (the versions before it cannot cancel at all), or if the version
+#      cannot list its queries, kill the server and start it again. Only the caches are
+#      lost, and the page cache is dropped before every query anyway.
 stop_timed_out_query() {
     local label="$1" limit="${QUERY_KILL_TIMEOUT:-60}" t0=${SECONDS} n=""
     if [ -n "${CAN_LIST_QUERIES}" ]; then
-        CH_TIMEOUT=20 client --query "KILL QUERY WHERE elapsed > 1" </dev/null >/dev/null 2>&1
+        # The versions before KILL QUERY fail the statement and have no way to cancel the
+        # query: then look once whether it has ended by itself, and do not wait for it.
+        CH_TIMEOUT=30 client --query "KILL QUERY WHERE elapsed > 1" </dev/null >/dev/null 2>&1 || limit=0
         while :; do
             if n=$(running_queries) && [ "${n}" = 0 ]; then
                 echo "${label}: the timed-out query is off the server after $((SECONDS - t0))s" >&2
