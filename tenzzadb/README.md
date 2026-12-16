@@ -12,7 +12,7 @@
 
 `./install` builds TenzzaDB from a pinned revision (`TQEX_REPO_REF`, overrideable via environment variable) and installs host build tools (`cmake`, `ninja-build`, Python venv), but **does not install GPU toolkits**:
 
-- **NVIDIA CUDA hosts**: Requires the CUDA toolkit (`nvcc`) and NVIDIA GPU driver preinstalled (for example, Ubuntu 24.04 with CUDA toolkit / DigitalOcean GPU Droplet / AWS Deep Learning Base AMI with CUDA).
+- **NVIDIA CUDA hosts**: Requires the CUDA toolkit (`nvcc`) and NVIDIA GPU driver preinstalled (for example, Ubuntu 24.04 with CUDA toolkit / DigitalOcean GPU Droplet / AWS Deep Learning Base AMI with CUDA). The toolkit is found in `/usr/local/cuda` when `nvcc` is not in `PATH` (for example, in a non-login shell on the AWS Deep Learning Base AMI).
 - **AMD ROCm hosts**: Requires ROCm (`hipcc`, e.g., `/opt/rocm`) and the AMD GPU driver preinstalled.
 
 ## Hardware Tested
@@ -42,6 +42,21 @@
   - **Hot Total (43Q, best of tries 2–3)**: `0.291 s` (`0.2908 s`, shifted geomean `6.38 ms`)
   - **Concurrent QPS (10 connections × 600 s)**: `323.280 QPS` (`concurrent_error_ratio = 0.000`)
 - **Correctness**: 43/43 double-pass verified against live stock DuckDB 1.3.0 via 3-stage tie-aware SQL oracle (`86/86` checks, `0` mismatches, `0` fallbacks, zero-LibTorch `libtqex_rocm_fast.so`).
+
+### AWS — NVIDIA L40S 48 GB (`g6e.4xlarge`)
+
+Independent reproduction, see https://github.com/ClickHouse/ClickBench/pull/4148#issuecomment-7733823257.
+
+- **Instance**: AWS `g6e.4xlarge` (`eu-central-1`), AMI "Deep Learning Base OSS Nvidia Driver GPU AMI (Ubuntu 24.04) 20261215"
+- **GPU**: 1× NVIDIA L40S 48 GB (`sm_89`, CUDA 13.5 / driver 620.70.10)
+- **Host**: 16 vCPU AMD EPYC 7R13, 124 GiB RAM, 500 GB gp2 EBS root volume, Ubuntu 24.04.5 LTS
+- **Measured Results (`2026-12-16`, full `lib/benchmark-common.sh` as root from a non-login shell, the machine prepared as in `cloud-init.sh.in`)**:
+  - **Load Time**: `40.959 s` (`data_size = 7,843,117,328 B`)
+  - **Startup Time**: `0.350 s`
+  - **Cold Total (43Q)**: `70.24 s`
+  - **Hot Total (43Q, best of tries 2–3)**: `0.319 s`
+  - **Concurrent QPS (10 connections × 600 s)**: `242.140 QPS` (`concurrent_error_ratio = 0.000`)
+- `./install` takes about 13 minutes on this machine.
 
 ## Running the Benchmark
 
