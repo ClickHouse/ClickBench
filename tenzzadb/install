@@ -36,6 +36,11 @@ else
     fi
 fi
 
+# Build in parallel. The DuckDB part of the build (duckdb_extension/, driven by the
+# Makefile of extension-ci-tools with the "Unix Makefiles" generator) compiles one
+# file at a time unless told otherwise, and the rest is capped at 6 jobs.
+export CMAKE_BUILD_PARALLEL_LEVEL="${CMAKE_BUILD_PARALLEL_LEVEL:-$(nproc)}"
+
 cd "${REPO_ROOT}"
 if [ -f Makefile ] && grep -q '^setup:' Makefile && grep -q '^build:' Makefile; then
     make setup
