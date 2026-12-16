@@ -73,11 +73,11 @@ async fn data_size(State(state): State<Arc<AppState>>) -> impl IntoResponse {
 
 fn get_base_lf(path: &PathBuf) -> PolarsResult<LazyFrame> {
     let args = ScanArgsParquet::default();
-    LazyFrame::scan_parquet(path, args)?.with_columns([
+    Ok(LazyFrame::scan_parquet(path, args)?.with_columns([
         (col("EventTime") * lit(1_000_000i64))
             .cast(DataType::Datetime(TimeUnit::Microseconds, None)),
         col("EventDate").cast(DataType::Date),
-    ])
+    ]))
 }
 
 #[inline]
