@@ -32,6 +32,9 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$ROOT"
 # shellcheck source=lib/bench_common.sh
 source "$ROOT/lib/bench_common.sh"
+# Under time travel the clock is in 2024 only while an adapter runs (see
+# lib/bench_clock.sh); never leave it there, whichever way run.sh exits.
+trap 'bench_clock_real || true' EXIT
 
 DATASET_DIR="$ROOT/dataset"
 # Resolve the size name and scale before anything else uses BENCH_SIZE_PATH.
@@ -150,7 +153,10 @@ for sys in $SYSTEMS; do
   fi
   echo "== [$sys] start (peers must be down) ==" >&2
   bench_assert_no_peers
+  # Every system starts at the same travel instant, whatever ran before it.
+  bench_clock_travel
   bash "$script"
+  bench_clock_real
   # A BENCH_ONLY_QUERIES run writes its subset elsewhere and leaves the
   # recorded result alone, so there is nothing to check or compare here.
   if [[ -z "${BENCH_ONLY_QUERIES:-}" ]]; then
