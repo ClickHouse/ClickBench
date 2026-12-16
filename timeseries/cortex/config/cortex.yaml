@@ -1,0 +1,189 @@
+# Monolithic Cortex for the time-series PromQL benchmark (native single process).
+# Adapted from cortexproject single-process-config-blocks-local.yaml plus the
+# bulk-load and query tunings from the Mimir adapter.
+# The adapter rewrites /data paths and the listen port per run.
+# Do not use this configuration in production.
+
+auth_enabled: false
+
+server:
+  http_listen_port: 9009
+  # Distinct from HTTP; the adapter rewrites this alongside the HTTP port.
+  grpc_listen_port: 9095
+  log_level: error
+  grpc_server_max_recv_msg_size: 1073741824
+  grpc_server_max_send_msg_size: 1073741824
+  # Slow synchronous pushes of oversized frames must not be cut off by the HTTP
+  # server while the ingester append is still running, and long-range queries
+  # over the full dataset can legitimately run for many minutes (the query
+  # harness itself allows 30m, matching the Prometheus adapter's
+  # --query.timeout).
+  http_server_read_timeout: 30m
+  http_server_write_timeout: 30m
+
+distributor:
+  # The loader sends one dataset frame per remote-write request; at BENCH_SCALE=64
+  # a frame is ~10.8M samples (~250 MB decompressed protobuf), over the 100 MB
+  # default. 1 GiB leaves headroom for larger scales.
+  max_recv_msg_size: 1073741824
+  # A single bench frame is ~10M samples; appending it in the ingester takes far
+  # longer than the seconds-scale default push timeout.
+  remote_timeout: 5m
+  shard_by_all_labels: true
+  pool:
+    health_check_ingesters: true
+
+ingester_client:
+  grpc_client_config:
+    max_recv_msg_size: 1073741824
+    max_send_msg_size: 1073741824
+
+ingester:
+  lifecycler:
+    address: 127.0.0.1
+    min_ready_duration: 0s
+    final_sleep: 0s
+    num_tokens: 512
+    ring:
+      kvstore:
+        store: inmemory
+      replication_factor: 1
+
+blocks_storage:
+  backend: filesystem
+  filesystem:
+    dir: /data/blocks
+  tsdb:
+    dir: /data/tsdb
+    # Keep local blocks long enough for queriers after flush.
+    retention_period: 744h
+    # The backfill advances data time much faster than wall time (30 data-days
+    # in under an hour), so 2h-range head blocks become compactable many times
+    # per wall minute. With the 1m default check interval and concurrency 1
+    # the head outgrows a 32 GB host before compaction catches up. Check
+    # continuously and compact ranges in parallel.
+    head_compaction_interval: 15s
+    head_compaction_concurrency: 4
+    # Once the load stops, force the final (partial) head range to compact
+    # after 1m of write idleness instead of the 1h default, so the post-load
+    # settle (see benchmark.sh) drains the head quickly and without the
+    # dangerous /ingester/flush call.
+    head_compaction_idle_timeout: 1m
+  bucket_store:
+    sync_dir: /data/tsdb-sync
+    # Do not skip recently uploaded blocks after a bulk load.
+    ignore_blocks_within: 0s
+    sync_interval: 15s
+    # The 2 GiB default rejects wide long-range queries on this dataset. This
+    # bound is load-bearing in both directions: at 12 GiB the 30d queries are
+    # OOM-killed mid-run, and with no cap at all the store gateway drives the
+    # host into swap. At 8 GiB they answer their first run and fail the repeats
+    # with a pool error instead of taking the process down.
+    max_chunk_pool_bytes: 8589934592
+    # The benchmark issues one query at a time, so the 100 default only widens
+    # the fan-out a single query can hold in memory at once.
+    max_concurrent: 8
+    # Peak store-gateway memory on the widest queries scales with the series
+    # held per batch, so this sits far below the 10000 default: series
+    # expansion is where the 7d per-pod IOPS query exceeds host memory, though
+    # lowering this to 250 did not bring that query under the ceiling. It is
+    # the gateway-side batch and does not affect gRPC message size, which
+    # querier.store_gateway_series_batch_size governs.
+    series_batch_size: 1000
+    bucket_index:
+      # The bucket index is written by the compactor. Query-only reruns start
+      # only the read path, so discover blocks by scanning the (local
+      # filesystem) bucket instead of requiring a fresh index.
+      enabled: false
+
+compactor:
+  data_dir: /data/compactor
+  # Plan follow-up block compactions (2h -> 12h -> 24h ranges) every minute
+  # instead of every hour so the post-load settle is bounded by compaction
+  # work, not by scheduling.
+  compaction_interval: 1m
+  sharding_ring:
+    kvstore:
+      store: inmemory
+
+store_gateway:
+  sharding_ring:
+    kvstore:
+      store: inmemory
+    replication_factor: 1
+
+querier:
+  # Monolithic process: address the in-process store gateway directly instead
+  # of ring discovery, so a read-only rerun needs no write-path modules.
+  # The adapter rewrites this port alongside the gRPC listen port.
+  store_gateway_addresses: 127.0.0.1:9095
+  # Default query windows can truncate long ranges after a bulk historical
+  # load; allow immediate store reads across the full dataset.
+  # On Cortex 1.21 these live under querier (not limits).
+  query_store_after: 0s
+  query_ingesters_within: 744h
+  # PromQL engine evaluation timeout (default 2m): the 30d range queries
+  # legitimately evaluate for minutes at the recorded scales. 30m matches the
+  # harness-wide query timeout (see the Prometheus adapter's --query.timeout).
+  timeout: 30m
+  # Match the Prometheus adapter's 5B-sample query ceiling. The 50M default
+  # rejects the benchmark's high-cardinality long-range queries.
+  max_samples: 5000000000
+
+# Querier worker that returns results to the query-frontend (loopback in
+# monolithic mode). Default max_send_msg_size is ~16 MB; 300 MB clears wide
+# range responses.
+frontend_worker:
+  grpc_client_config:
+    max_recv_msg_size: 314572800
+    max_send_msg_size: 314572800
+
+query_range:
+  # Without splitting, a 30d range query expands every matching series across
+  # the whole range in one pass, which exceeds host memory on the widest
+  # queries. A 24h interval matches the storage bucketing so a sub-query reads
+  # one day of blocks.
+  split_queries_by_interval: 24h
+  # The benchmark measures recomputation, not result reuse, so the frontend
+  # result cache stays off.
+  cache_results: false
+
+limits:
+  # Sub-queries produced by query_range.split_queries_by_interval run
+  # concurrently, so the 14 default multiplies the peak memory that splitting
+  # is meant to reduce. The 7d per-pod IOPS query is the binding case: it is
+  # OOM-killed at 4 and completes at 2, while 1 only costs latency.
+  max_query_parallelism: 2
+  ingestion_rate: 1000000000
+  ingestion_burst_size: 2000000000
+  max_global_series_per_user: 0
+  max_global_series_per_metric: 0
+  # Cortex still enforces a local per-ingester per-metric cap (default 50000)
+  # even when the global counterpart is 0; disable both for the bulk dataset.
+  max_series_per_user: 0
+  max_series_per_metric: 0
+  max_label_names_per_series: 60
+  # Parallel loader shards series across connections with cross-shard skew
+  # bounded to 8 frames (1h of data time); 6h gives a wide margin before
+  # samples are rejected as sample-too-old.
+  out_of_order_time_window: 6h
+  # The 7d/30d range queries legitimately fetch tens of millions of chunks at
+  # the recorded scales. The 2M default is a protective per-tenant cap for
+  # shared production cells, not a capability limit.
+  max_fetched_chunks_per_query: 0
+
+ruler:
+  enable_api: true
+
+ruler_storage:
+  backend: local
+  local:
+    directory: /data/rules
+
+alertmanager:
+  external_url: http://localhost/alertmanager
+
+alertmanager_storage:
+  backend: local
+  local:
+    path: /data/alerts

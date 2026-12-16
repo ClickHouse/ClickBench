@@ -1,0 +1,1339 @@
+{
+ "group": "3fb80885-111e-4904-b159-31338ba2bc26",
+ "date": "2026-12-14",
+ "launched": "2026-12-14 23:51:34",
+ "launch_url": null,
+ "machines": [
+  "c6a.metal"
+ ],
+ "rows": 1000000000,
+ "repeats": 3,
+ "parallel": 4,
+ "query_timeout": 600,
+ "seed": "03f502adcf8c292a9dd4eeac25d3f1fa",
+ "clickhouse_version": "26.10.2.103-stable",
+ "generation": {
+  "model": "anthropic:claude-opus-5-5",
+  "generated": 90,
+  "valid": 82,
+  "rejected": {
+   "empty result": 7,
+   "error": 1
+  },
+  "coverage": {
+   "join": 7,
+   "in_subquery": 4,
+   "exists": 2,
+   "scalar_subquery": 4,
+   "correlated_subquery": 5,
+   "window": 8,
+   "cte": 14,
+   "derived_table": 9,
+   "group_by_having": 10,
+   "case": 13,
+   "set_operation": 4,
+   "count_distinct": 14,
+   "string_functions": 4,
+   "date_time": 10,
+   "multi_level": 6,
+   "top_n_per_group": 6
+  }
+ },
+ "queries": [
+  {
+   "id": "q001",
+   "sql": "WITH pc AS (SELECT CounterID, URLHash, COUNT(*) AS c FROM hits WHERE IsRefresh = 0 AND DontCountHits = 0 GROUP BY CounterID, URLHash), tot AS (SELECT CounterID, SUM(c) AS total_views, COUNT(*) AS distinct_pages FROM pc GROUP BY CounterID HAVING SUM(c) >= 10000), ranked AS (SELECT pc.CounterID, pc.URLHash, pc.c, ROW_NUMBER() OVER (PARTITION BY pc.CounterID ORDER BY pc.c DESC, pc.URLHash) AS rn FROM pc INNER JOIN tot ON pc.CounterID = tot.CounterID) SELECT r.CounterID, r.URLHash AS top_page, t.total_views, t.distinct_pages, r.c AS top_page_views, ROUND(CAST(r.c AS DOUBLE PRECISION) / NULLIF(t.total_views, 0), 4) AS top_page_share FROM ranked r INNER JOIN tot t ON r.CounterID = t.CounterID WHERE r.rn = 1 ORDER BY top_page_share DESC, r.CounterID LIMIT 30",
+   "clickhouse": "WITH pc AS (SELECT CounterID, URLHash, COUNT(*) AS c FROM hits WHERE IsRefresh = 0 AND DontCountHits = 0 GROUP BY CounterID, URLHash), tot AS (SELECT CounterID, SUM(c) AS total_views, COUNT(*) AS distinct_pages FROM pc GROUP BY CounterID HAVING SUM(c) >= 10000), ranked AS (SELECT pc.CounterID, pc.URLHash, pc.c, ROW_NUMBER() OVER (PARTITION BY pc.CounterID ORDER BY pc.c DESC, pc.URLHash) AS rn FROM pc INNER JOIN tot ON pc.CounterID = tot.CounterID) SELECT r.CounterID, r.URLHash AS top_page, t.total_views, t.distinct_pages, r.c AS top_page_views, ROUND(CAST(r.c AS DOUBLE PRECISION) / NULLIF(t.total_views, 0), 4) AS top_page_share FROM ranked r INNER JOIN tot t ON r.CounterID = t.CounterID WHERE r.rn = 1 ORDER BY top_page_share DESC, r.CounterID LIMIT 30",
+   "features": [
+    "join",
+    "cte",
+    "window",
+    "top_n_per_group",
+    "group_by_having",
+    "multi_level"
+   ],
+   "description": "For large sites, finds the single most viewed page and how much of the site's traffic it concentrates, ranking sites by that dominance."
+  },
+  {
+   "id": "q002",
+   "sql": "WITH churned AS (SELECT DISTINCT CounterID FROM hits WHERE AdvEngineID <> 0 AND EventDate < '2013-07-16' EXCEPT SELECT DISTINCT CounterID FROM hits WHERE AdvEngineID <> 0 AND EventDate >= '2013-07-16') SELECT CounterID, COUNT(*) AS ad_hits, COUNT(DISTINCT UserID) AS user_cnt, EXTRACT(DAY FROM MAX(EventDate)) AS last_ad_day FROM hits WHERE AdvEngineID <> 0 AND CounterID IN (SELECT CounterID FROM churned) GROUP BY CounterID ORDER BY ad_hits DESC, CounterID LIMIT 20",
+   "clickhouse": "WITH churned AS (SELECT DISTINCT CounterID FROM hits WHERE AdvEngineID <> 0 AND EventDate < '2013-07-16' EXCEPT SELECT DISTINCT CounterID FROM hits WHERE AdvEngineID <> 0 AND EventDate >= '2013-07-16') SELECT CounterID, COUNT(*) AS ad_hits, COUNT(DISTINCT UserID) AS user_cnt, EXTRACT(DAY FROM MAX(EventDate)) AS last_ad_day FROM hits WHERE AdvEngineID <> 0 AND CounterID IN (SELECT CounterID FROM churned) GROUP BY CounterID ORDER BY ad_hits DESC, CounterID LIMIT 20",
+   "features": [
+    "cte",
+    "set_operation",
+    "in_subquery",
+    "count_distinct",
+    "date_time"
+   ],
+   "description": "Counters that received ad-engine traffic in the first half of July but none in the second half, ranked by their early ad volume."
+  },
+  {
+   "id": "q003",
+   "sql": "SELECT word_count, COUNT(*) AS searches, COUNT(DISTINCT SearchPhrase) AS distinct_phrases, AVG(WindowClientHeight) AS avg_window_height, SUM(CASE WHEN IsNotBounce = 1 THEN 1 ELSE 0 END) AS engaged_hits FROM (SELECT CASE WHEN CHAR_LENGTH(SearchPhrase) - CHAR_LENGTH(REPLACE(SearchPhrase, ' ', '')) + 1 >= 8 THEN 8 ELSE CHAR_LENGTH(SearchPhrase) - CHAR_LENGTH(REPLACE(SearchPhrase, ' ', '')) + 1 END AS word_count, SearchPhrase, WindowClientHeight, IsNotBounce FROM hits WHERE SearchPhrase <> '') t GROUP BY word_count ORDER BY word_count",
+   "clickhouse": "SELECT word_count, COUNT(*) AS searches, COUNT(DISTINCT SearchPhrase) AS distinct_phrases, AVG(WindowClientHeight) AS avg_window_height, SUM(CASE WHEN IsNotBounce = 1 THEN 1 ELSE 0 END) AS engaged_hits FROM (SELECT CASE WHEN lengthUTF8(SearchPhrase) - lengthUTF8(REPLACE(SearchPhrase, ' ', '')) + 1 >= 8 THEN 8 ELSE lengthUTF8(SearchPhrase) - lengthUTF8(REPLACE(SearchPhrase, ' ', '')) + 1 END AS word_count, SearchPhrase, WindowClientHeight, IsNotBounce FROM hits WHERE SearchPhrase <> '') t GROUP BY word_count ORDER BY word_count",
+   "features": [
+    "string_functions",
+    "case",
+    "derived_table",
+    "count_distinct"
+   ],
+   "description": "Search hits grouped by approximate number of words in the phrase (capped at 8), with window height and engagement."
+  },
+  {
+   "id": "q004",
+   "sql": "WITH popular AS (SELECT URLHash, COUNT(*) AS views, COUNT(DISTINCT UserID) AS visitors FROM hits WHERE IsRefresh = 0 GROUP BY URLHash HAVING COUNT(*) >= 1000) SELECT p.URLHash, p.views, p.visitors FROM popular p WHERE NOT EXISTS (SELECT 1 FROM hits h WHERE h.URLHash = p.URLHash AND h.SearchPhrase <> '') ORDER BY p.views DESC, p.URLHash LIMIT 30",
+   "clickhouse": "WITH popular AS (SELECT URLHash, COUNT(*) AS views, COUNT(DISTINCT UserID) AS visitors FROM hits WHERE IsRefresh = 0 GROUP BY URLHash HAVING COUNT(*) >= 1000) SELECT p.URLHash, p.views, p.visitors FROM popular p WHERE NOT EXISTS (SELECT 1 FROM hits h WHERE h.URLHash = p.URLHash AND h.SearchPhrase <> '') ORDER BY p.views DESC, p.URLHash LIMIT 30",
+   "features": [
+    "correlated_subquery",
+    "exists",
+    "cte",
+    "group_by_having",
+    "count_distinct"
+   ],
+   "description": "Lists heavily viewed pages that were never reached with a search phrase, i.e. popular pages that search does not drive."
+  },
+  {
+   "id": "q005",
+   "sql": "WITH cat AS (SELECT URLCategoryID, COUNT(*) AS pageviews, SUM(CASE WHEN HTTPError <> 0 THEN 1 ELSE 0 END) AS errors FROM hits GROUP BY URLCategoryID HAVING COUNT(*) >= 1000) SELECT URLCategoryID, pageviews, errors, ROUND(CAST(errors AS DOUBLE PRECISION) / NULLIF(pageviews, 0), 5) AS error_rate, ROUND(CAST(errors AS DOUBLE PRECISION) / NULLIF(pageviews, 0) - (SELECT CAST(SUM(errors) AS DOUBLE PRECISION) / NULLIF(SUM(pageviews), 0) FROM cat), 5) AS vs_overall, DENSE_RANK() OVER (ORDER BY errors DESC) AS error_rank FROM cat ORDER BY error_rank, URLCategoryID LIMIT 30",
+   "clickhouse": "WITH cat AS (SELECT URLCategoryID, COUNT(*) AS pageviews, SUM(CASE WHEN HTTPError <> 0 THEN 1 ELSE 0 END) AS errors FROM hits GROUP BY URLCategoryID HAVING COUNT(*) >= 1000) SELECT URLCategoryID, pageviews, errors, ROUND(CAST(errors AS DOUBLE PRECISION) / NULLIF(pageviews, 0), 5) AS error_rate, ROUND(CAST(errors AS DOUBLE PRECISION) / NULLIF(pageviews, 0) - (SELECT CAST(SUM(errors) AS DOUBLE PRECISION) / NULLIF(SUM(pageviews), 0) FROM cat), 5) AS vs_overall, DENSE_RANK() OVER (ORDER BY errors DESC) AS error_rank FROM cat ORDER BY error_rank, URLCategoryID LIMIT 30",
+   "features": [
+    "window",
+    "scalar_subquery",
+    "cte",
+    "case",
+    "group_by_having"
+   ],
+   "description": "Ranks URL categories by HTTP error volume and compares each category's error rate with the overall rate."
+  },
+  {
+   "id": "q006",
+   "sql": "WITH first_seen AS (SELECT UserID, MIN(EventDate) AS d0 FROM hits GROUP BY UserID), active AS (SELECT UserID, EventDate FROM hits GROUP BY UserID, EventDate) SELECT f.d0 AS cohort_day, COUNT(DISTINCT f.UserID) AS cohort_users, COUNT(DISTINCT CASE WHEN a.EventDate > f.d0 THEN a.UserID END) AS returned_any, COUNT(DISTINCT CASE WHEN EXTRACT(DAY FROM a.EventDate) - EXTRACT(DAY FROM f.d0) BETWEEN 1 AND 7 THEN a.UserID END) AS returned_7d FROM first_seen f INNER JOIN active a ON a.UserID = f.UserID GROUP BY f.d0 ORDER BY cohort_day",
+   "clickhouse": "WITH first_seen AS (SELECT UserID, MIN(EventDate) AS d0 FROM hits GROUP BY UserID), active AS (SELECT UserID, EventDate FROM hits GROUP BY UserID, EventDate) SELECT f.d0 AS cohort_day, COUNT(DISTINCT f.UserID) AS cohort_users, COUNT(DISTINCT CASE WHEN a.EventDate > f.d0 THEN a.UserID END) AS returned_any, COUNT(DISTINCT CASE WHEN EXTRACT(DAY FROM a.EventDate) - EXTRACT(DAY FROM f.d0) BETWEEN 1 AND 7 THEN a.UserID END) AS returned_7d FROM first_seen f INNER JOIN active a ON a.UserID = f.UserID GROUP BY f.d0 ORDER BY cohort_day",
+   "features": [
+    "join",
+    "cte",
+    "case",
+    "count_distinct",
+    "date_time",
+    "multi_level"
+   ],
+   "description": "Visitor cohorts by first day seen, with how many came back at all and how many came back within seven days."
+  },
+  {
+   "id": "q007",
+   "sql": "SELECT d, AdvEngineID, user_cnt, rk FROM (SELECT d, AdvEngineID, user_cnt, RANK() OVER (PARTITION BY d ORDER BY user_cnt DESC) AS rk FROM (SELECT EXTRACT(DAY FROM EventDate) AS d, AdvEngineID, COUNT(DISTINCT UserID) AS user_cnt FROM hits WHERE AdvEngineID <> 0 GROUP BY EXTRACT(DAY FROM EventDate), AdvEngineID) a) r WHERE rk <= 2 ORDER BY d, rk, AdvEngineID",
+   "clickhouse": "SELECT d, AdvEngineID, user_cnt, rk FROM (SELECT d, AdvEngineID, user_cnt, RANK() OVER (PARTITION BY d ORDER BY user_cnt DESC) AS rk FROM (SELECT EXTRACT(DAY FROM EventDate) AS d, AdvEngineID, COUNT(DISTINCT UserID) AS user_cnt FROM hits WHERE AdvEngineID <> 0 GROUP BY EXTRACT(DAY FROM EventDate), AdvEngineID) a) r WHERE rk <= 2 ORDER BY d, rk, AdvEngineID",
+   "features": [
+    "window",
+    "derived_table",
+    "top_n_per_group",
+    "count_distinct",
+    "date_time"
+   ],
+   "description": "For every day, the one or two ad engines (with ties) that reached the most distinct users."
+  },
+  {
+   "id": "q008",
+   "sql": "WITH ph AS (SELECT SearchEngineID, SearchPhrase, COUNT(*) AS c FROM hits WHERE SearchPhrase <> '' GROUP BY SearchEngineID, SearchPhrase HAVING COUNT(*) >= 10), leaders AS (SELECT SearchEngineID, SearchPhrase, c FROM ph ORDER BY c DESC, SearchEngineID, SearchPhrase LIMIT 20) SELECT l.SearchEngineID, l.SearchPhrase, l.c AS searches, (SELECT COUNT(*) FROM ph p2 WHERE p2.SearchEngineID = l.SearchEngineID) AS engine_phrase_count, (SELECT COUNT(*) FROM ph p3 WHERE p3.SearchEngineID = l.SearchEngineID AND p3.c > l.c) + 1 AS rank_in_engine FROM leaders l ORDER BY searches DESC, l.SearchEngineID, l.SearchPhrase",
+   "clickhouse": "WITH ph AS (SELECT SearchEngineID, SearchPhrase, COUNT(*) AS c FROM hits WHERE SearchPhrase <> '' GROUP BY SearchEngineID, SearchPhrase HAVING COUNT(*) >= 10), leaders AS (SELECT SearchEngineID, SearchPhrase, c FROM ph ORDER BY c DESC, SearchEngineID, SearchPhrase LIMIT 20) SELECT l.SearchEngineID, l.SearchPhrase, l.c AS searches, COALESCE((SELECT COUNT(*) FROM ph p2 WHERE p2.SearchEngineID = l.SearchEngineID), 0) AS engine_phrase_count, COALESCE((SELECT COUNT(*) FROM ph p3 WHERE p3.SearchEngineID = l.SearchEngineID AND p3.c > l.c), 0) + 1 AS rank_in_engine FROM leaders l ORDER BY searches DESC, l.SearchEngineID, l.SearchPhrase",
+   "features": [
+    "correlated_subquery",
+    "scalar_subquery",
+    "cte",
+    "group_by_having"
+   ],
+   "description": "Takes the 20 most frequent engine/phrase pairs and, via correlated subqueries, reports how many recurring phrases their engine has and the phrase's rank within its engine."
+  },
+  {
+   "id": "q009",
+   "sql": "WITH phrase_totals AS (SELECT SearchPhrase, COUNT(*) AS phrase_hits FROM hits WHERE SearchPhrase <> '' GROUP BY SearchPhrase), top_phrases AS (SELECT SearchPhrase, phrase_hits FROM phrase_totals ORDER BY phrase_hits DESC, SearchPhrase LIMIT 40), engine_split AS (SELECT SearchPhrase, SearchEngineID, COUNT(*) AS engine_hits FROM hits WHERE SearchPhrase IN (SELECT SearchPhrase FROM top_phrases) GROUP BY SearchPhrase, SearchEngineID) SELECT t.SearchPhrase, t.phrase_hits, COUNT(*) AS engines, MAX(e.engine_hits) AS top_engine_hits, CAST(MAX(e.engine_hits) AS DOUBLE PRECISION) / t.phrase_hits AS top_engine_share FROM top_phrases t JOIN engine_split e ON e.SearchPhrase = t.SearchPhrase GROUP BY t.SearchPhrase, t.phrase_hits ORDER BY t.phrase_hits DESC, t.SearchPhrase",
+   "clickhouse": "WITH phrase_totals AS (SELECT SearchPhrase, COUNT(*) AS phrase_hits FROM hits WHERE SearchPhrase <> '' GROUP BY SearchPhrase), top_phrases AS (SELECT SearchPhrase, phrase_hits FROM phrase_totals ORDER BY phrase_hits DESC, SearchPhrase LIMIT 40), engine_split AS (SELECT SearchPhrase, SearchEngineID, COUNT(*) AS engine_hits FROM hits WHERE SearchPhrase IN (SELECT SearchPhrase FROM top_phrases) GROUP BY SearchPhrase, SearchEngineID) SELECT t.SearchPhrase, t.phrase_hits, COUNT(*) AS engines, MAX(e.engine_hits) AS top_engine_hits, CAST(MAX(e.engine_hits) AS DOUBLE PRECISION) / t.phrase_hits AS top_engine_share FROM top_phrases t JOIN engine_split e ON e.SearchPhrase = t.SearchPhrase GROUP BY t.SearchPhrase, t.phrase_hits ORDER BY t.phrase_hits DESC, t.SearchPhrase",
+   "features": [
+    "cte",
+    "in_subquery",
+    "join",
+    "multi_level"
+   ],
+   "description": "For the 40 most frequent search phrases, how many search engines delivered them and how concentrated they are on the leading engine."
+  },
+  {
+   "id": "q010",
+   "sql": "WITH quiet_pages AS (SELECT URLHash FROM hits WHERE SearchEngineID > 0 GROUP BY URLHash EXCEPT SELECT URLHash FROM hits WHERE IsNotBounce = 1 GROUP BY URLHash) SELECT URLHash, COUNT(*) AS search_hits, COUNT(DISTINCT SearchPhrase) AS phrases, COUNT(DISTINCT UserID) AS users FROM hits WHERE SearchEngineID > 0 AND URLHash IN (SELECT URLHash FROM quiet_pages) GROUP BY URLHash ORDER BY search_hits DESC, URLHash LIMIT 15",
+   "clickhouse": "WITH quiet_pages AS (SELECT URLHash FROM hits WHERE SearchEngineID > 0 GROUP BY URLHash EXCEPT SELECT URLHash FROM hits WHERE IsNotBounce = 1 GROUP BY URLHash) SELECT URLHash, COUNT(*) AS search_hits, COUNT(DISTINCT SearchPhrase) AS phrases, COUNT(DISTINCT UserID) AS users FROM hits WHERE SearchEngineID > 0 AND URLHash IN (SELECT URLHash FROM quiet_pages) GROUP BY URLHash ORDER BY search_hits DESC, URLHash LIMIT 15",
+   "features": [
+    "cte",
+    "set_operation",
+    "in_subquery",
+    "count_distinct"
+   ],
+   "description": "Search landing pages that never recorded a non-bounce visit, ranked by search traffic."
+  },
+  {
+   "id": "q011",
+   "sql": "SELECT EventDate, searches, CASE WHEN day_rn = 1 THEN 0 ELSE searches - prev_searches END AS change_vs_prev_day, running_searches FROM (SELECT EventDate, searches, ROW_NUMBER() OVER (ORDER BY EventDate) AS day_rn, MAX(searches) OVER (ORDER BY EventDate ROWS BETWEEN 1 PRECEDING AND 1 PRECEDING) AS prev_searches, SUM(searches) OVER (ORDER BY EventDate ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS running_searches FROM (SELECT EventDate, CAST(COUNT(*) AS BIGINT) AS searches FROM hits WHERE SearchPhrase <> '' GROUP BY EventDate) d) w ORDER BY EventDate",
+   "clickhouse": "SELECT EventDate, searches, CASE WHEN day_rn = 1 THEN 0 ELSE searches - prev_searches END AS change_vs_prev_day, running_searches FROM (SELECT EventDate, searches, ROW_NUMBER() OVER (ORDER BY EventDate) AS day_rn, MAX(searches) OVER (ORDER BY EventDate ROWS BETWEEN 1 PRECEDING AND 1 PRECEDING) AS prev_searches, SUM(searches) OVER (ORDER BY EventDate ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS running_searches FROM (SELECT EventDate, CAST(COUNT(*) AS BIGINT) AS searches FROM hits WHERE SearchPhrase <> '' GROUP BY EventDate) d) w ORDER BY EventDate",
+   "features": [
+    "window",
+    "derived_table",
+    "case",
+    "date_time"
+   ],
+   "description": "Daily search volume with day-over-day change and a running total across July."
+  },
+  {
+   "id": "q012",
+   "sql": "SELECT h.URLHash, COUNT(*) AS search_hits, COUNT(DISTINCT h.SearchPhrase) AS phrases FROM hits h WHERE h.SearchEngineID > 0 AND h.SearchPhrase <> '' AND EXISTS (SELECT 1 FROM hits s WHERE s.URLHash = h.URLHash AND s.SocialSourceNetworkID > 0) GROUP BY h.URLHash ORDER BY search_hits DESC, h.URLHash LIMIT 15",
+   "clickhouse": "SELECT h.URLHash, COUNT(*) AS search_hits, COUNT(DISTINCT h.SearchPhrase) AS phrases FROM hits h WHERE h.SearchEngineID > 0 AND h.SearchPhrase <> '' AND EXISTS (SELECT 1 FROM hits s WHERE s.URLHash = h.URLHash AND s.SocialSourceNetworkID > 0) GROUP BY h.URLHash ORDER BY search_hits DESC, h.URLHash LIMIT 15",
+   "features": [
+    "exists",
+    "correlated_subquery",
+    "count_distinct"
+   ],
+   "description": "Landing pages reached both from search engines and from social networks, ranked by search hits."
+  },
+  {
+   "id": "q013",
+   "sql": "SELECT EXTRACT(HOUR FROM LocalEventTime) AS local_hour, COUNT(*) AS hits_cnt, CAST(SUM(CASE WHEN SearchPhrase <> '' THEN 1 ELSE 0 END) AS DOUBLE PRECISION) / COUNT(*) AS search_share FROM hits GROUP BY EXTRACT(HOUR FROM LocalEventTime) HAVING CAST(SUM(CASE WHEN SearchPhrase <> '' THEN 1 ELSE 0 END) AS DOUBLE PRECISION) / COUNT(*) > (SELECT CAST(SUM(CASE WHEN SearchPhrase <> '' THEN 1 ELSE 0 END) AS DOUBLE PRECISION) / COUNT(*) FROM hits) ORDER BY local_hour",
+   "clickhouse": "SELECT EXTRACT(HOUR FROM LocalEventTime) AS local_hour, COUNT(*) AS hits_cnt, CAST(SUM(CASE WHEN SearchPhrase <> '' THEN 1 ELSE 0 END) AS DOUBLE PRECISION) / COUNT(*) AS search_share FROM hits GROUP BY EXTRACT(HOUR FROM LocalEventTime) HAVING CAST(SUM(CASE WHEN SearchPhrase <> '' THEN 1 ELSE 0 END) AS DOUBLE PRECISION) / COUNT(*) > (SELECT CAST(SUM(CASE WHEN SearchPhrase <> '' THEN 1 ELSE 0 END) AS DOUBLE PRECISION) / COUNT(*) FROM hits) ORDER BY local_hour",
+   "features": [
+    "scalar_subquery",
+    "group_by_having",
+    "case",
+    "date_time"
+   ],
+   "description": "Local hours of day in which the share of hits carrying a search phrase is above the overall share."
+  },
+  {
+   "id": "q014",
+   "sql": "SELECT URLCategoryID, URLRegionID, visitors, pageviews, region_rank FROM (SELECT URLCategoryID, URLRegionID, visitors, pageviews, ROW_NUMBER() OVER (PARTITION BY URLCategoryID ORDER BY visitors DESC, pageviews DESC, URLRegionID) AS region_rank FROM (SELECT URLCategoryID, URLRegionID, COUNT(DISTINCT UserID) AS visitors, COUNT(*) AS pageviews FROM hits WHERE URLRegionID <> 0 GROUP BY URLCategoryID, URLRegionID) g) r WHERE region_rank <= 3 ORDER BY URLCategoryID, region_rank LIMIT 100",
+   "clickhouse": "SELECT URLCategoryID, URLRegionID, visitors, pageviews, region_rank FROM (SELECT URLCategoryID, URLRegionID, visitors, pageviews, ROW_NUMBER() OVER (PARTITION BY URLCategoryID ORDER BY visitors DESC, pageviews DESC, URLRegionID) AS region_rank FROM (SELECT URLCategoryID, URLRegionID, COUNT(DISTINCT UserID) AS visitors, COUNT(*) AS pageviews FROM hits WHERE URLRegionID <> 0 GROUP BY URLCategoryID, URLRegionID) g) r WHERE region_rank <= 3 ORDER BY URLCategoryID, region_rank LIMIT 100",
+   "features": [
+    "window",
+    "top_n_per_group",
+    "derived_table",
+    "count_distinct"
+   ],
+   "description": "For every URL category, the three page regions with the most distinct visitors."
+  },
+  {
+   "id": "q015",
+   "sql": "SELECT LOWER(PageCharset) AS charset, COUNT(*) AS hit_cnt, SUM(CASE WHEN URL LIKE 'https://%' THEN 1 ELSE 0 END) AS https_hits, ROUND(100.0 * SUM(CASE WHEN URL LIKE 'https://%' THEN 1 ELSE 0 END) / COUNT(*), 2) AS https_pct FROM hits WHERE PageCharset <> '' GROUP BY LOWER(PageCharset) HAVING COUNT(*) >= 1000 ORDER BY hit_cnt DESC, charset LIMIT 20",
+   "clickhouse": "SELECT lowerUTF8(PageCharset) AS charset, COUNT(*) AS hit_cnt, SUM(CASE WHEN URL LIKE 'https://%' THEN 1 ELSE 0 END) AS https_hits, ROUND(100.0 * SUM(CASE WHEN URL LIKE 'https://%' THEN 1 ELSE 0 END) / COUNT(*), 2) AS https_pct FROM hits WHERE PageCharset <> '' GROUP BY lowerUTF8(PageCharset) HAVING COUNT(*) >= 1000 ORDER BY hit_cnt DESC, charset LIMIT 20",
+   "features": [
+    "string_functions",
+    "case",
+    "group_by_having"
+   ],
+   "description": "Share of HTTPS landing pages for each normalized page charset with enough traffic."
+  },
+  {
+   "id": "q016",
+   "sql": "WITH ranked AS (SELECT UserID, TraficSourceID, ROW_NUMBER() OVER (PARTITION BY UserID ORDER BY EventTime, WatchID) AS rn_first, ROW_NUMBER() OVER (PARTITION BY UserID ORDER BY EventTime DESC, WatchID DESC) AS rn_last FROM hits WHERE EventDate = '2013-07-20'), f AS (SELECT UserID, TraficSourceID AS first_src FROM ranked WHERE rn_first = 1), l AS (SELECT UserID, TraficSourceID AS last_src FROM ranked WHERE rn_last = 1) SELECT f.first_src AS first_source, l.last_src AS last_source, COUNT(*) AS users FROM f JOIN l ON f.UserID = l.UserID GROUP BY f.first_src, l.last_src ORDER BY users DESC, first_source, last_source LIMIT 30",
+   "clickhouse": "WITH ranked AS (SELECT UserID, TraficSourceID, ROW_NUMBER() OVER (PARTITION BY UserID ORDER BY EventTime, WatchID) AS rn_first, ROW_NUMBER() OVER (PARTITION BY UserID ORDER BY EventTime DESC, WatchID DESC) AS rn_last FROM hits WHERE EventDate = '2013-07-20'), f AS (SELECT UserID, TraficSourceID AS first_src FROM ranked WHERE rn_first = 1), l AS (SELECT UserID, TraficSourceID AS last_src FROM ranked WHERE rn_last = 1) SELECT f.first_src AS first_source, l.last_src AS last_source, COUNT(*) AS users FROM f JOIN l ON f.UserID = l.UserID GROUP BY f.first_src, l.last_src ORDER BY users DESC, first_source, last_source LIMIT 30",
+   "features": [
+    "cte",
+    "window",
+    "join",
+    "multi_level"
+   ],
+   "description": "First-touch versus last-touch traffic source matrix of users on a single day, as used in attribution model comparison."
+  },
+  {
+   "id": "q017",
+   "sql": "SELECT s.SocialSourceNetworkID, COUNT(*) AS social_searchers, SUM(CASE WHEN q.last_search > s.first_social THEN 1 ELSE 0 END) AS searched_after_social FROM (SELECT UserID, SocialSourceNetworkID, MIN(EventTime) AS first_social FROM hits WHERE SocialSourceNetworkID > 0 GROUP BY UserID, SocialSourceNetworkID) s JOIN (SELECT UserID, MAX(EventTime) AS last_search FROM hits WHERE SearchPhrase <> '' GROUP BY UserID) q ON q.UserID = s.UserID GROUP BY s.SocialSourceNetworkID ORDER BY social_searchers DESC, s.SocialSourceNetworkID",
+   "clickhouse": "SELECT s.SocialSourceNetworkID, COUNT(*) AS social_searchers, SUM(CASE WHEN q.last_search > s.first_social THEN 1 ELSE 0 END) AS searched_after_social FROM (SELECT UserID, SocialSourceNetworkID, MIN(EventTime) AS first_social FROM hits WHERE SocialSourceNetworkID > 0 GROUP BY UserID, SocialSourceNetworkID) s JOIN (SELECT UserID, MAX(EventTime) AS last_search FROM hits WHERE SearchPhrase <> '' GROUP BY UserID) q ON q.UserID = s.UserID GROUP BY s.SocialSourceNetworkID ORDER BY social_searchers DESC, s.SocialSourceNetworkID",
+   "features": [
+    "join",
+    "derived_table",
+    "case",
+    "date_time"
+   ],
+   "description": "Per social network, users who also searched and how many of them searched after their first social visit."
+  },
+  {
+   "id": "q018",
+   "sql": "SELECT SocialSourceNetworkID, rn, URLHash, visits, visitors FROM (SELECT SocialSourceNetworkID, URLHash, visits, visitors, ROW_NUMBER() OVER (PARTITION BY SocialSourceNetworkID ORDER BY visits DESC, URLHash) AS rn FROM (SELECT SocialSourceNetworkID, URLHash, COUNT(*) AS visits, COUNT(DISTINCT UserID) AS visitors FROM hits WHERE SocialSourceNetworkID > 0 GROUP BY SocialSourceNetworkID, URLHash) a) t WHERE rn <= 2 ORDER BY SocialSourceNetworkID, rn",
+   "clickhouse": "SELECT SocialSourceNetworkID, rn, URLHash, visits, visitors FROM (SELECT SocialSourceNetworkID, URLHash, visits, visitors, ROW_NUMBER() OVER (PARTITION BY SocialSourceNetworkID ORDER BY visits DESC, URLHash) AS rn FROM (SELECT SocialSourceNetworkID, URLHash, COUNT(*) AS visits, COUNT(DISTINCT UserID) AS visitors FROM hits WHERE SocialSourceNetworkID > 0 GROUP BY SocialSourceNetworkID, URLHash) a) t WHERE rn <= 2 ORDER BY SocialSourceNetworkID, rn",
+   "features": [
+    "derived_table",
+    "window",
+    "top_n_per_group",
+    "count_distinct"
+   ],
+   "description": "The two most visited landing pages (by URL hash) for each social source network."
+  },
+  {
+   "id": "q019",
+   "sql": "SELECT SearchEngineID, COUNT(*) AS retained_phrases FROM (SELECT SearchEngineID, SearchPhrase FROM hits WHERE SearchPhrase <> '' AND EventDate BETWEEN '2013-07-01' AND '2013-07-07' GROUP BY SearchEngineID, SearchPhrase INTERSECT SELECT SearchEngineID, SearchPhrase FROM hits WHERE SearchPhrase <> '' AND EventDate BETWEEN '2013-07-25' AND '2013-07-31' GROUP BY SearchEngineID, SearchPhrase) t GROUP BY SearchEngineID ORDER BY retained_phrases DESC, SearchEngineID LIMIT 20",
+   "clickhouse": "SELECT SearchEngineID, COUNT(*) AS retained_phrases FROM (SELECT SearchEngineID, SearchPhrase FROM hits WHERE SearchPhrase <> '' AND EventDate BETWEEN '2013-07-01' AND '2013-07-07' GROUP BY SearchEngineID, SearchPhrase INTERSECT SELECT SearchEngineID, SearchPhrase FROM hits WHERE SearchPhrase <> '' AND EventDate BETWEEN '2013-07-25' AND '2013-07-31' GROUP BY SearchEngineID, SearchPhrase) t GROUP BY SearchEngineID ORDER BY retained_phrases DESC, SearchEngineID LIMIT 20",
+   "features": [
+    "set_operation",
+    "derived_table",
+    "date_time"
+   ],
+   "description": "Per search engine, the number of phrases seen both in the first and in the last week of July."
+  },
+  {
+   "id": "q020",
+   "sql": "SELECT EXTRACT(HOUR FROM EventTime) AS hour_of_day, COUNT(*) AS pageviews, SUM(CASE WHEN IsNotBounce = 1 THEN 1 ELSE 0 END) AS engaged, COUNT(DISTINCT URLHash) AS distinct_pages FROM hits WHERE CounterID = (SELECT CounterID FROM hits GROUP BY CounterID ORDER BY COUNT(*) DESC, CounterID LIMIT 1) GROUP BY EXTRACT(HOUR FROM EventTime) ORDER BY hour_of_day",
+   "clickhouse": "SELECT EXTRACT(HOUR FROM EventTime) AS hour_of_day, COUNT(*) AS pageviews, SUM(CASE WHEN IsNotBounce = 1 THEN 1 ELSE 0 END) AS engaged, COUNT(DISTINCT URLHash) AS distinct_pages FROM hits WHERE CounterID = (SELECT CounterID FROM hits GROUP BY CounterID ORDER BY COUNT(*) DESC, CounterID LIMIT 1) GROUP BY EXTRACT(HOUR FROM EventTime) ORDER BY hour_of_day",
+   "features": [
+    "scalar_subquery",
+    "date_time",
+    "case",
+    "count_distinct"
+   ],
+   "description": "Hour-of-day profile of pageviews, engaged hits and distinct pages for the busiest site."
+  },
+  {
+   "id": "q021",
+   "sql": "SELECT spike_bucket, COUNT(*) AS counters, SUM(active_days) AS counter_days FROM (SELECT CounterID, COUNT(*) AS active_days, CASE WHEN MAX(c) * COUNT(*) >= 10 * SUM(c) THEN 3 WHEN MAX(c) * COUNT(*) >= 3 * SUM(c) THEN 2 WHEN 2 * MAX(c) * COUNT(*) >= 3 * SUM(c) THEN 1 ELSE 0 END AS spike_bucket FROM (SELECT CounterID, EventDate, COUNT(*) AS c FROM hits WHERE AdvEngineID <> 0 GROUP BY CounterID, EventDate) d GROUP BY CounterID HAVING COUNT(*) >= 5) x GROUP BY spike_bucket ORDER BY spike_bucket",
+   "clickhouse": "SELECT spike_bucket, COUNT(*) AS counters, SUM(active_days) AS counter_days FROM (SELECT CounterID, COUNT(*) AS active_days, CASE WHEN MAX(c) * COUNT(*) >= 10 * SUM(c) THEN 3 WHEN MAX(c) * COUNT(*) >= 3 * SUM(c) THEN 2 WHEN 2 * MAX(c) * COUNT(*) >= 3 * SUM(c) THEN 1 ELSE 0 END AS spike_bucket FROM (SELECT CounterID, EventDate, COUNT(*) AS c FROM hits WHERE AdvEngineID <> 0 GROUP BY CounterID, EventDate) d GROUP BY CounterID HAVING COUNT(*) >= 5) x GROUP BY spike_bucket ORDER BY spike_bucket",
+   "features": [
+    "derived_table",
+    "multi_level",
+    "case",
+    "group_by_having"
+   ],
+   "description": "Classifies counters by how spiky their daily ad-engine traffic is (peak day versus average day) and counts counters per class."
+  },
+  {
+   "id": "q022",
+   "sql": "SELECT EventDate, COUNT(*) AS hits_cnt, SUM(CASE WHEN SearchEngineID > 0 THEN 1 ELSE 0 END) AS organic_hits, SUM(CASE WHEN HasGCLID = 1 THEN 1 ELSE 0 END) AS paid_hits, COUNT(DISTINCT UserID) AS users FROM hits WHERE UserID IN (SELECT UserID FROM hits WHERE HasGCLID = 1) GROUP BY EventDate ORDER BY EventDate",
+   "clickhouse": "SELECT EventDate, COUNT(*) AS hits_cnt, SUM(CASE WHEN SearchEngineID > 0 THEN 1 ELSE 0 END) AS organic_hits, SUM(CASE WHEN HasGCLID = 1 THEN 1 ELSE 0 END) AS paid_hits, COUNT(DISTINCT UserID) AS users FROM hits WHERE UserID IN (SELECT UserID FROM hits WHERE HasGCLID = 1) GROUP BY EventDate ORDER BY EventDate",
+   "features": [
+    "in_subquery",
+    "case",
+    "count_distinct",
+    "date_time"
+   ],
+   "description": "Daily activity of users who ever arrived via a GCLID-tagged click, split into organic and paid hits."
+  },
+  {
+   "id": "q023",
+   "sql": "WITH pe AS (SELECT SearchEngineID, SearchPhrase, COUNT(*) AS c FROM hits WHERE SearchPhrase <> '' AND SearchEngineID > 0 GROUP BY SearchEngineID, SearchPhrase) SELECT p.SearchEngineID, p.SearchPhrase, p.c AS phrase_hits FROM pe p WHERE p.c = (SELECT MAX(p2.c) FROM pe p2 WHERE p2.SearchEngineID = p.SearchEngineID) ORDER BY phrase_hits DESC, p.SearchEngineID, p.SearchPhrase LIMIT 50",
+   "clickhouse": "WITH pe AS (SELECT SearchEngineID, SearchPhrase, COUNT(*) AS c FROM hits WHERE SearchPhrase <> '' AND SearchEngineID > 0 GROUP BY SearchEngineID, SearchPhrase) SELECT p.SearchEngineID, p.SearchPhrase, p.c AS phrase_hits FROM pe p WHERE p.c = (SELECT MAX(p2.c) FROM pe p2 WHERE p2.SearchEngineID = p.SearchEngineID) ORDER BY phrase_hits DESC, p.SearchEngineID, p.SearchPhrase LIMIT 50",
+   "features": [
+    "cte",
+    "correlated_subquery",
+    "top_n_per_group"
+   ],
+   "description": "The leading search phrase (including ties) for each search engine, found with a correlated maximum."
+  },
+  {
+   "id": "q024",
+   "sql": "SELECT LOWER(TRIM(UTMCampaign)) AS campaign_key, COUNT(*) AS pageviews, COUNT(DISTINCT UTMCampaign) AS spelling_variants, COUNT(DISTINCT UTMSource) AS sources, SUM(CASE WHEN IsNotBounce = 1 THEN 1 ELSE 0 END) AS engaged FROM hits WHERE UTMCampaign <> '' GROUP BY LOWER(TRIM(UTMCampaign)) ORDER BY pageviews DESC, campaign_key LIMIT 25",
+   "clickhouse": "SELECT lowerUTF8(TRIM(UTMCampaign)) AS campaign_key, COUNT(*) AS pageviews, COUNT(DISTINCT UTMCampaign) AS spelling_variants, COUNT(DISTINCT UTMSource) AS sources, SUM(CASE WHEN IsNotBounce = 1 THEN 1 ELSE 0 END) AS engaged FROM hits WHERE UTMCampaign <> '' GROUP BY lowerUTF8(TRIM(UTMCampaign)) ORDER BY pageviews DESC, campaign_key LIMIT 25",
+   "features": [
+    "string_functions",
+    "count_distinct",
+    "case"
+   ],
+   "description": "Normalizes UTM campaign names by case and whitespace and shows how many spelling variants and sources each normalized campaign has."
+  },
+  {
+   "id": "q025",
+   "sql": "SELECT tag, OS, hit_cnt, js_pct FROM (SELECT 'top' AS tag, OS, hit_cnt, js_pct FROM (SELECT OS, COUNT(*) AS hit_cnt, ROUND(100.0 * SUM(JavascriptEnable) / COUNT(*), 2) AS js_pct FROM hits GROUP BY OS HAVING COUNT(*) >= 10000 ORDER BY 1.0 * SUM(JavascriptEnable) / COUNT(*) DESC, OS LIMIT 5) a UNION ALL SELECT 'bottom' AS tag, OS, hit_cnt, js_pct FROM (SELECT OS, COUNT(*) AS hit_cnt, ROUND(100.0 * SUM(JavascriptEnable) / COUNT(*), 2) AS js_pct FROM hits GROUP BY OS HAVING COUNT(*) >= 10000 ORDER BY 1.0 * SUM(JavascriptEnable) / COUNT(*) ASC, OS LIMIT 5) b) t ORDER BY tag, js_pct DESC, OS",
+   "clickhouse": "SELECT tag, OS, hit_cnt, js_pct FROM (SELECT 'top' AS tag, OS, hit_cnt, js_pct FROM (SELECT OS, COUNT(*) AS hit_cnt, ROUND(100.0 * SUM(JavascriptEnable) / COUNT(*), 2) AS js_pct FROM hits GROUP BY OS HAVING COUNT(*) >= 10000 ORDER BY 1.0 * SUM(JavascriptEnable) / COUNT(*) DESC, OS LIMIT 5) a UNION ALL SELECT 'bottom' AS tag, OS, hit_cnt, js_pct FROM (SELECT OS, COUNT(*) AS hit_cnt, ROUND(100.0 * SUM(JavascriptEnable) / COUNT(*), 2) AS js_pct FROM hits GROUP BY OS HAVING COUNT(*) >= 10000 ORDER BY 1.0 * SUM(JavascriptEnable) / COUNT(*) ASC, OS LIMIT 5) b) t ORDER BY tag, js_pct DESC, OS",
+   "features": [
+    "set_operation",
+    "derived_table",
+    "group_by_having"
+   ],
+   "description": "The five operating systems with the highest and the five with the lowest JavaScript-enabled rate, stacked with a label."
+  },
+  {
+   "id": "q026",
+   "sql": "WITH w1 AS (SELECT CounterID, COUNT(*) AS c1 FROM hits WHERE EventDate BETWEEN '2013-07-01' AND '2013-07-07' GROUP BY CounterID HAVING COUNT(*) >= 1000), w4 AS (SELECT CounterID, COUNT(*) AS c4 FROM hits WHERE EventDate BETWEEN '2013-07-22' AND '2013-07-28' GROUP BY CounterID HAVING COUNT(*) >= 1000) SELECT w1.CounterID AS counter_id, w1.c1 AS week1_hits, w4.c4 AS week4_hits, ROUND(1.0 * w4.c4 / w1.c1, 3) AS growth FROM w1 JOIN w4 ON w1.CounterID = w4.CounterID ORDER BY growth DESC, counter_id LIMIT 20",
+   "clickhouse": "WITH w1 AS (SELECT CounterID, COUNT(*) AS c1 FROM hits WHERE EventDate BETWEEN '2013-07-01' AND '2013-07-07' GROUP BY CounterID HAVING COUNT(*) >= 1000), w4 AS (SELECT CounterID, COUNT(*) AS c4 FROM hits WHERE EventDate BETWEEN '2013-07-22' AND '2013-07-28' GROUP BY CounterID HAVING COUNT(*) >= 1000) SELECT w1.CounterID AS counter_id, w1.c1 AS week1_hits, w4.c4 AS week4_hits, ROUND(1.0 * w4.c4 / w1.c1, 3) AS growth FROM w1 JOIN w4 ON w1.CounterID = w4.CounterID ORDER BY growth DESC, counter_id LIMIT 20",
+   "features": [
+    "cte",
+    "join",
+    "group_by_having",
+    "date_time"
+   ],
+   "description": "Counters with the strongest growth from the first to the fourth week of July among those active in both weeks."
+  },
+  {
+   "id": "q027",
+   "sql": "WITH er AS (SELECT SearchEngineID, RegionID, COUNT(DISTINCT UserID) AS searchers FROM hits WHERE SearchEngineID > 0 GROUP BY SearchEngineID, RegionID), ranked AS (SELECT SearchEngineID, RegionID, searchers, ROW_NUMBER() OVER (PARTITION BY SearchEngineID ORDER BY searchers DESC, RegionID) AS rn, SUM(searchers) OVER (PARTITION BY SearchEngineID) AS engine_searchers FROM er) SELECT SearchEngineID, rn, RegionID, searchers, CAST(searchers AS DOUBLE PRECISION) / engine_searchers AS share_of_engine FROM ranked WHERE rn <= 3 ORDER BY SearchEngineID, rn LIMIT 100",
+   "clickhouse": "WITH er AS (SELECT SearchEngineID, RegionID, COUNT(DISTINCT UserID) AS searchers FROM hits WHERE SearchEngineID > 0 GROUP BY SearchEngineID, RegionID), ranked AS (SELECT SearchEngineID, RegionID, searchers, ROW_NUMBER() OVER (PARTITION BY SearchEngineID ORDER BY searchers DESC, RegionID) AS rn, SUM(searchers) OVER (PARTITION BY SearchEngineID) AS engine_searchers FROM er) SELECT SearchEngineID, rn, RegionID, searchers, CAST(searchers AS DOUBLE PRECISION) / engine_searchers AS share_of_engine FROM ranked WHERE rn <= 3 ORDER BY SearchEngineID, rn LIMIT 100",
+   "features": [
+    "cte",
+    "window",
+    "top_n_per_group",
+    "count_distinct"
+   ],
+   "description": "Top three regions per search engine by distinct searchers, with each region's share of the engine's regional searcher total."
+  },
+  {
+   "id": "q028",
+   "sql": "WITH daily AS (SELECT RegionID, EventDate, COUNT(*) AS c FROM hits WHERE SearchPhrase <> '' GROUP BY RegionID, EventDate) SELECT d.RegionID, COUNT(*) AS spike_days, MAX(d.c) AS peak_searches FROM daily d WHERE d.c > (SELECT 2 * AVG(d2.c) FROM daily d2 WHERE d2.RegionID = d.RegionID) GROUP BY d.RegionID ORDER BY spike_days DESC, peak_searches DESC, d.RegionID LIMIT 20",
+   "clickhouse": "WITH daily AS (SELECT RegionID, EventDate, COUNT(*) AS c FROM hits WHERE SearchPhrase <> '' GROUP BY RegionID, EventDate) SELECT d.RegionID, COUNT(*) AS spike_days, MAX(d.c) AS peak_searches FROM daily d WHERE d.c > (SELECT 2 * AVG(d2.c) FROM daily d2 WHERE d2.RegionID = d.RegionID) GROUP BY d.RegionID ORDER BY spike_days DESC, peak_searches DESC, d.RegionID LIMIT 20",
+   "features": [
+    "cte",
+    "correlated_subquery",
+    "multi_level"
+   ],
+   "description": "Regions with the most days whose search volume exceeded twice the region's own average daily search volume."
+  },
+  {
+   "id": "q029",
+   "sql": "SELECT CHAR_LENGTH(TRIM(SearchPhrase)) AS phrase_chars, COUNT(*) AS searches, COUNT(DISTINCT SearchPhrase) AS distinct_phrases, SUM(CASE WHEN SearchPhrase <> TRIM(SearchPhrase) THEN 1 ELSE 0 END) AS padded_phrases, SUM(CASE WHEN IsNotBounce = 1 THEN 1 ELSE 0 END) AS engaged FROM hits WHERE SearchPhrase <> '' AND CHAR_LENGTH(TRIM(SearchPhrase)) BETWEEN 1 AND 60 GROUP BY CHAR_LENGTH(TRIM(SearchPhrase)) ORDER BY phrase_chars",
+   "clickhouse": "SELECT lengthUTF8(TRIM(SearchPhrase)) AS phrase_chars, COUNT(*) AS searches, COUNT(DISTINCT SearchPhrase) AS distinct_phrases, SUM(CASE WHEN SearchPhrase <> TRIM(SearchPhrase) THEN 1 ELSE 0 END) AS padded_phrases, SUM(CASE WHEN IsNotBounce = 1 THEN 1 ELSE 0 END) AS engaged FROM hits WHERE SearchPhrase <> '' AND lengthUTF8(TRIM(SearchPhrase)) BETWEEN 1 AND 60 GROUP BY lengthUTF8(TRIM(SearchPhrase)) ORDER BY phrase_chars",
+   "features": [
+    "string_functions",
+    "case",
+    "count_distinct"
+   ],
+   "description": "Distribution of search phrase lengths in characters, with distinct phrases, whitespace-padded phrases and engaged hits per length."
+  },
+  {
+   "id": "q030",
+   "sql": "WITH soc AS (SELECT URLHash, COUNT(*) AS social_views FROM hits WHERE SocialSourceNetworkID > 0 GROUP BY URLHash HAVING COUNT(*) >= 20), srch AS (SELECT URLHash, COUNT(*) AS search_views FROM hits WHERE SearchPhrase <> '' GROUP BY URLHash HAVING COUNT(*) >= 20) SELECT URLHash, COALESCE(social_views, 0) AS from_social, COALESCE(search_views, 0) AS from_search, CASE WHEN COALESCE(social_views, 0) = 0 THEN 'search_only' WHEN COALESCE(search_views, 0) = 0 THEN 'social_only' ELSE 'both' END AS reach FROM soc FULL OUTER JOIN srch USING (URLHash) ORDER BY from_social DESC, from_search DESC, URLHash LIMIT 30",
+   "clickhouse": "WITH soc AS (SELECT URLHash, COUNT(*) AS social_views FROM hits WHERE SocialSourceNetworkID > 0 GROUP BY URLHash HAVING COUNT(*) >= 20), srch AS (SELECT URLHash, COUNT(*) AS search_views FROM hits WHERE SearchPhrase <> '' GROUP BY URLHash HAVING COUNT(*) >= 20) SELECT URLHash, COALESCE(social_views, 0) AS from_social, COALESCE(search_views, 0) AS from_search, CASE WHEN COALESCE(social_views, 0) = 0 THEN 'search_only' WHEN COALESCE(search_views, 0) = 0 THEN 'social_only' ELSE 'both' END AS reach FROM soc FULL OUTER JOIN srch USING (URLHash) ORDER BY from_social DESC, from_search DESC, URLHash LIMIT 30",
+   "features": [
+    "join",
+    "cte",
+    "case",
+    "group_by_having"
+   ],
+   "description": "Full outer join of pages popular via social networks and pages popular via search, labelling each page by which channel reaches it."
+  }
+ ],
+ "systems": [
+  {
+   "directory": "trino-iceberg",
+   "system": "Trino (Iceberg)",
+   "machine": "c6a.metal",
+   "proprietary": "no",
+   "tuned": "no",
+   "tags": [
+    "Java",
+    "column-oriented"
+   ],
+   "repo": "ClickHouse/ClickBench",
+   "branch": "trino-iceberg-insert-series",
+   "commit": "dc878ca0ee7b6cb8e8696a52ccf651c5b988aae2",
+   "translator": "anthropic:claude-opus-5-5",
+   "translations": {
+    "q001": "WITH pc AS (SELECT CounterID, URLHash, COUNT(*) AS c FROM hits WHERE IsRefresh = 0 AND DontCountHits = 0 GROUP BY CounterID, URLHash), tot AS (SELECT CounterID, SUM(c) AS total_views, COUNT(*) AS distinct_pages FROM pc GROUP BY CounterID HAVING SUM(c) >= 10000), ranked AS (SELECT pc.CounterID, pc.URLHash, pc.c, ROW_NUMBER() OVER (PARTITION BY pc.CounterID ORDER BY pc.c DESC, pc.URLHash) AS rn FROM pc INNER JOIN tot ON pc.CounterID = tot.CounterID) SELECT r.CounterID, r.URLHash AS top_page, t.total_views, t.distinct_pages, r.c AS top_page_views, ROUND(CAST(r.c AS DOUBLE) / NULLIF(t.total_views, 0), 4) AS top_page_share FROM ranked r INNER JOIN tot t ON r.CounterID = t.CounterID WHERE r.rn = 1 ORDER BY top_page_share DESC, r.CounterID LIMIT 30",
+    "q002": "WITH churned AS (SELECT DISTINCT CounterID FROM hits WHERE AdvEngineID <> 0 AND EventDate < DATE '2013-07-16' EXCEPT SELECT DISTINCT CounterID FROM hits WHERE AdvEngineID <> 0 AND EventDate >= DATE '2013-07-16') SELECT CounterID, COUNT(*) AS ad_hits, COUNT(DISTINCT UserID) AS user_cnt, EXTRACT(DAY FROM MAX(EventDate)) AS last_ad_day FROM hits WHERE AdvEngineID <> 0 AND CounterID IN (SELECT CounterID FROM churned) GROUP BY CounterID ORDER BY ad_hits DESC, CounterID LIMIT 20",
+    "q003": "SELECT word_count, COUNT(*) AS searches, COUNT(DISTINCT SearchPhrase) AS distinct_phrases, AVG(WindowClientHeight) AS avg_window_height, SUM(CASE WHEN IsNotBounce = 1 THEN 1 ELSE 0 END) AS engaged_hits FROM (SELECT CASE WHEN length(SearchPhrase) - length(REPLACE(SearchPhrase, ' ', '')) + 1 >= 8 THEN 8 ELSE length(SearchPhrase) - length(REPLACE(SearchPhrase, ' ', '')) + 1 END AS word_count, SearchPhrase, WindowClientHeight, IsNotBounce FROM hits WHERE SearchPhrase <> '') t GROUP BY word_count ORDER BY word_count",
+    "q004": "WITH popular AS (SELECT URLHash, COUNT(*) AS views, COUNT(DISTINCT UserID) AS visitors FROM hits WHERE IsRefresh = 0 GROUP BY URLHash HAVING COUNT(*) >= 1000) SELECT p.URLHash, p.views, p.visitors FROM popular p WHERE NOT EXISTS (SELECT 1 FROM hits h WHERE h.URLHash = p.URLHash AND h.SearchPhrase <> '') ORDER BY p.views DESC, p.URLHash LIMIT 30",
+    "q005": "WITH cat AS (SELECT URLCategoryID, COUNT(*) AS pageviews, SUM(CASE WHEN HTTPError <> 0 THEN 1 ELSE 0 END) AS errors FROM hits GROUP BY URLCategoryID HAVING COUNT(*) >= 1000) SELECT URLCategoryID, pageviews, errors, ROUND(CAST(errors AS DOUBLE) / NULLIF(pageviews, 0), 5) AS error_rate, ROUND(CAST(errors AS DOUBLE) / NULLIF(pageviews, 0) - (SELECT CAST(SUM(errors) AS DOUBLE) / NULLIF(SUM(pageviews), 0) FROM cat), 5) AS vs_overall, DENSE_RANK() OVER (ORDER BY errors DESC) AS error_rank FROM cat ORDER BY error_rank, URLCategoryID LIMIT 30",
+    "q006": "WITH first_seen AS (SELECT UserID, MIN(EventDate) AS d0 FROM hits GROUP BY UserID), active AS (SELECT UserID, EventDate FROM hits GROUP BY UserID, EventDate) SELECT f.d0 AS cohort_day, COUNT(DISTINCT f.UserID) AS cohort_users, COUNT(DISTINCT CASE WHEN a.EventDate > f.d0 THEN a.UserID END) AS returned_any, COUNT(DISTINCT CASE WHEN EXTRACT(DAY FROM a.EventDate) - EXTRACT(DAY FROM f.d0) BETWEEN 1 AND 7 THEN a.UserID END) AS returned_7d FROM first_seen f INNER JOIN active a ON a.UserID = f.UserID GROUP BY f.d0 ORDER BY cohort_day",
+    "q007": "SELECT d, AdvEngineID, user_cnt, rk FROM (SELECT d, AdvEngineID, user_cnt, RANK() OVER (PARTITION BY d ORDER BY user_cnt DESC) AS rk FROM (SELECT EXTRACT(DAY FROM EventDate) AS d, AdvEngineID, COUNT(DISTINCT UserID) AS user_cnt FROM hits WHERE AdvEngineID <> 0 GROUP BY EXTRACT(DAY FROM EventDate), AdvEngineID) a) r WHERE rk <= 2 ORDER BY d, rk, AdvEngineID",
+    "q008": "WITH ph AS (SELECT SearchEngineID, SearchPhrase, COUNT(*) AS c FROM hits WHERE SearchPhrase <> '' GROUP BY SearchEngineID, SearchPhrase HAVING COUNT(*) >= 10), w AS (SELECT SearchEngineID, SearchPhrase, c, COUNT(*) OVER (PARTITION BY SearchEngineID) AS engine_phrase_count, RANK() OVER (PARTITION BY SearchEngineID ORDER BY c DESC) AS rank_in_engine FROM ph) SELECT SearchEngineID, SearchPhrase, c AS searches, engine_phrase_count, rank_in_engine FROM w ORDER BY c DESC, SearchEngineID, SearchPhrase LIMIT 20",
+    "q009": "WITH phrase_totals AS (SELECT SearchPhrase, COUNT(*) AS phrase_hits FROM hits WHERE SearchPhrase <> '' GROUP BY SearchPhrase), top_phrases AS (SELECT SearchPhrase, phrase_hits FROM phrase_totals ORDER BY phrase_hits DESC, SearchPhrase LIMIT 40), engine_split AS (SELECT SearchPhrase, SearchEngineID, COUNT(*) AS engine_hits FROM hits WHERE SearchPhrase IN (SELECT SearchPhrase FROM top_phrases) GROUP BY SearchPhrase, SearchEngineID) SELECT t.SearchPhrase, t.phrase_hits, COUNT(*) AS engines, MAX(e.engine_hits) AS top_engine_hits, CAST(MAX(e.engine_hits) AS DOUBLE) / t.phrase_hits AS top_engine_share FROM top_phrases t JOIN engine_split e ON e.SearchPhrase = t.SearchPhrase GROUP BY t.SearchPhrase, t.phrase_hits ORDER BY t.phrase_hits DESC, t.SearchPhrase",
+    "q010": "WITH quiet_pages AS (SELECT URLHash FROM hits WHERE SearchEngineID > 0 GROUP BY URLHash EXCEPT SELECT URLHash FROM hits WHERE IsNotBounce = 1 GROUP BY URLHash) SELECT URLHash, COUNT(*) AS search_hits, COUNT(DISTINCT SearchPhrase) AS phrases, COUNT(DISTINCT UserID) AS users FROM hits WHERE SearchEngineID > 0 AND URLHash IN (SELECT URLHash FROM quiet_pages) GROUP BY URLHash ORDER BY search_hits DESC, URLHash LIMIT 15",
+    "q011": "SELECT EventDate, searches, CASE WHEN day_rn = 1 THEN 0 ELSE searches - prev_searches END AS change_vs_prev_day, running_searches FROM (SELECT EventDate, searches, ROW_NUMBER() OVER (ORDER BY EventDate) AS day_rn, MAX(searches) OVER (ORDER BY EventDate ROWS BETWEEN 1 PRECEDING AND 1 PRECEDING) AS prev_searches, SUM(searches) OVER (ORDER BY EventDate ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS running_searches FROM (SELECT EventDate, CAST(COUNT(*) AS BIGINT) AS searches FROM hits WHERE SearchPhrase <> '' GROUP BY EventDate) d) w ORDER BY EventDate",
+    "q012": "SELECT h.URLHash, COUNT(*) AS search_hits, COUNT(DISTINCT h.SearchPhrase) AS phrases FROM hits h WHERE h.SearchEngineID > 0 AND h.SearchPhrase <> '' AND EXISTS (SELECT 1 FROM hits s WHERE s.URLHash = h.URLHash AND s.SocialSourceNetworkID > 0) GROUP BY h.URLHash ORDER BY search_hits DESC, h.URLHash LIMIT 15",
+    "q013": "SELECT EXTRACT(HOUR FROM LocalEventTime) AS local_hour, COUNT(*) AS hits_cnt, CAST(SUM(CASE WHEN SearchPhrase <> '' THEN 1 ELSE 0 END) AS DOUBLE) / COUNT(*) AS search_share FROM hits GROUP BY EXTRACT(HOUR FROM LocalEventTime) HAVING CAST(SUM(CASE WHEN SearchPhrase <> '' THEN 1 ELSE 0 END) AS DOUBLE) / COUNT(*) > (SELECT CAST(SUM(CASE WHEN SearchPhrase <> '' THEN 1 ELSE 0 END) AS DOUBLE) / COUNT(*) FROM hits) ORDER BY local_hour",
+    "q014": "SELECT URLCategoryID, URLRegionID, visitors, pageviews, region_rank FROM (SELECT URLCategoryID, URLRegionID, visitors, pageviews, ROW_NUMBER() OVER (PARTITION BY URLCategoryID ORDER BY visitors DESC, pageviews DESC, URLRegionID) AS region_rank FROM (SELECT URLCategoryID, URLRegionID, COUNT(DISTINCT UserID) AS visitors, COUNT(*) AS pageviews FROM hits WHERE URLRegionID <> 0 GROUP BY URLCategoryID, URLRegionID) g) r WHERE region_rank <= 3 ORDER BY URLCategoryID, region_rank LIMIT 100",
+    "q015": "SELECT LOWER(PageCharset) AS charset, COUNT(*) AS hit_cnt, SUM(CASE WHEN URL LIKE 'https://%' THEN 1 ELSE 0 END) AS https_hits, ROUND(CAST(100.0 AS DOUBLE) * SUM(CASE WHEN URL LIKE 'https://%' THEN 1 ELSE 0 END) / COUNT(*), 2) AS https_pct FROM hits WHERE PageCharset <> '' GROUP BY LOWER(PageCharset) HAVING COUNT(*) >= 1000 ORDER BY hit_cnt DESC, charset LIMIT 20",
+    "q016": "WITH ranked AS (SELECT UserID, TraficSourceID, ROW_NUMBER() OVER (PARTITION BY UserID ORDER BY EventTime, WatchID) AS rn_first, ROW_NUMBER() OVER (PARTITION BY UserID ORDER BY EventTime DESC, WatchID DESC) AS rn_last FROM hits WHERE EventDate = DATE '2013-07-20'), f AS (SELECT UserID, TraficSourceID AS first_src FROM ranked WHERE rn_first = 1), l AS (SELECT UserID, TraficSourceID AS last_src FROM ranked WHERE rn_last = 1) SELECT f.first_src AS first_source, l.last_src AS last_source, COUNT(*) AS users FROM f JOIN l ON f.UserID = l.UserID GROUP BY f.first_src, l.last_src ORDER BY users DESC, first_source, last_source LIMIT 30",
+    "q017": "SELECT s.SocialSourceNetworkID, COUNT(*) AS social_searchers, SUM(CASE WHEN q.last_search > s.first_social THEN 1 ELSE 0 END) AS searched_after_social FROM (SELECT UserID, SocialSourceNetworkID, MIN(EventTime) AS first_social FROM hits WHERE SocialSourceNetworkID > 0 GROUP BY UserID, SocialSourceNetworkID) s JOIN (SELECT UserID, MAX(EventTime) AS last_search FROM hits WHERE SearchPhrase <> '' GROUP BY UserID) q ON q.UserID = s.UserID GROUP BY s.SocialSourceNetworkID ORDER BY social_searchers DESC, s.SocialSourceNetworkID",
+    "q018": "SELECT SocialSourceNetworkID, rn, URLHash, visits, visitors FROM (SELECT SocialSourceNetworkID, URLHash, visits, visitors, ROW_NUMBER() OVER (PARTITION BY SocialSourceNetworkID ORDER BY visits DESC, URLHash) AS rn FROM (SELECT SocialSourceNetworkID, URLHash, COUNT(*) AS visits, COUNT(DISTINCT UserID) AS visitors FROM hits WHERE SocialSourceNetworkID > 0 GROUP BY SocialSourceNetworkID, URLHash) a) t WHERE rn <= 2 ORDER BY SocialSourceNetworkID, rn",
+    "q019": "SELECT SearchEngineID, COUNT(*) AS retained_phrases FROM (SELECT SearchEngineID, SearchPhrase FROM hits WHERE SearchPhrase <> '' AND EventDate BETWEEN DATE '2013-07-01' AND DATE '2013-07-07' GROUP BY SearchEngineID, SearchPhrase INTERSECT SELECT SearchEngineID, SearchPhrase FROM hits WHERE SearchPhrase <> '' AND EventDate BETWEEN DATE '2013-07-25' AND DATE '2013-07-31' GROUP BY SearchEngineID, SearchPhrase) t GROUP BY SearchEngineID ORDER BY retained_phrases DESC, SearchEngineID LIMIT 20",
+    "q020": "SELECT EXTRACT(HOUR FROM EventTime) AS hour_of_day, COUNT(*) AS pageviews, SUM(CASE WHEN IsNotBounce = 1 THEN 1 ELSE 0 END) AS engaged, COUNT(DISTINCT URLHash) AS distinct_pages FROM hits WHERE CounterID = (SELECT CounterID FROM hits GROUP BY CounterID ORDER BY COUNT(*) DESC, CounterID LIMIT 1) GROUP BY EXTRACT(HOUR FROM EventTime) ORDER BY hour_of_day",
+    "q021": "SELECT spike_bucket, COUNT(*) AS counters, SUM(active_days) AS counter_days FROM (SELECT CounterID, COUNT(*) AS active_days, CASE WHEN MAX(c) * COUNT(*) >= 10 * SUM(c) THEN 3 WHEN MAX(c) * COUNT(*) >= 3 * SUM(c) THEN 2 WHEN 2 * MAX(c) * COUNT(*) >= 3 * SUM(c) THEN 1 ELSE 0 END AS spike_bucket FROM (SELECT CounterID, EventDate, COUNT(*) AS c FROM hits WHERE AdvEngineID <> 0 GROUP BY CounterID, EventDate) d GROUP BY CounterID HAVING COUNT(*) >= 5) x GROUP BY spike_bucket ORDER BY spike_bucket",
+    "q022": "SELECT EventDate, COUNT(*) AS hits_cnt, SUM(CASE WHEN SearchEngineID > 0 THEN 1 ELSE 0 END) AS organic_hits, SUM(CASE WHEN HasGCLID = 1 THEN 1 ELSE 0 END) AS paid_hits, COUNT(DISTINCT UserID) AS users FROM hits WHERE UserID IN (SELECT UserID FROM hits WHERE HasGCLID = 1) GROUP BY EventDate ORDER BY EventDate",
+    "q023": "WITH pe AS (SELECT SearchEngineID, SearchPhrase, COUNT(*) AS c FROM hits WHERE SearchPhrase <> '' AND SearchEngineID > 0 GROUP BY SearchEngineID, SearchPhrase) SELECT p.SearchEngineID, p.SearchPhrase, p.c AS phrase_hits FROM (SELECT SearchEngineID, SearchPhrase, c, MAX(c) OVER (PARTITION BY SearchEngineID) AS mx FROM pe) p WHERE p.c = p.mx ORDER BY phrase_hits DESC, p.SearchEngineID, p.SearchPhrase LIMIT 50",
+    "q024": "SELECT translate(TRIM(BOTH ' ' FROM UTMCampaign), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') AS campaign_key, COUNT(*) AS pageviews, COUNT(DISTINCT UTMCampaign) AS spelling_variants, COUNT(DISTINCT UTMSource) AS sources, SUM(CASE WHEN IsNotBounce = 1 THEN 1 ELSE 0 END) AS engaged FROM hits WHERE UTMCampaign <> '' GROUP BY translate(TRIM(BOTH ' ' FROM UTMCampaign), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') ORDER BY pageviews DESC, campaign_key LIMIT 25",
+    "q025": "SELECT tag, OS, hit_cnt, js_pct FROM (SELECT 'top' AS tag, OS, hit_cnt, js_pct FROM (SELECT OS, COUNT(*) AS hit_cnt, ROUND(100.0E0 * SUM(JavascriptEnable) / COUNT(*), 2) AS js_pct FROM hits GROUP BY OS HAVING COUNT(*) >= 10000 ORDER BY 1.0E0 * SUM(JavascriptEnable) / COUNT(*) DESC, OS LIMIT 5) a UNION ALL SELECT 'bottom' AS tag, OS, hit_cnt, js_pct FROM (SELECT OS, COUNT(*) AS hit_cnt, ROUND(100.0E0 * SUM(JavascriptEnable) / COUNT(*), 2) AS js_pct FROM hits GROUP BY OS HAVING COUNT(*) >= 10000 ORDER BY 1.0E0 * SUM(JavascriptEnable) / COUNT(*) ASC, OS LIMIT 5) b) t ORDER BY tag, js_pct DESC, OS",
+    "q026": "WITH w1 AS (SELECT CounterID, COUNT(*) AS c1 FROM hits WHERE EventDate BETWEEN DATE '2013-07-01' AND DATE '2013-07-07' GROUP BY CounterID HAVING COUNT(*) >= 1000), w4 AS (SELECT CounterID, COUNT(*) AS c4 FROM hits WHERE EventDate BETWEEN DATE '2013-07-22' AND DATE '2013-07-28' GROUP BY CounterID HAVING COUNT(*) >= 1000) SELECT w1.CounterID AS counter_id, w1.c1 AS week1_hits, w4.c4 AS week4_hits, ROUND(CAST(w4.c4 AS DOUBLE) / w1.c1, 3) AS growth FROM w1 JOIN w4 ON w1.CounterID = w4.CounterID ORDER BY growth DESC, counter_id LIMIT 20",
+    "q027": "WITH er AS (SELECT SearchEngineID, RegionID, COUNT(DISTINCT UserID) AS searchers FROM hits WHERE SearchEngineID > 0 GROUP BY SearchEngineID, RegionID), ranked AS (SELECT SearchEngineID, RegionID, searchers, ROW_NUMBER() OVER (PARTITION BY SearchEngineID ORDER BY searchers DESC, RegionID) AS rn, SUM(searchers) OVER (PARTITION BY SearchEngineID) AS engine_searchers FROM er) SELECT SearchEngineID, rn, RegionID, searchers, CAST(searchers AS DOUBLE) / engine_searchers AS share_of_engine FROM ranked WHERE rn <= 3 ORDER BY SearchEngineID, rn LIMIT 100",
+    "q028": "WITH daily AS (SELECT RegionID, EventDate, COUNT(*) AS c FROM hits WHERE SearchPhrase <> '' GROUP BY RegionID, EventDate) SELECT d.RegionID, COUNT(*) AS spike_days, MAX(d.c) AS peak_searches FROM (SELECT RegionID, c, AVG(c) OVER (PARTITION BY RegionID) AS a FROM daily) d WHERE d.c > 2 * d.a GROUP BY d.RegionID ORDER BY spike_days DESC, peak_searches DESC, d.RegionID LIMIT 20",
+    "q029": "SELECT length(TRIM(BOTH ' ' FROM SearchPhrase)) AS phrase_chars, COUNT(*) AS searches, COUNT(DISTINCT SearchPhrase) AS distinct_phrases, SUM(CASE WHEN SearchPhrase <> TRIM(BOTH ' ' FROM SearchPhrase) THEN 1 ELSE 0 END) AS padded_phrases, SUM(CASE WHEN IsNotBounce = 1 THEN 1 ELSE 0 END) AS engaged FROM hits WHERE SearchPhrase <> '' AND length(TRIM(BOTH ' ' FROM SearchPhrase)) BETWEEN 1 AND 60 GROUP BY length(TRIM(BOTH ' ' FROM SearchPhrase)) ORDER BY phrase_chars",
+    "q030": "WITH soc AS (SELECT URLHash, COUNT(*) AS social_views FROM hits WHERE SocialSourceNetworkID > 0 GROUP BY URLHash HAVING COUNT(*) >= 20), srch AS (SELECT URLHash, COUNT(*) AS search_views FROM hits WHERE SearchPhrase <> '' GROUP BY URLHash HAVING COUNT(*) >= 20) SELECT URLHash, COALESCE(social_views, 0) AS from_social, COALESCE(search_views, 0) AS from_search, CASE WHEN COALESCE(social_views, 0) = 0 THEN 'search_only' WHEN COALESCE(search_views, 0) = 0 THEN 'social_only' ELSE 'both' END AS reach FROM soc FULL OUTER JOIN srch USING (URLHash) ORDER BY from_social DESC, from_search DESC, URLHash LIMIT 30"
+   },
+   "load_time": 1555.035,
+   "data_size": 107967031212,
+   "data_size_after": 107967031212,
+   "total_time": 996.024,
+   "penalized_time": 1446.024,
+   "geomean": 1.0,
+   "counts": {
+    "ok": 87,
+    "error": 3
+   },
+   "revalidated": true,
+   "error_rate": 0.0333,
+   "restarts": 0,
+   "reference": {
+    "q001": {
+     "status": "ok",
+     "time": 9.283
+    },
+    "q002": {
+     "status": "ok",
+     "time": 1.4
+    },
+    "q003": {
+     "status": "ok",
+     "time": 4.372
+    },
+    "q004": {
+     "status": "ok",
+     "time": 7.592
+    },
+    "q005": {
+     "status": "ok",
+     "time": 1.088
+    },
+    "q006": {
+     "status": "ok",
+     "time": 88.04
+    },
+    "q007": {
+     "status": "ok",
+     "time": 0.491
+    },
+    "q008": {
+     "status": "ok",
+     "time": 4.957
+    },
+    "q009": {
+     "status": "ok",
+     "time": 4.294
+    },
+    "q010": {
+     "status": "ok",
+     "time": 14.787
+    },
+    "q011": {
+     "status": "ok",
+     "time": 0.418
+    },
+    "q012": {
+     "status": "ok",
+     "time": 1.464
+    },
+    "q013": {
+     "status": "ok",
+     "time": 0.645
+    },
+    "q014": {
+     "status": "ok",
+     "time": 2.627
+    },
+    "q015": {
+     "status": "ok",
+     "time": 2.92
+    },
+    "q016": {
+     "status": "ok",
+     "time": 1.188
+    },
+    "q017": {
+     "status": "ok",
+     "time": 21.548
+    },
+    "q018": {
+     "status": "ok",
+     "time": 0.892
+    },
+    "q019": {
+     "status": "ok",
+     "time": 9.309
+    },
+    "q020": {
+     "status": "ok",
+     "time": 0.421
+    },
+    "q021": {
+     "status": "ok",
+     "time": 0.381
+    },
+    "q022": {
+     "status": "ok",
+     "time": 1.25
+    },
+    "q023": {
+     "status": "ok",
+     "time": 4.412
+    },
+    "q024": {
+     "status": "ok",
+     "time": 0.439
+    },
+    "q025": {
+     "status": "ok",
+     "time": 0.554
+    },
+    "q026": {
+     "status": "ok",
+     "time": 0.454
+    },
+    "q027": {
+     "status": "ok",
+     "time": 1.742
+    },
+    "q028": {
+     "status": "ok",
+     "time": 0.826
+    },
+    "q029": {
+     "status": "ok",
+     "time": 2.787
+    },
+    "q030": {
+     "status": "ok",
+     "time": 1.535
+    }
+   },
+   "runs": [
+    {
+     "id": "q010",
+     "repeat": 3,
+     "status": "ok",
+     "start": 0.0,
+     "time": 151.485,
+     "reported_time": 151.352
+    },
+    {
+     "id": "q025",
+     "repeat": 2,
+     "status": "ok",
+     "start": 0.001,
+     "time": 11.83,
+     "reported_time": 11.699
+    },
+    {
+     "id": "q018",
+     "repeat": 3,
+     "status": "ok",
+     "start": 0.001,
+     "time": 12.927,
+     "reported_time": 12.78
+    },
+    {
+     "id": "q023",
+     "repeat": 1,
+     "status": "ok",
+     "start": 0.001,
+     "time": 160.987,
+     "reported_time": 160.856
+    },
+    {
+     "id": "q001",
+     "repeat": 1,
+     "status": "ok",
+     "start": 11.83,
+     "time": 104.389,
+     "reported_time": 104.253
+    },
+    {
+     "id": "q020",
+     "repeat": 2,
+     "status": "ok",
+     "start": 12.929,
+     "time": 12.518,
+     "reported_time": 12.368
+    },
+    {
+     "id": "q027",
+     "repeat": 1,
+     "status": "ok",
+     "start": 25.447,
+     "time": 27.49,
+     "reported_time": 27.35
+    },
+    {
+     "id": "q008",
+     "repeat": 2,
+     "status": "ok",
+     "start": 52.937,
+     "time": 87.551,
+     "reported_time": 87.416
+    },
+    {
+     "id": "q009",
+     "repeat": 1,
+     "status": "ok",
+     "start": 116.22,
+     "time": 78.985,
+     "reported_time": 78.843
+    },
+    {
+     "id": "q003",
+     "repeat": 3,
+     "status": "ok",
+     "start": 140.489,
+     "time": 93.425,
+     "reported_time": 93.288
+    },
+    {
+     "id": "q014",
+     "repeat": 2,
+     "status": "ok",
+     "start": 151.486,
+     "time": 117.769,
+     "reported_time": 117.618
+    },
+    {
+     "id": "q020",
+     "repeat": 1,
+     "status": "ok",
+     "start": 160.989,
+     "time": 7.804,
+     "reported_time": 7.666
+    },
+    {
+     "id": "q015",
+     "repeat": 2,
+     "status": "ok",
+     "start": 168.793,
+     "time": 8.251,
+     "reported_time": 8.112
+    },
+    {
+     "id": "q024",
+     "repeat": 3,
+     "status": "ok",
+     "start": 177.044,
+     "time": 4.559,
+     "reported_time": 4.418
+    },
+    {
+     "id": "q005",
+     "repeat": 3,
+     "status": "ok",
+     "start": 181.603,
+     "time": 5.027,
+     "reported_time": 4.888
+    },
+    {
+     "id": "q014",
+     "repeat": 1,
+     "status": "ok",
+     "start": 186.63,
+     "time": 104.187,
+     "reported_time": 104.05
+    },
+    {
+     "id": "q003",
+     "repeat": 2,
+     "status": "ok",
+     "start": 195.205,
+     "time": 74.452,
+     "reported_time": 74.322
+    },
+    {
+     "id": "q018",
+     "repeat": 2,
+     "status": "ok",
+     "start": 233.913,
+     "time": 3.809,
+     "reported_time": 3.664
+    },
+    {
+     "id": "q005",
+     "repeat": 2,
+     "status": "ok",
+     "start": 237.722,
+     "time": 4.673,
+     "reported_time": 4.534
+    },
+    {
+     "id": "q022",
+     "repeat": 3,
+     "status": "ok",
+     "start": 242.395,
+     "time": 165.913,
+     "reported_time": 165.776
+    },
+    {
+     "id": "q029",
+     "repeat": 3,
+     "status": "ok",
+     "start": 269.255,
+     "time": 55.894,
+     "reported_time": 55.742
+    },
+    {
+     "id": "q016",
+     "repeat": 1,
+     "status": "ok",
+     "start": 269.658,
+     "time": 9.785,
+     "reported_time": 9.641
+    },
+    {
+     "id": "q012",
+     "repeat": 1,
+     "status": "ok",
+     "start": 279.443,
+     "time": 74.642,
+     "reported_time": 74.503
+    },
+    {
+     "id": "q025",
+     "repeat": 3,
+     "status": "ok",
+     "start": 290.817,
+     "time": 4.81,
+     "reported_time": 4.669
+    },
+    {
+     "id": "q030",
+     "repeat": 3,
+     "status": "ok",
+     "start": 295.627,
+     "time": 17.909,
+     "reported_time": 17.771
+    },
+    {
+     "id": "q030",
+     "repeat": 1,
+     "status": "ok",
+     "start": 313.536,
+     "time": 14.229,
+     "reported_time": 14.097
+    },
+    {
+     "id": "q027",
+     "repeat": 3,
+     "status": "ok",
+     "start": 325.148,
+     "time": 14.859,
+     "reported_time": 14.721
+    },
+    {
+     "id": "q023",
+     "repeat": 2,
+     "status": "ok",
+     "start": 327.765,
+     "time": 97.924,
+     "reported_time": 97.785
+    },
+    {
+     "id": "q004",
+     "repeat": 3,
+     "status": "error",
+     "start": 340.008,
+     "time": 57.128,
+     "reported_time": null,
+     "detail": "Query exceeded distributed user memory limit of 20GB\n"
+    },
+    {
+     "id": "q008",
+     "repeat": 1,
+     "status": "ok",
+     "start": 354.084,
+     "time": 54.34,
+     "reported_time": 54.205
+    },
+    {
+     "id": "q021",
+     "repeat": 2,
+     "status": "ok",
+     "start": 397.452,
+     "time": 4.158,
+     "reported_time": 4.027
+    },
+    {
+     "id": "q002",
+     "repeat": 2,
+     "status": "ok",
+     "start": 401.61,
+     "time": 6.667,
+     "reported_time": 6.537
+    },
+    {
+     "id": "q022",
+     "repeat": 1,
+     "status": "ok",
+     "start": 408.277,
+     "time": 173.08,
+     "reported_time": 172.941
+    },
+    {
+     "id": "q017",
+     "repeat": 2,
+     "status": "ok",
+     "start": 408.308,
+     "time": 17.496,
+     "reported_time": 17.354
+    },
+    {
+     "id": "q013",
+     "repeat": 3,
+     "status": "ok",
+     "start": 408.424,
+     "time": 7.024,
+     "reported_time": 6.87
+    },
+    {
+     "id": "q011",
+     "repeat": 3,
+     "status": "ok",
+     "start": 415.448,
+     "time": 4.599,
+     "reported_time": 4.462
+    },
+    {
+     "id": "q019",
+     "repeat": 1,
+     "status": "ok",
+     "start": 420.047,
+     "time": 39.646,
+     "reported_time": 39.507
+    },
+    {
+     "id": "q007",
+     "repeat": 2,
+     "status": "ok",
+     "start": 425.69,
+     "time": 6.721,
+     "reported_time": 6.578
+    },
+    {
+     "id": "q013",
+     "repeat": 2,
+     "status": "ok",
+     "start": 425.804,
+     "time": 6.165,
+     "reported_time": 6.018
+    },
+    {
+     "id": "q002",
+     "repeat": 3,
+     "status": "ok",
+     "start": 431.969,
+     "time": 9.238,
+     "reported_time": 9.101
+    },
+    {
+     "id": "q011",
+     "repeat": 1,
+     "status": "ok",
+     "start": 432.411,
+     "time": 4.948,
+     "reported_time": 4.806
+    },
+    {
+     "id": "q004",
+     "repeat": 2,
+     "status": "error",
+     "start": 437.359,
+     "time": 64.39,
+     "reported_time": null,
+     "detail": "Query exceeded distributed user memory limit of 20GB\n"
+    },
+    {
+     "id": "q010",
+     "repeat": 1,
+     "status": "ok",
+     "start": 441.207,
+     "time": 94.164,
+     "reported_time": 94.022
+    },
+    {
+     "id": "q029",
+     "repeat": 1,
+     "status": "ok",
+     "start": 459.693,
+     "time": 54.192,
+     "reported_time": 54.058
+    },
+    {
+     "id": "q030",
+     "repeat": 2,
+     "status": "ok",
+     "start": 502.013,
+     "time": 12.135,
+     "reported_time": 11.991
+    },
+    {
+     "id": "q007",
+     "repeat": 1,
+     "status": "ok",
+     "start": 513.885,
+     "time": 7.719,
+     "reported_time": 7.48
+    },
+    {
+     "id": "q015",
+     "repeat": 3,
+     "status": "ok",
+     "start": 514.149,
+     "time": 8.291,
+     "reported_time": 8.132
+    },
+    {
+     "id": "q006",
+     "repeat": 2,
+     "status": "ok",
+     "start": 521.604,
+     "time": 61.652,
+     "reported_time": 61.478
+    },
+    {
+     "id": "q004",
+     "repeat": 1,
+     "status": "error",
+     "start": 522.44,
+     "time": 59.589,
+     "reported_time": null,
+     "detail": "Query exceeded distributed user memory limit of 20GB\n"
+    },
+    {
+     "id": "q018",
+     "repeat": 1,
+     "status": "ok",
+     "start": 535.371,
+     "time": 5.023,
+     "reported_time": 4.863
+    },
+    {
+     "id": "q027",
+     "repeat": 2,
+     "status": "ok",
+     "start": 540.394,
+     "time": 14.87,
+     "reported_time": 14.739
+    },
+    {
+     "id": "q007",
+     "repeat": 3,
+     "status": "ok",
+     "start": 555.264,
+     "time": 4.54,
+     "reported_time": 4.399
+    },
+    {
+     "id": "q012",
+     "repeat": 2,
+     "status": "ok",
+     "start": 559.804,
+     "time": 90.212,
+     "reported_time": 90.067
+    },
+    {
+     "id": "q019",
+     "repeat": 3,
+     "status": "ok",
+     "start": 581.357,
+     "time": 35.711,
+     "reported_time": 35.567
+    },
+    {
+     "id": "q026",
+     "repeat": 2,
+     "status": "ok",
+     "start": 582.294,
+     "time": 5.392,
+     "reported_time": 5.194
+    },
+    {
+     "id": "q024",
+     "repeat": 2,
+     "status": "ok",
+     "start": 583.256,
+     "time": 4.662,
+     "reported_time": 4.514
+    },
+    {
+     "id": "q024",
+     "repeat": 1,
+     "status": "ok",
+     "start": 587.686,
+     "time": 5.233,
+     "reported_time": 5.061
+    },
+    {
+     "id": "q021",
+     "repeat": 3,
+     "status": "ok",
+     "start": 587.918,
+     "time": 4.676,
+     "reported_time": 4.539
+    },
+    {
+     "id": "q006",
+     "repeat": 1,
+     "status": "ok",
+     "start": 592.595,
+     "time": 93.494,
+     "reported_time": 93.358
+    },
+    {
+     "id": "q021",
+     "repeat": 1,
+     "status": "ok",
+     "start": 592.919,
+     "time": 4.526,
+     "reported_time": 4.387
+    },
+    {
+     "id": "q009",
+     "repeat": 2,
+     "status": "ok",
+     "start": 597.445,
+     "time": 91.798,
+     "reported_time": 91.655
+    },
+    {
+     "id": "q013",
+     "repeat": 1,
+     "status": "ok",
+     "start": 617.068,
+     "time": 5.782,
+     "reported_time": 5.625
+    },
+    {
+     "id": "q009",
+     "repeat": 3,
+     "status": "ok",
+     "start": 622.851,
+     "time": 86.195,
+     "reported_time": 86.05
+    },
+    {
+     "id": "q017",
+     "repeat": 1,
+     "status": "ok",
+     "start": 650.017,
+     "time": 21.624,
+     "reported_time": 21.487
+    },
+    {
+     "id": "q015",
+     "repeat": 1,
+     "status": "ok",
+     "start": 671.641,
+     "time": 6.935,
+     "reported_time": 6.793
+    },
+    {
+     "id": "q023",
+     "repeat": 3,
+     "status": "ok",
+     "start": 678.576,
+     "time": 122.059,
+     "reported_time": 121.921
+    },
+    {
+     "id": "q008",
+     "repeat": 3,
+     "status": "ok",
+     "start": 686.089,
+     "time": 68.358,
+     "reported_time": 68.219
+    },
+    {
+     "id": "q012",
+     "repeat": 3,
+     "status": "ok",
+     "start": 689.243,
+     "time": 86.593,
+     "reported_time": 86.456
+    },
+    {
+     "id": "q006",
+     "repeat": 3,
+     "status": "ok",
+     "start": 709.046,
+     "time": 64.313,
+     "reported_time": 64.179
+    },
+    {
+     "id": "q010",
+     "repeat": 2,
+     "status": "ok",
+     "start": 754.447,
+     "time": 117.803,
+     "reported_time": 117.661
+    },
+    {
+     "id": "q001",
+     "repeat": 3,
+     "status": "ok",
+     "start": 773.359,
+     "time": 93.063,
+     "reported_time": 92.925
+    },
+    {
+     "id": "q026",
+     "repeat": 1,
+     "status": "ok",
+     "start": 775.835,
+     "time": 5.317,
+     "reported_time": 5.188
+    },
+    {
+     "id": "q020",
+     "repeat": 3,
+     "status": "ok",
+     "start": 781.152,
+     "time": 7.64,
+     "reported_time": 7.502
+    },
+    {
+     "id": "q028",
+     "repeat": 2,
+     "status": "ok",
+     "start": 788.792,
+     "time": 5.819,
+     "reported_time": 5.678
+    },
+    {
+     "id": "q011",
+     "repeat": 2,
+     "status": "ok",
+     "start": 794.611,
+     "time": 5.163,
+     "reported_time": 5.024
+    },
+    {
+     "id": "q016",
+     "repeat": 3,
+     "status": "ok",
+     "start": 799.775,
+     "time": 10.464,
+     "reported_time": 10.321
+    },
+    {
+     "id": "q019",
+     "repeat": 2,
+     "status": "ok",
+     "start": 800.635,
+     "time": 51.163,
+     "reported_time": 51.032
+    },
+    {
+     "id": "q028",
+     "repeat": 3,
+     "status": "ok",
+     "start": 810.238,
+     "time": 5.725,
+     "reported_time": 5.586
+    },
+    {
+     "id": "q002",
+     "repeat": 1,
+     "status": "ok",
+     "start": 815.964,
+     "time": 8.097,
+     "reported_time": 7.953
+    },
+    {
+     "id": "q003",
+     "repeat": 1,
+     "status": "ok",
+     "start": 824.061,
+     "time": 97.004,
+     "reported_time": 96.863
+    },
+    {
+     "id": "q017",
+     "repeat": 3,
+     "status": "ok",
+     "start": 851.798,
+     "time": 18.993,
+     "reported_time": 18.843
+    },
+    {
+     "id": "q028",
+     "repeat": 1,
+     "status": "ok",
+     "start": 866.422,
+     "time": 4.845,
+     "reported_time": 4.706
+    },
+    {
+     "id": "q005",
+     "repeat": 1,
+     "status": "ok",
+     "start": 870.791,
+     "time": 4.267,
+     "reported_time": 4.125
+    },
+    {
+     "id": "q026",
+     "repeat": 3,
+     "status": "ok",
+     "start": 871.267,
+     "time": 5.013,
+     "reported_time": 4.871
+    },
+    {
+     "id": "q029",
+     "repeat": 2,
+     "status": "ok",
+     "start": 872.25,
+     "time": 63.376,
+     "reported_time": 63.235
+    },
+    {
+     "id": "q014",
+     "repeat": 3,
+     "status": "ok",
+     "start": 875.058,
+     "time": 101.293,
+     "reported_time": 101.132
+    },
+    {
+     "id": "q025",
+     "repeat": 1,
+     "status": "ok",
+     "start": 876.28,
+     "time": 5.285,
+     "reported_time": 5.139
+    },
+    {
+     "id": "q001",
+     "repeat": 2,
+     "status": "ok",
+     "start": 881.565,
+     "time": 82.58,
+     "reported_time": 82.426
+    },
+    {
+     "id": "q022",
+     "repeat": 2,
+     "status": "ok",
+     "start": 921.065,
+     "time": 74.958,
+     "reported_time": 74.821
+    },
+    {
+     "id": "q016",
+     "repeat": 2,
+     "status": "ok",
+     "start": 935.626,
+     "time": 8.693,
+     "reported_time": 8.555
+    }
+   ]
+  }
+ ],
+ "missing": [],
+ "production": [
+  {
+   "machine": "c6a.metal",
+   "directory": "trino-iceberg",
+   "category": "challenger",
+   "baseline": null,
+   "restarts": 0,
+   "crashed": 0,
+   "timeouts": 0,
+   "random_gap": null,
+   "standard_gap": null,
+   "standard_date": null,
+   "widening": null,
+   "passes": false,
+   "reasons": [
+    "no gap to compare: no entry of ClickHouse in the group"
+   ],
+   "challenger_passes": false,
+   "challenger_reasons": [
+    "no gap to compare: no entry of ClickHouse in the group"
+   ],
+   "level": null,
+   "demote": false
+  }
+ ]
+}

@@ -819,7 +819,7 @@ const additional_data_size_points = [
         <th>Metric: </th>
         <td id="selectors_run">
             <a class="selector" id="selector-metric-combined">Combined</a>
-            <a class="selector" id="selector-metric-cold">Cold Run</a>
+            <a class="selector" id="selector-metric-cold" title="The first run of every query, after a restart with the caches dropped, plus the time to start the system">Cold Run</a>
             <a class="selector" id="selector-metric-hot">Hot Run</a>
             <a class="selector" id="selector-metric-load">Load Time</a>
             <a class="selector" id="selector-metric-size">Storage Size</a>
@@ -1294,6 +1294,29 @@ const combined_data_size_share = 0.1;
 const combined_cold_share = 0.2;
 const combined_hot_share = 0.6;
 
+/// The time to start the system with the data loaded (see bench_startup_time in lib/benchmark-common.sh),
+/// or zero if it was not measured.
+function startupTime(elem) {
+    return elem.startup_time > 0 ? elem.startup_time : 0;
+}
+
+/// Whether the startup time is added to the cold runs of the entry. It is not if it was not measured,
+/// if the entry has no true cold run (see metricExcludes): its first run does not follow a restart,
+/// or if the query times include the startup already ("query_time_includes_startup" in template.json):
+/// the system is started for every query, and the time is taken around the whole run, not by the system itself.
+function startupTimeIsAdded(elem) {
+    return startupTime(elem) > 0 && !metricExcludes(elem, 'cold') && elem.query_time_includes_startup != 'yes';
+}
+
+/// The three runs of a query, with the startup time added to the cold run. Before the cold run of every query
+/// the system is restarted with the caches dropped, and a query sent to a system that is not running
+/// has to wait for it to start: the cold run is the time from that moment to the result.
+function queryTimings(elem, query_num) {
+    const timings = elem.result[query_num];
+    if (timings == null || timings[0] === null || !startupTimeIsAdded(elem)) return timings;
+    return [timings[0] + startupTime(elem), timings[1], timings[2]];
+}
+
 function selectRun(timings, metric) {
     if (timings == null) return null;
     const cold_timing = timings[0];
@@ -1304,7 +1327,7 @@ function selectRun(timings, metric) {
 }
 
 function relativeQueryTime(num_queries, baseline_data, elem, metric) {
-    const fallback_timing = missing_result_penalty * Math.max(missing_result_time, ...elem.result.map(timings => selectRun(timings, metric)));
+    const fallback_timing = missing_result_penalty * Math.max(missing_result_time, ...elem.result.map((_, i) => selectRun(queryTimings(elem, i), metric)));
 
     let accumulator = 0;
     let used_queries = 0;
@@ -1317,7 +1340,7 @@ function relativeQueryTime(num_queries, baseline_data, elem, metric) {
             /// Skip queries that fail on every filtered system - otherwise the
             /// geometric mean collapses to 0 and no bars render.
             if (baseline_timing === null || !isFinite(baseline_timing)) continue;
-            const curr_timing = selectRun(elem.result[i], metric) ?? fallback_timing;
+            const curr_timing = selectRun(queryTimings(elem, i), metric) ?? fallback_timing;
             const ratio = (constant_time_add + curr_timing) / (constant_time_add + baseline_timing);
             accumulator += Math.log(ratio);
             ++used_queries;
@@ -1416,7 +1439,8 @@ function renderSummary(filtered_data) {
     /// Generate summary
 
     /// The algorithm: for each of the queries,
-    /// - if there is a result - take query duration, add 10 ms, and divide it to the corresponding value from the baseline,
+    /// - if there is a result - take query duration (for the cold run, with the startup time of the system, see queryTimings),
+    ///   add 10 ms, and divide it to the corresponding value from the baseline,
     /// - if there is no result - take the worst query duration across all query runs for this system and multiply by 2.
     /// Take geometric mean across the queries.
 
@@ -1434,7 +1458,7 @@ function renderSummary(filtered_data) {
     const baseline_data = [...filtered_data[0].result.keys()].map(query_num =>
         [...Array(3).keys()].map(run_num =>
             Math.min(...(run_num === 0 ? baseline_cold_candidates : baseline_hot_candidates)
-                .map(elem => elem.result[query_num]?.[run_num]).filter(x => x != null))));
+                .map(elem => queryTimings(elem, query_num)?.[run_num]).filter(x => x != null))));
 
     const min_load_time = Math.min(...filtered_data.filter(elem => !metricExcludes(elem, 'load')).map(elem => elem.load_time));
     const min_data_size = Math.min(...filtered_data.filter(elem => !metricExcludes(elem, 'size')).map(elem => elem.data_size));
@@ -1944,7 +1968,7 @@ document.addEventListener('scroll', renderPendingDetails, {capture: true, passiv
 /// #<selectors>&history=<directory>/<name>.
 const history_url = 'https://play.clickhouse.com/?user=play';
 const history_query = `SELECT source, system, date, machine, cluster_size, proprietary, hardware, tuned, tags, comment,
-    load_time, data_size, concurrent_qps, concurrent_error_ratio, result
+    load_time, data_size, concurrent_qps, concurrent_error_ratio, startup_time, result
 FROM clickbench.results
 WHERE directory = {directory:String} AND name = {name:String} AND error = ''
 ORDER BY file_date FORMAT JSON`;
@@ -1974,8 +1998,11 @@ function setHistoryView(key, range = null) {
     history_view = view;
 
     const [directory, name] = key.split('/');
-    /// The complexity is computed only for the current state of the repository, see generate-results.sh.
-    const complexity = data.find(elem => elem.source.split('/')[0] == directory)?.complexity ?? null;
+    /// The complexity is computed only for the current state of the repository, see generate-results.sh,
+    /// and whether the query times include the startup is known only for the current scripts of the system.
+    const current = data.find(elem => elem.source.split('/')[0] == directory);
+    const complexity = current?.complexity ?? null;
+    const query_time_includes_startup = current?.query_time_includes_startup;
 
     fetch(`${history_url}&${new URLSearchParams({param_directory: directory, param_name: name})}`,
         {method: 'POST', body: history_query})
@@ -1992,6 +2019,7 @@ function setHistoryView(key, range = null) {
                 /// 64-bit integers are quoted in JSON in older versions of ClickHouse.
                 if (elem.data_size !== null) { elem.data_size = Number(elem.data_size); }
                 elem.complexity = complexity;
+                elem.query_time_includes_startup = query_time_includes_startup;
                 elem.storage_class = storageOf(elem);
                 return elem;
             });
@@ -2204,11 +2232,12 @@ function makeDetailsCell(cell) {
     let td = document.createElement('td');
     td.appendChild(document.createTextNode(cell.text));
     if (cell.ratio !== undefined) { colorize(td, cell.ratio); }
+    if (cell.title) { td.title = cell.title; }
     return td;
 }
 
 /// `header` contains a function creating the header cell for every column, `rows` - the rows
-/// of the table body to fill, as {tr, cells: [{text, ratio}, ...]}. The cells on the left side
+/// of the table body to fill, as {tr, cells: [{text, ratio, title}, ...]}. The cells on the left side
 /// of the columns (the query names, etc.) are already in the rows.
 function virtualizeDetails(header, rows, num_prefix = document.getElementById('details_head').children.length) {
     const table = document.getElementById('details');
@@ -2426,6 +2455,36 @@ function renderDetails(filtered_data, sorted_indices) {
         details_body.appendChild(tr);
     }
 
+    /// Startup times, if any of the systems has it. It is added to every cold run, see queryTimings,
+    /// and the ones that are not added (see startupTimeIsAdded) are shown without the comparison.
+    if (filtered_data.some(elem => startupTime(elem))) {
+        let tr = document.createElement('tr');
+        tr.className = 'shadow';
+
+        let td_title = document.createElement('td');
+        td_title.className = 'details-query';
+        td_title.appendChild(document.createTextNode('Startup time: '));
+        tr.appendChild(td_title);
+
+        /// A system without the result is not colored as a failed one, as it was not measured.
+        const baseline_timing = Math.min(...filtered_data.filter(startupTimeIsAdded).map(startupTime));
+        rows.push({tr, cells: sorted_indices.map(idx => {
+            const elem = filtered_data[idx];
+            const curr_timing = startupTime(elem);
+            if (!curr_timing) return {text: '—', ratio: undefined};
+            if (!startupTimeIsAdded(elem)) {
+                const included = elem.query_time_includes_startup == 'yes';
+                return {text: `${curr_timing.toFixed(3)}s (${included ? 'included' : 'not added'})`, ratio: undefined,
+                    title: included ? 'The query times of this system already include its startup time'
+                        : 'Not added to the query times: the first run of a query does not follow a restart of this system'};
+            }
+            const ratio = curr_timing / baseline_timing;
+            return {text: `${curr_timing.toFixed(3)}s (×${ratio.toFixed(2)})`, ratio};
+        })});
+
+        details_body.appendChild(tr);
+    }
+
     /// Data sizes
     {
         let tr = document.createElement('tr');
@@ -2525,7 +2584,7 @@ function renderDetails(filtered_data, sorted_indices) {
         /// The baseline is the best of the values in the row. It is not taken from `baseline_data`, as for the combined
         /// metric that mixes the best cold run of one system with the best hot run of another, and is lower than any
         /// of the values, so that none of them is colored as the best.
-        const timings = sorted_indices.map(idx => selectRun(filtered_data[idx].result[query_num], selectors.metric));
+        const timings = sorted_indices.map(idx => selectRun(queryTimings(filtered_data[idx], query_num), selectors.metric));
         const baseline_timing = Math.min(...timings.filter(x => x !== null));
         rows.push({tr, cells: timings.map(curr_timing => {
             const ratio = curr_timing !== null ? (constant_time_add + curr_timing) / (constant_time_add + baseline_timing) : null;

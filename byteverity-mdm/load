@@ -1,0 +1,49 @@
+#!/bin/bash
+SUDO=""; [ "$(id -u)" -ne 0 ] && SUDO="sudo"
+set -euo pipefail
+
+${SUDO} mkdir -p /var/lib/byteverity-mdm/wal /var/tmp/mdm_spill
+${SUDO} chmod 1777 /var/tmp/mdm_spill
+
+# Stop any prior server instance before replacing hits.mdm50
+./stop >/dev/null 2>&1 || true
+
+# Support both partitioned (hits_*.parquet) and single-file (hits.parquet) inputs
+# without assuming any fixed row count, so both Official 100M and Randomized 1B
+# ClickBench harnesses load identically.
+shopt -s nullglob
+PARTS=(hits_*.parquet)
+shopt -u nullglob
+
+if [ ${#PARTS[@]} -gt 0 ]; then
+    mapfile -t SORTED_PARTS < <(printf '%s\n' "${PARTS[@]}" | sort -V)
+    INPUTS=("${SORTED_PARTS[@]}")
+elif [ -f hits.parquet ]; then
+    INPUTS=(hits.parquet)
+else
+    echo "load: no hits_*.parquet or hits.parquet found in $PWD" >&2
+    exit 1
+fi
+
+${SUDO} /opt/byteverity-mdm/bin/mdm60-compile \
+    --parquet "${INPUTS[@]}" \
+    --out /var/lib/byteverity-mdm/hits.mdm50.tmp \
+    --date-cols EventDate \
+    --timestamp-cols EventTime,ClientEventTime,LocalEventTime \
+    --spill-dir /var/tmp/mdm_spill \
+    --threads "$(nproc)"
+
+${SUDO} mv -f /var/lib/byteverity-mdm/hits.mdm50.tmp /var/lib/byteverity-mdm/hits.mdm50
+${SUDO} rm -rf /var/lib/byteverity-mdm/wal/*
+
+# Bring the server online against the newly compiled hits.mdm50 so bench_load's
+# immediate post-load ./check passes cleanly.
+./start
+for _ in $(seq 1 300); do
+    if ./check >/dev/null 2>&1; then
+        exit 0
+    fi
+    sleep 0.2
+done
+echo "load: mdm60-server did not become ready after compiling hits.mdm50" >&2
+exit 1

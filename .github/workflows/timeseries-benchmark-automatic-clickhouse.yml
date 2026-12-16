@@ -1,0 +1,130 @@
+name: "Timeseries: Automatic ClickHouse benchmarks"
+
+run-name: "Automatic ClickHouse benchmarks (size ${{ inputs.size || 'ALL' }})"
+
+on:
+  schedule:
+    - cron: "0 0 * * 2,6"
+  workflow_dispatch:
+    inputs:
+      size:
+        description: "Single-host size, or ALL for S through XXL"
+        type: choice
+        default: S
+        options:
+          - S
+          - M
+          - L
+          - XL
+          - XXL
+          - ALL
+      force:
+        description: "Dispatch even when the board matches current master or a matching run is in flight. Still uses the inspected current GIT_HASH."
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: ${{ inputs.force && format('timeseries-benchmark-automatic-clickhouse-{0}', github.run_id) || 'timeseries-benchmark-automatic-clickhouse' }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    working-directory: timeseries
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    outputs:
+      current_git_hash: ${{ steps.plan.outputs.current_git_hash }}
+      pair_count: ${{ steps.plan.outputs.pair_count }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download the amd64 master binary and read GIT_HASH
+        id: binary
+        run: |
+          set -euo pipefail
+          inspect_url="https://builds.clickhouse.com/master/amd64/clickhouse"
+          curl -fsSL "$inspect_url" -o "$RUNNER_TEMP/clickhouse-amd64"
+          chmod +x "$RUNNER_TEMP/clickhouse-amd64"
+          hash="$("$RUNNER_TEMP/clickhouse-amd64" local --query "SELECT value FROM system.build_options WHERE name = 'GIT_HASH'" | tr -d '\r')"
+          if ! printf '%s\n' "$hash" | grep -Eq '^[0-9a-f]{40}$'; then
+              echo "Could not read GIT_HASH from $inspect_url (got ${hash:-<empty>})"
+              exit 1
+          fi
+          echo "current_git_hash=$hash" >> "$GITHUB_OUTPUT"
+          echo "Inspected $inspect_url GIT_HASH=$hash"
+
+      - name: Plan stale ClickHouse pairs
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIZE: ${{ inputs.size || 'ALL' }}
+          CURRENT_GIT_HASH: ${{ steps.binary.outputs.current_git_hash }}
+          BENCH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          force_args=()
+          if [[ "${{ inputs.force }}" == "true" ]]; then
+              force_args+=(--force)
+          fi
+          python3 tools/plan-comp-promql-benchmarks.py \
+              --root . \
+              --size "$SIZE" \
+              --current-git-hash "$CURRENT_GIT_HASH" \
+              --bench-repo "$BENCH_REPO" \
+              "${force_args[@]}" \
+              --out plan.json \
+              --summary-md plan.md
+          pair_count="$(python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1]))["pairs"]))' plan.json)"
+          echo "current_git_hash=$CURRENT_GIT_HASH" >> "$GITHUB_OUTPUT"
+          echo "pair_count=$pair_count" >> "$GITHUB_OUTPUT"
+          echo "Plan wrote $pair_count stale pair(s)"
+
+      - name: Upload the plan
+        uses: actions/upload-artifact@v4
+        with:
+          name: comp-promql-plan
+          path: |
+            timeseries/plan.json
+            timeseries/plan.md
+
+  dispatch:
+    needs: plan
+    if: needs.plan.outputs.pair_count != '0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download the plan
+        uses: actions/download-artifact@v4
+        with:
+          name: comp-promql-plan
+          path: ${{ runner.temp }}/plan
+
+      - name: Dispatch timeseries-benchmark-manual.yml for each stale pair
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          python3 - "$RUNNER_TEMP/plan/plan.json" <<'PY'
+          import json, os, subprocess, sys
+          plan = json.load(open(sys.argv[1]))
+          ref_name = os.environ["REF_NAME"]
+          for pair in plan["pairs"]:
+              cmd = [
+                  "gh", "workflow", "run", "timeseries-benchmark-manual.yml",
+                  "--ref", ref_name,
+                  "-f", f"size={pair['size']}",
+                  "-f", f"systems={pair['systems']}",
+              ]
+              print("dispatch", " ".join(cmd), flush=True)
+              subprocess.run(cmd, check=True)
+          PY

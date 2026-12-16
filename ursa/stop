@@ -1,2 +1,15 @@
 #!/bin/bash
 killall ursa 2>/dev/null || true
+
+# Wait until the server process is gone. After SIGTERM the server closes its
+# ports first and then goes on shutting down. The driver takes a failing
+# ./check for "stopped" and calls ./start; a second server cannot start in
+# the same directory while the first one is still alive, so it exits, and
+# after the first one is gone nothing listens anymore.
+for _ in $(seq 1 3000); do
+    pgrep -x ursa >/dev/null || exit 0
+    sleep 0.1
+done
+
+echo "ursa: the server did not exit within 300 seconds" >&2
+exit 1
