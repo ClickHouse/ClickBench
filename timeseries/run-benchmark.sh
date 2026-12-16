@@ -101,12 +101,17 @@ clone_url="https://github.com/${repo}.git"
 ssh_pubkey_b64=""
 [ -n "${ssh_pubkey:-}" ] && ssh_pubkey_b64="$(printf '%s' "$ssh_pubkey" | base64 -w0)"
 
+# Identifies the live log of this run in sink.logs, see ../lib/live-log.py.
+run_id=$(cat /proc/sys/kernel/random/uuid)
+live_log_system="timeseries/${systems:-default}"
+
 bootstrap_deps_tmp="$(mktemp)"
 # Drop the shebang; the body is inlined into cloud-init as shell functions.
 sed '1{/^#!/d;}' lib/bootstrap_deps.sh > "$bootstrap_deps_tmp"
 awk -v clone_url="$clone_url" -v repo="$repo" -v branch="$branch" -v systems="$systems" \
     -v size="$size" -v days="$days" -v t="$timeout" -v keep="$keep" \
     -v adapter_versions="$adapter_versions" -v ssh_pubkey_b64="$ssh_pubkey_b64" \
+    -v run_id="$run_id" -v live_log_system="$live_log_system" -v machine="$machine" \
     -v bootstrap_deps_file="$bootstrap_deps_tmp" '
 BEGIN {
     while ((getline line < bootstrap_deps_file) > 0) {
@@ -129,6 +134,9 @@ BEGIN {
     gsub(/@keep@/, keep)
     gsub(/@adapter_versions@/, adapter_versions)
     gsub(/@ssh_pubkey_b64@/, ssh_pubkey_b64)
+    gsub(/@run_id@/, run_id)
+    gsub(/@live_log_system@/, live_log_system)
+    gsub(/@machine@/, machine)
     print
 }' cloud-init.sh.in > cloud-init.sh
 rm -f "$bootstrap_deps_tmp"
@@ -176,6 +184,9 @@ while :; do
 
     if [ "$rc" -eq 0 ]; then
         printf '%s\n' "$out"
+        live_log="Live log of ${live_log_system} ${size} on ${machine}: https://benchmark.clickhouse.com/live.html#${run_id}"
+        echo "$live_log"
+        if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then echo "$live_log" >> "$GITHUB_STEP_SUMMARY"; fi
         break
     fi
 
