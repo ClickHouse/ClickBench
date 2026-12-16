@@ -2,6 +2,10 @@
  "group": "935b8c59-2002-4f7d-afbb-d95013cb70ff",
  "date": "2026-12-15",
  "launched": "2026-12-15 02:46:38",
+ "launch_url": null,
+ "machines": [
+  "c6a.metal"
+ ],
  "rows": 1000000000,
  "repeats": 3,
  "parallel": 4,
@@ -40,6 +44,7 @@
   {
    "id": "q001",
    "sql": "WITH weekly AS (SELECT CASE WHEN EventDate <= '2013-07-07' THEN 1 ELSE 4 END AS wk, SearchPhrase, COUNT(DISTINCT UserID) AS users FROM hits WHERE SearchPhrase <> '' AND (EventDate <= '2013-07-07' OR EventDate >= '2013-07-25') GROUP BY CASE WHEN EventDate <= '2013-07-07' THEN 1 ELSE 4 END, SearchPhrase), ranked AS (SELECT wk, SearchPhrase, users, ROW_NUMBER() OVER (PARTITION BY wk ORDER BY users DESC, SearchPhrase) AS rk FROM weekly), top_lists AS (SELECT SearchPhrase, rk AS rank_first, 0 AS rank_last FROM ranked WHERE wk = 1 AND rk <= 15 UNION ALL SELECT SearchPhrase, 0 AS rank_first, rk AS rank_last FROM ranked WHERE wk = 4 AND rk <= 15) SELECT SearchPhrase, MAX(rank_first) AS rank_first_week, MAX(rank_last) AS rank_last_week, CASE WHEN MAX(rank_first) = 0 THEN 'entered' WHEN MAX(rank_last) = 0 THEN 'dropped' ELSE 'stayed' END AS movement FROM top_lists GROUP BY SearchPhrase ORDER BY movement, rank_first_week, rank_last_week, SearchPhrase",
+   "clickhouse": "WITH weekly AS (SELECT CASE WHEN EventDate <= '2013-07-07' THEN 1 ELSE 4 END AS wk, SearchPhrase, COUNT(DISTINCT UserID) AS users FROM hits WHERE SearchPhrase <> '' AND (EventDate <= '2013-07-07' OR EventDate >= '2013-07-25') GROUP BY CASE WHEN EventDate <= '2013-07-07' THEN 1 ELSE 4 END, SearchPhrase), ranked AS (SELECT wk, SearchPhrase, users, ROW_NUMBER() OVER (PARTITION BY wk ORDER BY users DESC, SearchPhrase) AS rk FROM weekly), top_lists AS (SELECT SearchPhrase, rk AS rank_first, 0 AS rank_last FROM ranked WHERE wk = 1 AND rk <= 15 UNION ALL SELECT SearchPhrase, 0 AS rank_first, rk AS rank_last FROM ranked WHERE wk = 4 AND rk <= 15) SELECT SearchPhrase, MAX(rank_first) AS rank_first_week, MAX(rank_last) AS rank_last_week, CASE WHEN MAX(rank_first) = 0 THEN 'entered' WHEN MAX(rank_last) = 0 THEN 'dropped' ELSE 'stayed' END AS movement FROM top_lists GROUP BY SearchPhrase ORDER BY movement, rank_first_week, rank_last_week, SearchPhrase",
    "features": [
     "cte",
     "window",
@@ -54,6 +59,7 @@
   {
    "id": "q002",
    "sql": "WITH top_users AS (SELECT UserID, COUNT(*) AS hit_cnt FROM hits GROUP BY UserID ORDER BY hit_cnt DESC, UserID LIMIT 50), stats AS (SELECT UserID, COUNT(DISTINCT EventDate) AS days, AVG(IsRefresh) AS refresh_rate, AVG(DNSTiming) AS avg_dns, SUM(WithHash) AS hash_hits, COUNT(DISTINCT BrowserCountry) AS countries FROM hits WHERE UserID IN (SELECT UserID FROM top_users) GROUP BY UserID), res AS (SELECT UserID, ResolutionHeight, ROW_NUMBER() OVER (PARTITION BY UserID ORDER BY cnt DESC, ResolutionHeight) AS rn FROM (SELECT UserID, ResolutionHeight, COUNT(*) AS cnt FROM hits WHERE UserID IN (SELECT UserID FROM top_users) GROUP BY UserID, ResolutionHeight) g) SELECT t.UserID, t.hit_cnt, s.days, s.countries, ROUND(s.refresh_rate, 4) AS refresh_share, ROUND(s.avg_dns, 2) AS avg_dns_ms, s.hash_hits, r.ResolutionHeight AS main_height FROM top_users t JOIN stats s ON s.UserID = t.UserID JOIN res r ON r.UserID = t.UserID WHERE r.rn = 1 ORDER BY t.hit_cnt DESC, t.UserID",
+   "clickhouse": "WITH top_users AS (SELECT UserID, COUNT(*) AS hit_cnt FROM hits GROUP BY UserID ORDER BY hit_cnt DESC, UserID LIMIT 50), stats AS (SELECT UserID, COUNT(DISTINCT EventDate) AS days, AVG(IsRefresh) AS refresh_rate, AVG(DNSTiming) AS avg_dns, SUM(WithHash) AS hash_hits, COUNT(DISTINCT BrowserCountry) AS countries FROM hits WHERE UserID IN (SELECT UserID FROM top_users) GROUP BY UserID), res AS (SELECT UserID, ResolutionHeight, ROW_NUMBER() OVER (PARTITION BY UserID ORDER BY cnt DESC, ResolutionHeight) AS rn FROM (SELECT UserID, ResolutionHeight, COUNT(*) AS cnt FROM hits WHERE UserID IN (SELECT UserID FROM top_users) GROUP BY UserID, ResolutionHeight) g) SELECT t.UserID, t.hit_cnt, s.days, s.countries, ROUND(s.refresh_rate, 4) AS refresh_share, ROUND(s.avg_dns, 2) AS avg_dns_ms, s.hash_hits, r.ResolutionHeight AS main_height FROM top_users t JOIN stats s ON s.UserID = t.UserID JOIN res r ON r.UserID = t.UserID WHERE r.rn = 1 ORDER BY t.hit_cnt DESC, t.UserID",
    "features": [
     "cte",
     "in_subquery",
@@ -68,6 +74,7 @@
   {
    "id": "q003",
    "sql": "SELECT h.RegionID, COUNT(*) AS hits_cnt, ROUND(AVG(h.WindowClientWidth), 2) AS avg_win_w, COUNT(DISTINCT h.UserID) AS users FROM hits h WHERE h.EventDate >= '2013-07-15' AND EXISTS (SELECT 1 FROM hits m WHERE m.RegionID = h.RegionID AND m.IsMobile = 1 AND m.HistoryLength > 10) GROUP BY h.RegionID HAVING COUNT(*) > 1000 ORDER BY hits_cnt DESC, h.RegionID LIMIT 20",
+   "clickhouse": "SELECT h.RegionID, COUNT(*) AS hits_cnt, ROUND(AVG(h.WindowClientWidth), 2) AS avg_win_w, COUNT(DISTINCT h.UserID) AS users FROM hits h WHERE h.EventDate >= '2013-07-15' AND EXISTS (SELECT 1 FROM hits m WHERE m.RegionID = h.RegionID AND m.IsMobile = 1 AND m.HistoryLength > 10) GROUP BY h.RegionID HAVING COUNT(*) > 1000 ORDER BY hits_cnt DESC, h.RegionID LIMIT 20",
    "features": [
     "exists",
     "correlated_subquery",
@@ -80,6 +87,7 @@
   {
    "id": "q004",
    "sql": "SELECT RegionID, COUNT(*) AS hits_cnt, COUNT(DISTINCT UserID) AS users FROM hits GROUP BY RegionID HAVING COUNT(*) > 20 * (SELECT AVG(c) FROM (SELECT COUNT(*) AS c FROM hits GROUP BY RegionID) t) ORDER BY hits_cnt DESC, RegionID LIMIT 30",
+   "clickhouse": "SELECT RegionID, COUNT(*) AS hits_cnt, COUNT(DISTINCT UserID) AS users FROM hits GROUP BY RegionID HAVING COUNT(*) > 20 * (SELECT AVG(c) FROM (SELECT COUNT(*) AS c FROM hits GROUP BY RegionID) t) ORDER BY hits_cnt DESC, RegionID LIMIT 30",
    "features": [
     "group_by_having",
     "scalar_subquery",
@@ -92,6 +100,7 @@
   {
    "id": "q005",
    "sql": "SELECT source, shape, cnt, distinct_values, avg_len FROM (SELECT 'search_phrase' AS source, CASE WHEN SearchPhrase LIKE '% %' THEN 'multi_word' ELSE 'single_word' END AS shape, COUNT(*) AS cnt, COUNT(DISTINCT SearchPhrase) AS distinct_values, AVG(CHAR_LENGTH(SearchPhrase)) AS avg_len FROM hits WHERE SearchPhrase <> '' GROUP BY CASE WHEN SearchPhrase LIKE '% %' THEN 'multi_word' ELSE 'single_word' END UNION ALL SELECT 'utm_term' AS source, CASE WHEN UTMTerm LIKE '% %' THEN 'multi_word' ELSE 'single_word' END AS shape, COUNT(*) AS cnt, COUNT(DISTINCT UTMTerm) AS distinct_values, AVG(CHAR_LENGTH(UTMTerm)) AS avg_len FROM hits WHERE UTMTerm <> '' GROUP BY CASE WHEN UTMTerm LIKE '% %' THEN 'multi_word' ELSE 'single_word' END) t ORDER BY source, shape",
+   "clickhouse": "SELECT source, shape, cnt, distinct_values, avg_len FROM (SELECT 'search_phrase' AS source, CASE WHEN SearchPhrase LIKE '% %' THEN 'multi_word' ELSE 'single_word' END AS shape, COUNT(*) AS cnt, COUNT(DISTINCT SearchPhrase) AS distinct_values, AVG(lengthUTF8(SearchPhrase)) AS avg_len FROM hits WHERE SearchPhrase <> '' GROUP BY CASE WHEN SearchPhrase LIKE '% %' THEN 'multi_word' ELSE 'single_word' END UNION ALL SELECT 'utm_term' AS source, CASE WHEN UTMTerm LIKE '% %' THEN 'multi_word' ELSE 'single_word' END AS shape, COUNT(*) AS cnt, COUNT(DISTINCT UTMTerm) AS distinct_values, AVG(lengthUTF8(UTMTerm)) AS avg_len FROM hits WHERE UTMTerm <> '' GROUP BY CASE WHEN UTMTerm LIKE '% %' THEN 'multi_word' ELSE 'single_word' END) t ORDER BY source, shape",
    "features": [
     "set_operation",
     "string_functions",
@@ -104,6 +113,7 @@
   {
    "id": "q006",
    "sql": "WITH top_counters AS (SELECT CounterID FROM hits GROUP BY CounterID ORDER BY COUNT(*) DESC, CounterID LIMIT 5), hourly AS (SELECT h.CounterID, CAST(EXTRACT(HOUR FROM h.LocalEventTime) AS INTEGER) AS local_hour, COUNT(*) AS c FROM hits h WHERE h.CounterID IN (SELECT CounterID FROM top_counters) GROUP BY h.CounterID, CAST(EXTRACT(HOUR FROM h.LocalEventTime) AS INTEGER)) SELECT CounterID, local_hour, c, rnk FROM (SELECT CounterID, local_hour, c, DENSE_RANK() OVER (PARTITION BY CounterID ORDER BY c DESC) AS rnk FROM hourly) t WHERE rnk <= 3 ORDER BY CounterID, rnk, local_hour",
+   "clickhouse": "WITH top_counters AS (SELECT CounterID FROM hits GROUP BY CounterID ORDER BY COUNT(*) DESC, CounterID LIMIT 5), hourly AS (SELECT h.CounterID, CAST(EXTRACT(HOUR FROM h.LocalEventTime) AS INTEGER) AS local_hour, COUNT(*) AS c FROM hits h WHERE h.CounterID IN (SELECT CounterID FROM top_counters) GROUP BY h.CounterID, CAST(EXTRACT(HOUR FROM h.LocalEventTime) AS INTEGER)) SELECT CounterID, local_hour, c, rnk FROM (SELECT CounterID, local_hour, c, DENSE_RANK() OVER (PARTITION BY CounterID ORDER BY c DESC) AS rnk FROM hourly) t WHERE rnk <= 3 ORDER BY CounterID, rnk, local_hour",
    "features": [
     "cte",
     "in_subquery",
@@ -117,6 +127,7 @@
   {
    "id": "q007",
    "sql": "WITH ud AS (SELECT UserID, EventDate, COUNT(DISTINCT URLRegionID) AS regions, COUNT(*) AS c FROM hits GROUP BY UserID, EventDate HAVING COUNT(DISTINCT URLRegionID) >= 3), uc AS (SELECT UserID, MIN(BrowserCountry) AS country FROM hits WHERE UserID IN (SELECT UserID FROM ud) GROUP BY UserID) SELECT uc.country, COUNT(DISTINCT ud.UserID) AS users, SUM(ud.c) AS hits_total, MAX(ud.regions) AS max_regions FROM ud INNER JOIN uc ON ud.UserID = uc.UserID GROUP BY uc.country ORDER BY users DESC, hits_total DESC, uc.country LIMIT 20",
+   "clickhouse": "WITH ud AS (SELECT UserID, EventDate, COUNT(DISTINCT URLRegionID) AS regions, COUNT(*) AS c FROM hits GROUP BY UserID, EventDate HAVING COUNT(DISTINCT URLRegionID) >= 3), uc AS (SELECT UserID, MIN(BrowserCountry) AS country FROM hits WHERE UserID IN (SELECT UserID FROM ud) GROUP BY UserID) SELECT uc.country, COUNT(DISTINCT ud.UserID) AS users, SUM(ud.c) AS hits_total, MAX(ud.regions) AS max_regions FROM ud INNER JOIN uc ON ud.UserID = uc.UserID GROUP BY uc.country ORDER BY users DESC, hits_total DESC, uc.country LIMIT 20",
    "features": [
     "cte",
     "group_by_having",
@@ -130,6 +141,7 @@
   {
    "id": "q008",
    "sql": "SELECT EXTRACT(DAY FROM d.EventDate) AS day_of_month, COUNT(*) AS hits_cnt, COUNT(DISTINCT d.CounterID) AS counters, SUM(CASE WHEN d.ParamCurrencyID > 0 THEN 1 ELSE 0 END) AS currency_hits FROM hits d WHERE EXISTS (SELECT 1 FROM hits p WHERE p.CounterID = d.CounterID AND (p.ParamOrderID <> '' OR p.ParamCurrencyID > 0 OR p.OpenstatCampaignID <> '')) GROUP BY EXTRACT(DAY FROM d.EventDate) ORDER BY day_of_month",
+   "clickhouse": "SELECT EXTRACT(DAY FROM d.EventDate) AS day_of_month, COUNT(*) AS hits_cnt, COUNT(DISTINCT d.CounterID) AS counters, SUM(CASE WHEN d.ParamCurrencyID > 0 THEN 1 ELSE 0 END) AS currency_hits FROM hits d WHERE EXISTS (SELECT 1 FROM hits p WHERE p.CounterID = d.CounterID AND (p.ParamOrderID <> '' OR p.ParamCurrencyID > 0 OR p.OpenstatCampaignID <> '')) GROUP BY EXTRACT(DAY FROM d.EventDate) ORDER BY day_of_month",
    "features": [
     "exists",
     "correlated_subquery",
@@ -142,6 +154,7 @@
   {
    "id": "q009",
    "sql": "WITH ranked AS (SELECT UserID, TraficSourceID, ROW_NUMBER() OVER (PARTITION BY UserID ORDER BY EventTime, WatchID) AS rn FROM hits), first_touch AS (SELECT UserID, TraficSourceID AS first_source FROM ranked WHERE rn = 1), activity AS (SELECT UserID, COUNT(DISTINCT EventDate) AS active_days FROM hits GROUP BY UserID) SELECT f.first_source, COUNT(*) AS users, AVG(a.active_days) AS avg_active_days, CAST(SUM(CASE WHEN a.active_days >= 7 THEN 1 ELSE 0 END) AS DOUBLE PRECISION) / COUNT(*) AS week_plus_share FROM first_touch f JOIN activity a ON f.UserID = a.UserID GROUP BY f.first_source ORDER BY users DESC, f.first_source",
+   "clickhouse": "WITH ranked AS (SELECT UserID, TraficSourceID, ROW_NUMBER() OVER (PARTITION BY UserID ORDER BY EventTime, WatchID) AS rn FROM hits), first_touch AS (SELECT UserID, TraficSourceID AS first_source FROM ranked WHERE rn = 1), activity AS (SELECT UserID, COUNT(DISTINCT EventDate) AS active_days FROM hits GROUP BY UserID) SELECT f.first_source, COUNT(*) AS users, AVG(a.active_days) AS avg_active_days, CAST(SUM(CASE WHEN a.active_days >= 7 THEN 1 ELSE 0 END) AS DOUBLE PRECISION) / COUNT(*) AS week_plus_share FROM first_touch f JOIN activity a ON f.UserID = a.UserID GROUP BY f.first_source ORDER BY users DESC, f.first_source",
    "features": [
     "cte",
     "window",
@@ -155,6 +168,7 @@
   {
    "id": "q010",
    "sql": "SELECT COUNT(*) AS social_only_users, (SELECT COUNT(DISTINCT UserID) FROM hits WHERE SocialSourcePage <> '') AS social_users FROM (SELECT UserID FROM hits WHERE SocialSourcePage <> '' GROUP BY UserID) s WHERE NOT EXISTS (SELECT 1 FROM hits h WHERE h.UserID = s.UserID AND h.SearchPhrase <> '') ORDER BY social_only_users, social_users",
+   "clickhouse": "SELECT COUNT(*) AS social_only_users, (SELECT COUNT(DISTINCT UserID) FROM hits WHERE SocialSourcePage <> '') AS social_users FROM (SELECT UserID FROM hits WHERE SocialSourcePage <> '' GROUP BY UserID) s WHERE NOT EXISTS (SELECT 1 FROM hits h WHERE h.UserID = s.UserID AND h.SearchPhrase <> '') ORDER BY social_only_users, social_users",
    "features": [
     "exists",
     "correlated_subquery",
@@ -166,6 +180,7 @@
   {
    "id": "q011",
    "sql": "SELECT SearchEngineID, SearchPhrase, users, rn FROM (SELECT SearchEngineID, SearchPhrase, users, ROW_NUMBER() OVER (PARTITION BY SearchEngineID ORDER BY users DESC, SearchPhrase) AS rn FROM (SELECT SearchEngineID, SearchPhrase, COUNT(DISTINCT UserID) AS users FROM hits WHERE SearchPhrase LIKE '% %' AND SearchEngineID <> 0 GROUP BY SearchEngineID, SearchPhrase) g) r WHERE rn <= 3 ORDER BY SearchEngineID, rn LIMIT 100",
+   "clickhouse": "SELECT SearchEngineID, SearchPhrase, users, rn FROM (SELECT SearchEngineID, SearchPhrase, users, ROW_NUMBER() OVER (PARTITION BY SearchEngineID ORDER BY users DESC, SearchPhrase) AS rn FROM (SELECT SearchEngineID, SearchPhrase, COUNT(DISTINCT UserID) AS users FROM hits WHERE SearchPhrase LIKE '% %' AND SearchEngineID <> 0 GROUP BY SearchEngineID, SearchPhrase) g) r WHERE rn <= 3 ORDER BY SearchEngineID, rn LIMIT 100",
    "features": [
     "top_n_per_group",
     "window",
@@ -178,6 +193,7 @@
   {
    "id": "q012",
    "sql": "SELECT RemoteIP, COUNT(*) AS hit_count, COUNT(DISTINCT UserID) AS users, COUNT(DISTINCT EventDate) AS active_days FROM hits WHERE RemoteIP IN (SELECT RemoteIP FROM hits WHERE EventDate IN ('2013-07-06', '2013-07-07', '2013-07-13', '2013-07-14', '2013-07-20', '2013-07-21', '2013-07-27', '2013-07-28') GROUP BY RemoteIP HAVING COUNT(*) >= 50 EXCEPT SELECT RemoteIP FROM hits WHERE EventDate NOT IN ('2013-07-06', '2013-07-07', '2013-07-13', '2013-07-14', '2013-07-20', '2013-07-21', '2013-07-27', '2013-07-28') GROUP BY RemoteIP) GROUP BY RemoteIP ORDER BY hit_count DESC, RemoteIP LIMIT 30",
+   "clickhouse": "SELECT RemoteIP, COUNT(*) AS hit_count, COUNT(DISTINCT UserID) AS users, COUNT(DISTINCT EventDate) AS active_days FROM hits WHERE RemoteIP IN (SELECT RemoteIP FROM hits WHERE EventDate IN ('2013-07-06', '2013-07-07', '2013-07-13', '2013-07-14', '2013-07-20', '2013-07-21', '2013-07-27', '2013-07-28') GROUP BY RemoteIP HAVING COUNT(*) >= 50 EXCEPT SELECT RemoteIP FROM hits WHERE EventDate NOT IN ('2013-07-06', '2013-07-07', '2013-07-13', '2013-07-14', '2013-07-20', '2013-07-21', '2013-07-27', '2013-07-28') GROUP BY RemoteIP) GROUP BY RemoteIP ORDER BY hit_count DESC, RemoteIP LIMIT 30",
    "features": [
     "in_subquery",
     "set_operation",
@@ -190,6 +206,7 @@
   {
    "id": "q013",
    "sql": "WITH dc AS (SELECT CAST(EXTRACT(DAY FROM EventDate) AS INTEGER) AS dn, BrowserCountry, COUNT(*) AS c FROM hits WHERE BrowserCountry <> '' GROUP BY EventDate, BrowserCountry), rk AS (SELECT dn, CAST(dn + 1 AS INTEGER) AS next_dn, BrowserCountry, c, RANK() OVER (PARTITION BY dn ORDER BY c DESC) AS rnk FROM dc) SELECT cur.dn, cur.BrowserCountry, prev.rnk AS prev_rank, cur.rnk AS cur_rank, CAST(prev.rnk AS BIGINT) - CAST(cur.rnk AS BIGINT) AS climb, cur.c FROM rk cur INNER JOIN rk prev ON cur.BrowserCountry = prev.BrowserCountry AND cur.dn = prev.next_dn WHERE cur.rnk <= 20 ORDER BY climb DESC, cur.dn, cur.BrowserCountry LIMIT 25",
+   "clickhouse": "WITH dc AS (SELECT CAST(EXTRACT(DAY FROM EventDate) AS INTEGER) AS dn, BrowserCountry, COUNT(*) AS c FROM hits WHERE BrowserCountry <> '' GROUP BY EventDate, BrowserCountry), rk AS (SELECT dn, CAST(dn + 1 AS INTEGER) AS next_dn, BrowserCountry, c, RANK() OVER (PARTITION BY dn ORDER BY c DESC) AS rnk FROM dc) SELECT cur.dn, cur.BrowserCountry, prev.rnk AS prev_rank, cur.rnk AS cur_rank, CAST(prev.rnk AS BIGINT) - CAST(cur.rnk AS BIGINT) AS climb, cur.c FROM rk cur INNER JOIN rk prev ON cur.BrowserCountry = prev.BrowserCountry AND cur.dn = prev.next_dn WHERE cur.rnk <= 20 ORDER BY climb DESC, cur.dn, cur.BrowserCountry LIMIT 25",
    "features": [
     "cte",
     "window",
@@ -202,6 +219,7 @@
   {
    "id": "q014",
    "sql": "WITH c AS (SELECT HitColor, ResolutionHeight, COUNT(*) AS hit_cnt FROM hits WHERE ResolutionHeight > 0 GROUP BY HitColor, ResolutionHeight) SELECT c1.HitColor, c1.ResolutionHeight, c1.hit_cnt FROM c c1 WHERE (SELECT COUNT(*) FROM c c2 WHERE c2.HitColor = c1.HitColor AND (c2.hit_cnt > c1.hit_cnt OR (c2.hit_cnt = c1.hit_cnt AND c2.ResolutionHeight < c1.ResolutionHeight))) < 3 ORDER BY c1.HitColor, c1.hit_cnt DESC, c1.ResolutionHeight",
+   "clickhouse": "WITH c AS (SELECT HitColor, ResolutionHeight, COUNT(*) AS hit_cnt FROM hits WHERE ResolutionHeight > 0 GROUP BY HitColor, ResolutionHeight) SELECT c1.HitColor, c1.ResolutionHeight, c1.hit_cnt FROM c c1 WHERE COALESCE((SELECT COUNT(*) FROM c c2 WHERE c2.HitColor = c1.HitColor AND (c2.hit_cnt > c1.hit_cnt OR (c2.hit_cnt = c1.hit_cnt AND c2.ResolutionHeight < c1.ResolutionHeight))), 0) < 3 ORDER BY c1.HitColor, c1.hit_cnt DESC, c1.ResolutionHeight",
    "features": [
     "cte",
     "correlated_subquery",
@@ -213,6 +231,7 @@
   {
    "id": "q015",
    "sql": "WITH spans AS (SELECT UserID, EventDate, COUNT(*) AS pages, (EXTRACT(HOUR FROM MAX(EventTime)) * 60 + EXTRACT(MINUTE FROM MAX(EventTime))) - (EXTRACT(HOUR FROM MIN(EventTime)) * 60 + EXTRACT(MINUTE FROM MIN(EventTime))) AS span_min FROM hits GROUP BY UserID, EventDate HAVING COUNT(*) >= 2) SELECT CASE WHEN span_min < 5 THEN 1 WHEN span_min < 30 THEN 2 WHEN span_min < 120 THEN 3 ELSE 4 END AS span_bucket, COUNT(*) AS user_days, AVG(pages) AS avg_pages, MAX(span_min) AS max_span_min FROM spans GROUP BY CASE WHEN span_min < 5 THEN 1 WHEN span_min < 30 THEN 2 WHEN span_min < 120 THEN 3 ELSE 4 END ORDER BY span_bucket",
+   "clickhouse": "WITH spans AS (SELECT UserID, EventDate, COUNT(*) AS pages, (EXTRACT(HOUR FROM MAX(EventTime)) * 60 + EXTRACT(MINUTE FROM MAX(EventTime))) - (EXTRACT(HOUR FROM MIN(EventTime)) * 60 + EXTRACT(MINUTE FROM MIN(EventTime))) AS span_min FROM hits GROUP BY UserID, EventDate HAVING COUNT(*) >= 2) SELECT CASE WHEN span_min < 5 THEN 1 WHEN span_min < 30 THEN 2 WHEN span_min < 120 THEN 3 ELSE 4 END AS span_bucket, COUNT(*) AS user_days, AVG(pages) AS avg_pages, MAX(span_min) AS max_span_min FROM spans GROUP BY CASE WHEN span_min < 5 THEN 1 WHEN span_min < 30 THEN 2 WHEN span_min < 120 THEN 3 ELSE 4 END ORDER BY span_bucket",
    "features": [
     "cte",
     "date_time",
@@ -225,6 +244,7 @@
   {
    "id": "q016",
    "sql": "WITH gone AS (SELECT DISTINCT RegionID FROM hits WHERE EventDate <= '2013-07-07' EXCEPT SELECT DISTINCT RegionID FROM hits WHERE EventDate >= '2013-07-25') SELECT h.RegionID, COUNT(*) AS early_hits, COUNT(DISTINCT h.UserID) AS users, MAX(h.EventDate) AS last_seen FROM hits h WHERE h.RegionID IN (SELECT RegionID FROM gone) GROUP BY h.RegionID ORDER BY early_hits DESC, h.RegionID LIMIT 20",
+   "clickhouse": "WITH gone AS (SELECT DISTINCT RegionID FROM hits WHERE EventDate <= '2013-07-07' EXCEPT SELECT DISTINCT RegionID FROM hits WHERE EventDate >= '2013-07-25') SELECT h.RegionID, COUNT(*) AS early_hits, COUNT(DISTINCT h.UserID) AS users, MAX(h.EventDate) AS last_seen FROM hits h WHERE h.RegionID IN (SELECT RegionID FROM gone) GROUP BY h.RegionID ORDER BY early_hits DESC, h.RegionID LIMIT 20",
    "features": [
     "cte",
     "set_operation",
@@ -237,6 +257,7 @@
   {
    "id": "q017",
    "sql": "SELECT TraficSourceID, ref_prefix, c, rnk FROM (SELECT TraficSourceID, SUBSTRING(Referer, 1, 20) AS ref_prefix, COUNT(*) AS c, RANK() OVER (PARTITION BY TraficSourceID ORDER BY COUNT(*) DESC) AS rnk FROM hits WHERE Referer <> '' GROUP BY TraficSourceID, SUBSTRING(Referer, 1, 20)) t WHERE rnk <= 3 ORDER BY TraficSourceID, rnk, ref_prefix LIMIT 100",
+   "clickhouse": "SELECT TraficSourceID, ref_prefix, c, rnk FROM (SELECT TraficSourceID, substringUTF8(Referer, 1, 20) AS ref_prefix, COUNT(*) AS c, RANK() OVER (PARTITION BY TraficSourceID ORDER BY COUNT(*) DESC) AS rnk FROM hits WHERE Referer <> '' GROUP BY TraficSourceID, substringUTF8(Referer, 1, 20)) t WHERE rnk <= 3 ORDER BY TraficSourceID, rnk, ref_prefix LIMIT 100",
    "features": [
     "window",
     "string_functions",
@@ -248,6 +269,7 @@
   {
    "id": "q018",
    "sql": "WITH early AS (SELECT CounterID, COUNT(*) AS c FROM hits WHERE EventDate < '2013-07-08' GROUP BY CounterID) SELECT CASE WHEN e.c < 100 THEN 1 WHEN e.c < 10000 THEN 2 ELSE 3 END AS size_tier, COUNT(*) AS retained_counters, SUM(e.c) AS early_hits FROM early e WHERE EXISTS (SELECT 1 FROM hits h WHERE h.CounterID = e.CounterID AND h.EventDate >= '2013-07-22') GROUP BY CASE WHEN e.c < 100 THEN 1 WHEN e.c < 10000 THEN 2 ELSE 3 END ORDER BY size_tier",
+   "clickhouse": "WITH early AS (SELECT CounterID, COUNT(*) AS c FROM hits WHERE EventDate < '2013-07-08' GROUP BY CounterID) SELECT CASE WHEN e.c < 100 THEN 1 WHEN e.c < 10000 THEN 2 ELSE 3 END AS size_tier, COUNT(*) AS retained_counters, SUM(e.c) AS early_hits FROM early e WHERE EXISTS (SELECT 1 FROM hits h WHERE h.CounterID = e.CounterID AND h.EventDate >= '2013-07-22') GROUP BY CASE WHEN e.c < 100 THEN 1 WHEN e.c < 10000 THEN 2 ELSE 3 END ORDER BY size_tier",
    "features": [
     "cte",
     "exists",
@@ -259,6 +281,7 @@
   {
    "id": "q019",
    "sql": "SELECT day_of_month, dau, AVG(dau) OVER (ORDER BY day_of_month ROWS BETWEEN 6 PRECEDING AND CURRENT ROW) AS dau_7d_avg, MAX(dau) OVER (ORDER BY day_of_month ROWS BETWEEN 6 PRECEDING AND CURRENT ROW) AS dau_7d_max, CAST(dau AS DOUBLE PRECISION) / (SELECT COUNT(DISTINCT UserID) FROM hits) AS stickiness FROM (SELECT EXTRACT(DAY FROM EventDate) AS day_of_month, COUNT(DISTINCT UserID) AS dau FROM hits GROUP BY EXTRACT(DAY FROM EventDate)) d ORDER BY day_of_month",
+   "clickhouse": "SELECT day_of_month, dau, AVG(dau) OVER (ORDER BY day_of_month ROWS BETWEEN 6 PRECEDING AND CURRENT ROW) AS dau_7d_avg, MAX(dau) OVER (ORDER BY day_of_month ROWS BETWEEN 6 PRECEDING AND CURRENT ROW) AS dau_7d_max, CAST(dau AS DOUBLE PRECISION) / (SELECT COUNT(DISTINCT UserID) FROM hits) AS stickiness FROM (SELECT EXTRACT(DAY FROM EventDate) AS day_of_month, COUNT(DISTINCT UserID) AS dau FROM hits GROUP BY EXTRACT(DAY FROM EventDate)) d ORDER BY day_of_month",
    "features": [
     "window",
     "scalar_subquery",
@@ -271,6 +294,7 @@
   {
    "id": "q020",
    "sql": "WITH landing AS (SELECT URL AS page, COUNT(*) AS views, COUNT(DISTINCT UserID) AS viewers FROM hits WHERE URL <> '' GROUP BY URL HAVING COUNT(*) >= 10000), outbound AS (SELECT Referer AS page, COUNT(*) AS onward_hits FROM hits WHERE Referer IN (SELECT page FROM landing) GROUP BY Referer) SELECT l.page, l.views, l.viewers, COALESCE(o.onward_hits, 0) AS onward, CAST(COALESCE(o.onward_hits, 0) AS DOUBLE PRECISION) / l.views AS onward_ratio FROM landing l LEFT JOIN outbound o ON l.page = o.page ORDER BY l.views DESC, onward DESC, l.page LIMIT 20",
+   "clickhouse": "WITH landing AS (SELECT URL AS page, COUNT(*) AS views, COUNT(DISTINCT UserID) AS viewers FROM hits WHERE URL <> '' GROUP BY URL HAVING COUNT(*) >= 10000), outbound AS (SELECT Referer AS page, COUNT(*) AS onward_hits FROM hits WHERE Referer IN (SELECT page FROM landing) GROUP BY Referer) SELECT l.page, l.views, l.viewers, COALESCE(o.onward_hits, 0) AS onward, CAST(COALESCE(o.onward_hits, 0) AS DOUBLE PRECISION) / l.views AS onward_ratio FROM landing l LEFT JOIN outbound o ON l.page = o.page ORDER BY l.views DESC, onward DESC, l.page LIMIT 20",
    "features": [
     "cte",
     "join",
@@ -283,6 +307,7 @@
   {
    "id": "q021",
    "sql": "SELECT d, user_days, ROUND(mean_hits, 3) AS avg_hits, heavy, heavy - LAG(heavy, 1, heavy) OVER (ORDER BY d) AS heavy_delta FROM (SELECT EXTRACT(DAY FROM EventDate) AS d, COUNT(*) AS user_days, AVG(c) AS mean_hits, SUM(CASE WHEN c > 10 THEN 1 ELSE 0 END) AS heavy FROM (SELECT UserID, EventDate, COUNT(*) AS c FROM hits GROUP BY UserID, EventDate) ud GROUP BY EXTRACT(DAY FROM EventDate)) t ORDER BY d",
+   "clickhouse": "SELECT d, user_days, ROUND(mean_hits, 3) AS avg_hits, heavy, heavy - LAG(heavy, 1, heavy) OVER (ORDER BY d) AS heavy_delta FROM (SELECT EXTRACT(DAY FROM EventDate) AS d, COUNT(*) AS user_days, AVG(c) AS mean_hits, SUM(CASE WHEN c > 10 THEN 1 ELSE 0 END) AS heavy FROM (SELECT UserID, EventDate, COUNT(*) AS c FROM hits GROUP BY UserID, EventDate) ud GROUP BY EXTRACT(DAY FROM EventDate)) t ORDER BY d",
    "features": [
     "multi_level",
     "window",
@@ -295,6 +320,7 @@
   {
    "id": "q022",
    "sql": "SELECT RefererCategoryID, RefererHash, hits_cnt, max_len, rn FROM (SELECT RefererCategoryID, RefererHash, COUNT(*) AS hits_cnt, MAX(CHAR_LENGTH(Referer)) AS max_len, ROW_NUMBER() OVER (PARTITION BY RefererCategoryID ORDER BY COUNT(*) DESC, RefererHash) AS rn FROM hits WHERE Referer <> '' GROUP BY RefererCategoryID, RefererHash) t WHERE rn <= 3 ORDER BY RefererCategoryID, rn LIMIT 60",
+   "clickhouse": "SELECT RefererCategoryID, RefererHash, hits_cnt, max_len, rn FROM (SELECT RefererCategoryID, RefererHash, COUNT(*) AS hits_cnt, MAX(lengthUTF8(Referer)) AS max_len, ROW_NUMBER() OVER (PARTITION BY RefererCategoryID ORDER BY COUNT(*) DESC, RefererHash) AS rn FROM hits WHERE Referer <> '' GROUP BY RefererCategoryID, RefererHash) t WHERE rn <= 3 ORDER BY RefererCategoryID, rn LIMIT 60",
    "features": [
     "window",
     "top_n_per_group",
@@ -306,6 +332,7 @@
   {
    "id": "q023",
    "sql": "WITH wk1 AS (SELECT CounterID FROM hits WHERE EventDate BETWEEN '2013-07-01' AND '2013-07-07' GROUP BY CounterID), wk4 AS (SELECT CounterID FROM hits WHERE EventDate BETWEEN '2013-07-22' AND '2013-07-28' GROUP BY CounterID) SELECT (SELECT COUNT(*) FROM wk1) AS week1_counters, (SELECT COUNT(*) FROM (SELECT CounterID FROM wk1 EXCEPT SELECT CounterID FROM wk4) x) AS churned_counters, (SELECT COUNT(*) FROM (SELECT CounterID FROM wk4 EXCEPT SELECT CounterID FROM wk1) y) AS new_counters ORDER BY week1_counters",
+   "clickhouse": "WITH wk1 AS (SELECT CounterID FROM hits WHERE EventDate BETWEEN '2013-07-01' AND '2013-07-07' GROUP BY CounterID), wk4 AS (SELECT CounterID FROM hits WHERE EventDate BETWEEN '2013-07-22' AND '2013-07-28' GROUP BY CounterID) SELECT (SELECT COUNT(*) FROM wk1) AS week1_counters, (SELECT COUNT(*) FROM (SELECT CounterID FROM wk1 EXCEPT SELECT CounterID FROM wk4) x) AS churned_counters, (SELECT COUNT(*) FROM (SELECT CounterID FROM wk4 EXCEPT SELECT CounterID FROM wk1) y) AS new_counters ORDER BY week1_counters",
    "features": [
     "cte",
     "set_operation",
@@ -317,6 +344,7 @@
   {
    "id": "q024",
    "sql": "WITH uip AS (SELECT UserID, RemoteIP, COUNT(*) AS hit_count FROM hits GROUP BY UserID, RemoteIP), main_ip AS (SELECT UserID, RemoteIP FROM (SELECT UserID, RemoteIP, ROW_NUMBER() OVER (PARTITION BY UserID ORDER BY hit_count DESC, RemoteIP) AS rn FROM uip) x WHERE rn = 1), ipstats AS (SELECT RemoteIP, COUNT(*) AS user_count, SUM(hit_count) AS ip_total FROM uip GROUP BY RemoteIP HAVING COUNT(*) >= 50) SELECT m.RemoteIP AS remote_ip, COUNT(*) AS primary_users, MIN(s.user_count) AS all_users, MIN(s.ip_total) AS ip_hits FROM main_ip m INNER JOIN ipstats s ON m.RemoteIP = s.RemoteIP GROUP BY m.RemoteIP ORDER BY primary_users DESC, remote_ip LIMIT 25",
+   "clickhouse": "WITH uip AS (SELECT UserID, RemoteIP, COUNT(*) AS hit_count FROM hits GROUP BY UserID, RemoteIP), main_ip AS (SELECT UserID, RemoteIP FROM (SELECT UserID, RemoteIP, ROW_NUMBER() OVER (PARTITION BY UserID ORDER BY hit_count DESC, RemoteIP) AS rn FROM uip) x WHERE rn = 1), ipstats AS (SELECT RemoteIP, COUNT(*) AS user_count, SUM(hit_count) AS ip_total FROM uip GROUP BY RemoteIP HAVING COUNT(*) >= 50) SELECT m.RemoteIP AS remote_ip, COUNT(*) AS primary_users, MIN(s.user_count) AS all_users, MIN(s.ip_total) AS ip_hits FROM main_ip m INNER JOIN ipstats s ON m.RemoteIP = s.RemoteIP GROUP BY m.RemoteIP ORDER BY primary_users DESC, remote_ip LIMIT 25",
    "features": [
     "cte",
     "window",
@@ -329,6 +357,7 @@
   {
    "id": "q025",
    "sql": "SELECT EXTRACT(DAY FROM s.first_search) AS search_day, COUNT(*) AS onward_searchers FROM (SELECT UserID, MIN(EventTime) AS first_search FROM hits WHERE SearchPhrase <> '' GROUP BY UserID) s WHERE EXISTS (SELECT 1 FROM hits h WHERE h.UserID = s.UserID AND h.SearchPhrase = '' AND h.IsRefresh = 0 AND h.EventTime > s.first_search) GROUP BY EXTRACT(DAY FROM s.first_search) ORDER BY search_day",
+   "clickhouse": "SELECT EXTRACT(DAY FROM s.first_search) AS search_day, COUNT(*) AS onward_searchers FROM (SELECT UserID, MIN(EventTime) AS first_search FROM hits WHERE SearchPhrase <> '' GROUP BY UserID) s WHERE EXISTS (SELECT 1 FROM hits h WHERE h.UserID = s.UserID AND h.SearchPhrase = '' AND h.IsRefresh = 0 AND h.EventTime > s.first_search) GROUP BY EXTRACT(DAY FROM s.first_search) ORDER BY search_day",
    "features": [
     "correlated_subquery",
     "exists",
@@ -340,6 +369,7 @@
   {
    "id": "q026",
    "sql": "WITH searchers AS (SELECT UserID, COUNT(DISTINCT SearchPhrase) AS phrases FROM hits WHERE SearchPhrase <> '' GROUP BY UserID), clickers AS (SELECT UserID, COUNT(*) AS link_clicks FROM hits WHERE IsLink = 1 GROUP BY UserID) SELECT CASE WHEN s.phrases = 1 THEN 1 WHEN s.phrases <= 3 THEN 2 WHEN s.phrases <= 10 THEN 3 ELSE 4 END AS breadth_bucket, COUNT(*) AS users, SUM(CASE WHEN COALESCE(c.link_clicks, 0) > 0 THEN 1 ELSE 0 END) AS users_with_links, AVG(COALESCE(c.link_clicks, 0)) AS avg_link_clicks, MAX(s.phrases) AS max_phrases FROM searchers s LEFT JOIN clickers c ON s.UserID = c.UserID GROUP BY CASE WHEN s.phrases = 1 THEN 1 WHEN s.phrases <= 3 THEN 2 WHEN s.phrases <= 10 THEN 3 ELSE 4 END ORDER BY breadth_bucket",
+   "clickhouse": "WITH searchers AS (SELECT UserID, COUNT(DISTINCT SearchPhrase) AS phrases FROM hits WHERE SearchPhrase <> '' GROUP BY UserID), clickers AS (SELECT UserID, COUNT(*) AS link_clicks FROM hits WHERE IsLink = 1 GROUP BY UserID) SELECT CASE WHEN s.phrases = 1 THEN 1 WHEN s.phrases <= 3 THEN 2 WHEN s.phrases <= 10 THEN 3 ELSE 4 END AS breadth_bucket, COUNT(*) AS users, SUM(CASE WHEN COALESCE(c.link_clicks, 0) > 0 THEN 1 ELSE 0 END) AS users_with_links, AVG(COALESCE(c.link_clicks, 0)) AS avg_link_clicks, MAX(s.phrases) AS max_phrases FROM searchers s LEFT JOIN clickers c ON s.UserID = c.UserID GROUP BY CASE WHEN s.phrases = 1 THEN 1 WHEN s.phrases <= 3 THEN 2 WHEN s.phrases <= 10 THEN 3 ELSE 4 END ORDER BY breadth_bucket",
    "features": [
     "cte",
     "join",
@@ -352,6 +382,7 @@
   {
    "id": "q027",
    "sql": "SELECT CounterID, COUNT(*) AS hit_count, COUNT(DISTINCT Title) AS titles, SUM(CASE WHEN Title = '' THEN 1 ELSE 0 END) AS empty_titles, ROUND(AVG(CHAR_LENGTH(Title)), 2) AS avg_title_len, COUNT(DISTINCT UserID) AS users FROM hits GROUP BY CounterID HAVING COUNT(*) >= 1000 AND COUNT(DISTINCT Title) <= 3 ORDER BY hit_count DESC, CounterID LIMIT 25",
+   "clickhouse": "SELECT CounterID, COUNT(*) AS hit_count, COUNT(DISTINCT Title) AS titles, SUM(CASE WHEN Title = '' THEN 1 ELSE 0 END) AS empty_titles, ROUND(AVG(lengthUTF8(Title)), 2) AS avg_title_len, COUNT(DISTINCT UserID) AS users FROM hits GROUP BY CounterID HAVING COUNT(*) >= 1000 AND COUNT(DISTINCT Title) <= 3 ORDER BY hit_count DESC, CounterID LIMIT 25",
    "features": [
     "group_by_having",
     "count_distinct",
@@ -363,6 +394,7 @@
   {
    "id": "q028",
    "sql": "SELECT TraficSourceID, SearchEngineID, users FROM (SELECT TraficSourceID, SearchEngineID, users, ROW_NUMBER() OVER (PARTITION BY TraficSourceID ORDER BY users DESC, SearchEngineID) AS rn FROM (SELECT TraficSourceID, SearchEngineID, COUNT(DISTINCT UserID) AS users FROM hits WHERE TraficSourceID IN (SELECT TraficSourceID FROM hits GROUP BY TraficSourceID ORDER BY COUNT(*) DESC, TraficSourceID LIMIT 5) GROUP BY TraficSourceID, SearchEngineID) a) b WHERE rn <= 3 ORDER BY TraficSourceID, users DESC, SearchEngineID",
+   "clickhouse": "SELECT TraficSourceID, SearchEngineID, users FROM (SELECT TraficSourceID, SearchEngineID, users, ROW_NUMBER() OVER (PARTITION BY TraficSourceID ORDER BY users DESC, SearchEngineID) AS rn FROM (SELECT TraficSourceID, SearchEngineID, COUNT(DISTINCT UserID) AS users FROM hits WHERE TraficSourceID IN (SELECT TraficSourceID FROM hits GROUP BY TraficSourceID ORDER BY COUNT(*) DESC, TraficSourceID LIMIT 5) GROUP BY TraficSourceID, SearchEngineID) a) b WHERE rn <= 3 ORDER BY TraficSourceID, users DESC, SearchEngineID",
    "features": [
     "top_n_per_group",
     "in_subquery",
@@ -375,6 +407,7 @@
   {
    "id": "q029",
    "sql": "SELECT (SELECT COUNT(DISTINCT UserID) FROM hits WHERE SearchPhrase <> '') AS searchers, (SELECT COUNT(*) FROM (SELECT DISTINCT UserID FROM hits WHERE SearchPhrase <> '' INTERSECT SELECT DISTINCT UserID FROM hits WHERE IsLink = 1) t) AS searchers_with_links ORDER BY searchers",
+   "clickhouse": "SELECT (SELECT COUNT(DISTINCT UserID) FROM hits WHERE SearchPhrase <> '') AS searchers, (SELECT COUNT(*) FROM (SELECT DISTINCT UserID FROM hits WHERE SearchPhrase <> '' INTERSECT SELECT DISTINCT UserID FROM hits WHERE IsLink = 1) t) AS searchers_with_links ORDER BY searchers",
    "features": [
     "set_operation",
     "scalar_subquery",
@@ -386,6 +419,7 @@
   {
    "id": "q030",
    "sql": "WITH cd AS (SELECT DISTINCT BrowserCountry, EXTRACT(DAY FROM EventDate) AS d FROM hits WHERE BrowserCountry <> '') SELECT d, COUNT(*) AS returning_absent_countries FROM cd WHERE d > 1 AND NOT EXISTS (SELECT 1 FROM cd p WHERE p.BrowserCountry = cd.BrowserCountry AND p.d = cd.d - 1) GROUP BY d ORDER BY d",
+   "clickhouse": "WITH cd AS (SELECT DISTINCT BrowserCountry, EXTRACT(DAY FROM EventDate) AS d FROM hits WHERE BrowserCountry <> '') SELECT d, COUNT(*) AS returning_absent_countries FROM cd AS cd_outer WHERE d > 1 AND NOT EXISTS (SELECT 1 FROM cd p WHERE p.BrowserCountry = cd_outer.BrowserCountry AND p.d = cd_outer.d - 1) GROUP BY d ORDER BY d",
    "features": [
     "cte",
     "exists",
@@ -397,6 +431,7 @@
   {
    "id": "q031",
    "sql": "SELECT days_active, COUNT(*) AS users, SUM(ad_hits) AS ad_hits_total FROM (SELECT UserID, COUNT(DISTINCT EventDate) AS days_active, SUM(CASE WHEN AdvEngineID <> 0 THEN 1 ELSE 0 END) AS ad_hits FROM hits GROUP BY UserID HAVING SUM(CASE WHEN AdvEngineID <> 0 THEN 1 ELSE 0 END) > 0) t GROUP BY days_active ORDER BY days_active",
+   "clickhouse": "SELECT days_active, COUNT(*) AS users, SUM(ad_hits) AS ad_hits_total FROM (SELECT UserID, COUNT(DISTINCT EventDate) AS days_active, SUM(CASE WHEN AdvEngineID <> 0 THEN 1 ELSE 0 END) AS ad_hits FROM hits GROUP BY UserID HAVING SUM(CASE WHEN AdvEngineID <> 0 THEN 1 ELSE 0 END) > 0) t GROUP BY days_active ORDER BY days_active",
    "features": [
     "derived_table",
     "count_distinct",
@@ -409,6 +444,7 @@
   {
    "id": "q032",
    "sql": "WITH top_engines AS (SELECT SearchEngineID FROM hits WHERE SearchEngineID <> 0 AND SearchPhrase <> '' GROUP BY SearchEngineID ORDER BY COUNT(DISTINCT UserID) DESC, SearchEngineID LIMIT 5), ranked AS (SELECT SearchEngineID, SearchPhrase, COUNT(DISTINCT UserID) AS fresh_users, ROW_NUMBER() OVER (PARTITION BY SearchEngineID ORDER BY COUNT(DISTINCT UserID) DESC, SearchPhrase) AS rn FROM hits WHERE SearchPhrase <> '' AND IsRefresh = 0 AND SearchEngineID IN (SELECT SearchEngineID FROM top_engines) GROUP BY SearchEngineID, SearchPhrase) SELECT SearchEngineID, SearchPhrase, fresh_users, rn FROM ranked WHERE rn <= 3 ORDER BY SearchEngineID, rn",
+   "clickhouse": "WITH top_engines AS (SELECT SearchEngineID FROM hits WHERE SearchEngineID <> 0 AND SearchPhrase <> '' GROUP BY SearchEngineID ORDER BY COUNT(DISTINCT UserID) DESC, SearchEngineID LIMIT 5), ranked AS (SELECT SearchEngineID, SearchPhrase, COUNT(DISTINCT UserID) AS fresh_users, ROW_NUMBER() OVER (PARTITION BY SearchEngineID ORDER BY COUNT(DISTINCT UserID) DESC, SearchPhrase) AS rn FROM hits WHERE SearchPhrase <> '' AND IsRefresh = 0 AND SearchEngineID IN (SELECT SearchEngineID FROM top_engines) GROUP BY SearchEngineID, SearchPhrase) SELECT SearchEngineID, SearchPhrase, fresh_users, rn FROM ranked WHERE rn <= 3 ORDER BY SearchEngineID, rn",
    "features": [
     "cte",
     "in_subquery",
@@ -421,6 +457,7 @@
   {
    "id": "q033",
    "sql": "SELECT CounterID, COUNT(*) AS campaign_hits, SUM(CASE WHEN URL NOT LIKE '%?%' THEN 1 ELSE 0 END) AS bare_urls, CAST(SUM(CASE WHEN URL NOT LIKE '%?%' THEN 1 ELSE 0 END) AS DOUBLE PRECISION) / COUNT(*) AS bare_share, COUNT(DISTINCT UTMCampaign) AS campaigns, ROUND(AVG(CHAR_LENGTH(UTMCampaign)), 2) AS avg_campaign_len FROM hits WHERE UTMCampaign <> '' GROUP BY CounterID HAVING COUNT(*) >= 20 ORDER BY bare_share DESC, campaign_hits DESC, CounterID LIMIT 20",
+   "clickhouse": "SELECT CounterID, COUNT(*) AS campaign_hits, SUM(CASE WHEN URL NOT LIKE '%?%' THEN 1 ELSE 0 END) AS bare_urls, CAST(SUM(CASE WHEN URL NOT LIKE '%?%' THEN 1 ELSE 0 END) AS DOUBLE PRECISION) / COUNT(*) AS bare_share, COUNT(DISTINCT UTMCampaign) AS campaigns, ROUND(AVG(lengthUTF8(UTMCampaign)), 2) AS avg_campaign_len FROM hits WHERE UTMCampaign <> '' GROUP BY CounterID HAVING COUNT(*) >= 20 ORDER BY bare_share DESC, campaign_hits DESC, CounterID LIMIT 20",
    "features": [
     "group_by_having",
     "string_functions",
@@ -432,6 +469,7 @@
   {
    "id": "q034",
    "sql": "WITH cd AS (SELECT CounterID, EventDate FROM hits GROUP BY CounterID, EventDate), gaps AS (SELECT CounterID, CAST(EXTRACT(DAY FROM EventDate) AS INTEGER) - CAST(EXTRACT(DAY FROM LAG(EventDate, 1, EventDate) OVER (PARTITION BY CounterID ORDER BY EventDate)) AS INTEGER) AS gap_days FROM cd) SELECT CounterID, COUNT(*) AS active_days, MAX(gap_days) AS longest_gap FROM gaps GROUP BY CounterID HAVING COUNT(*) >= 3 ORDER BY longest_gap DESC, active_days DESC, CounterID LIMIT 20",
+   "clickhouse": "WITH cd AS (SELECT CounterID, EventDate FROM hits GROUP BY CounterID, EventDate), gaps AS (SELECT CounterID, CAST(EXTRACT(DAY FROM EventDate) AS INTEGER) - CAST(EXTRACT(DAY FROM LAG(EventDate, 1, EventDate) OVER (PARTITION BY CounterID ORDER BY EventDate)) AS INTEGER) AS gap_days FROM cd) SELECT CounterID, COUNT(*) AS active_days, MAX(gap_days) AS longest_gap FROM gaps GROUP BY CounterID HAVING COUNT(*) >= 3 ORDER BY longest_gap DESC, active_days DESC, CounterID LIMIT 20",
    "features": [
     "cte",
     "window",
@@ -444,6 +482,7 @@
   {
    "id": "q035",
    "sql": "SELECT COUNT(*) AS opener_windows, (SELECT COUNT(DISTINCT WindowName) FROM hits WHERE WindowName <> 0) AS all_windows FROM (SELECT DISTINCT WindowName FROM hits WHERE WindowName <> 0 INTERSECT SELECT DISTINCT OpenerName FROM hits WHERE OpenerName <> 0) t ORDER BY opener_windows",
+   "clickhouse": "SELECT COUNT(*) AS opener_windows, (SELECT COUNT(DISTINCT WindowName) FROM hits WHERE WindowName <> 0) AS all_windows FROM (SELECT DISTINCT WindowName FROM hits WHERE WindowName <> 0 INTERSECT SELECT DISTINCT OpenerName FROM hits WHERE OpenerName <> 0) t ORDER BY opener_windows",
    "features": [
     "set_operation",
     "scalar_subquery",
@@ -455,6 +494,7 @@
   {
    "id": "q036",
    "sql": "WITH h AS (SELECT EventDate, EXTRACT(HOUR FROM EventTime) AS hr, COUNT(*) AS hit_cnt, AVG(DNSTiming) AS avg_dns FROM hits WHERE DNSTiming > 0 GROUP BY EventDate, EXTRACT(HOUR FROM EventTime) HAVING COUNT(*) >= 500), r AS (SELECT EventDate, hr, hit_cnt, avg_dns, ROW_NUMBER() OVER (PARTITION BY EventDate ORDER BY avg_dns DESC, hr) AS rn FROM h) SELECT EventDate, rn, hr, hit_cnt, ROUND(avg_dns, 2) AS avg_dns_ms FROM r WHERE rn <= 2 ORDER BY EventDate, rn",
+   "clickhouse": "WITH h AS (SELECT EventDate, EXTRACT(HOUR FROM EventTime) AS hr, COUNT(*) AS hit_cnt, AVG(DNSTiming) AS avg_dns FROM hits WHERE DNSTiming > 0 GROUP BY EventDate, EXTRACT(HOUR FROM EventTime) HAVING COUNT(*) >= 500), r AS (SELECT EventDate, hr, hit_cnt, avg_dns, ROW_NUMBER() OVER (PARTITION BY EventDate ORDER BY avg_dns DESC, hr) AS rn FROM h) SELECT EventDate, rn, hr, hit_cnt, ROUND(avg_dns, 2) AS avg_dns_ms FROM r WHERE rn <= 2 ORDER BY EventDate, rn",
    "features": [
     "cte",
     "group_by_having",
@@ -467,6 +507,7 @@
   {
    "id": "q037",
    "sql": "WITH touches AS (SELECT UserID, CASE WHEN AdvEngineID <> 0 THEN 'ad' WHEN SearchEngineID <> 0 THEN 'search' ELSE 'social' END AS channel, ROW_NUMBER() OVER (PARTITION BY UserID ORDER BY EventTime, WatchID) AS rn_first, ROW_NUMBER() OVER (PARTITION BY UserID ORDER BY EventTime DESC, WatchID DESC) AS rn_last FROM hits WHERE EventDate >= '2013-07-01' AND EventDate <= '2013-07-07' AND (AdvEngineID <> 0 OR SearchEngineID <> 0 OR SocialSourceNetworkID <> 0)), per_user AS (SELECT UserID, MAX(CASE WHEN rn_first = 1 THEN channel END) AS first_touch, MAX(CASE WHEN rn_last = 1 THEN channel END) AS last_touch, COUNT(*) AS touches_cnt FROM touches GROUP BY UserID) SELECT first_touch, last_touch, COUNT(*) AS users, SUM(touches_cnt) AS touches_total FROM per_user GROUP BY first_touch, last_touch ORDER BY users DESC, first_touch, last_touch",
+   "clickhouse": "WITH touches AS (SELECT UserID, CASE WHEN AdvEngineID <> 0 THEN 'ad' WHEN SearchEngineID <> 0 THEN 'search' ELSE 'social' END AS channel, ROW_NUMBER() OVER (PARTITION BY UserID ORDER BY EventTime, WatchID) AS rn_first, ROW_NUMBER() OVER (PARTITION BY UserID ORDER BY EventTime DESC, WatchID DESC) AS rn_last FROM hits WHERE EventDate >= '2013-07-01' AND EventDate <= '2013-07-07' AND (AdvEngineID <> 0 OR SearchEngineID <> 0 OR SocialSourceNetworkID <> 0)), per_user AS (SELECT UserID, MAX(CASE WHEN rn_first = 1 THEN channel END) AS first_touch, MAX(CASE WHEN rn_last = 1 THEN channel END) AS last_touch, COUNT(*) AS touches_cnt FROM touches GROUP BY UserID) SELECT first_touch, last_touch, COUNT(*) AS users, SUM(touches_cnt) AS touches_total FROM per_user GROUP BY first_touch, last_touch ORDER BY users DESC, first_touch, last_touch",
    "features": [
     "cte",
     "window",
@@ -479,6 +520,7 @@
   {
    "id": "q038",
    "sql": "SELECT c.RefererCategoryID, c.hits_cnt, (SELECT COUNT(*) FROM hits x WHERE x.RefererCategoryID = c.RefererCategoryID AND x.IsMobile = 1 AND x.JavaEnable = 0) AS mobile_nojava_hits, (SELECT COUNT(DISTINCT y.RegionID) FROM hits y WHERE y.RefererCategoryID = c.RefererCategoryID AND y.HistoryLength > 5) AS deep_regions FROM (SELECT RefererCategoryID, COUNT(*) AS hits_cnt FROM hits GROUP BY RefererCategoryID ORDER BY hits_cnt DESC, RefererCategoryID LIMIT 5) c ORDER BY c.hits_cnt DESC, c.RefererCategoryID",
+   "clickhouse": "SELECT c.RefererCategoryID, c.hits_cnt, COALESCE((SELECT COUNT(*) FROM hits x WHERE x.RefererCategoryID = c.RefererCategoryID AND x.IsMobile = 1 AND x.JavaEnable = 0), 0) AS mobile_nojava_hits, COALESCE((SELECT COUNT(DISTINCT y.RegionID) FROM hits y WHERE y.RefererCategoryID = c.RefererCategoryID AND y.HistoryLength > 5), 0) AS deep_regions FROM (SELECT RefererCategoryID, COUNT(*) AS hits_cnt FROM hits GROUP BY RefererCategoryID ORDER BY hits_cnt DESC, RefererCategoryID LIMIT 5) c ORDER BY c.hits_cnt DESC, c.RefererCategoryID",
    "features": [
     "correlated_subquery",
     "scalar_subquery",
@@ -490,6 +532,7 @@
   {
    "id": "q039",
    "sql": "WITH ad_users AS (SELECT UserID, MIN(EventTime) AS first_ad FROM hits WHERE AdvEngineID <> 0 GROUP BY UserID), post AS (SELECT h.UserID AS uid, COUNT(*) AS post_hits, SUM(h.IsNotBounce) AS post_engaged FROM hits h JOIN ad_users a ON h.UserID = a.UserID WHERE h.EventTime > a.first_ad GROUP BY h.UserID) SELECT CASE WHEN post_hits >= 100 THEN 'c_100_plus' WHEN post_hits >= 10 THEN 'b_10_99' ELSE 'a_1_9' END AS bucket, COUNT(*) AS users, SUM(post_engaged) AS engaged_hits, SUM(post_hits) AS total_post_hits FROM post GROUP BY CASE WHEN post_hits >= 100 THEN 'c_100_plus' WHEN post_hits >= 10 THEN 'b_10_99' ELSE 'a_1_9' END ORDER BY bucket",
+   "clickhouse": "WITH ad_users AS (SELECT UserID, MIN(EventTime) AS first_ad FROM hits WHERE AdvEngineID <> 0 GROUP BY UserID), post AS (SELECT h.UserID AS uid, COUNT(*) AS post_hits, SUM(h.IsNotBounce) AS post_engaged FROM hits h JOIN ad_users a ON h.UserID = a.UserID WHERE h.EventTime > a.first_ad GROUP BY h.UserID) SELECT CASE WHEN post_hits >= 100 THEN 'c_100_plus' WHEN post_hits >= 10 THEN 'b_10_99' ELSE 'a_1_9' END AS bucket, COUNT(*) AS users, SUM(post_engaged) AS engaged_hits, SUM(post_hits) AS total_post_hits FROM post GROUP BY CASE WHEN post_hits >= 100 THEN 'c_100_plus' WHEN post_hits >= 10 THEN 'b_10_99' ELSE 'a_1_9' END ORDER BY bucket",
    "features": [
     "cte",
     "join",
@@ -501,6 +544,7 @@
   {
    "id": "q040",
    "sql": "SELECT step_no, step_name, users FROM (SELECT 1 AS step_no, 'all_visitors' AS step_name, COUNT(DISTINCT UserID) AS users FROM hits UNION ALL SELECT 2, 'searchers', COUNT(DISTINCT UserID) FROM hits WHERE SearchPhrase <> '' UNION ALL SELECT 3, 'engaged_searchers', COUNT(DISTINCT UserID) FROM hits WHERE SearchPhrase <> '' AND IsNotBounce = 1 UNION ALL SELECT 4, 'searchers_with_events', COUNT(DISTINCT UserID) FROM hits WHERE IsEvent = 1 AND UserID IN (SELECT UserID FROM hits WHERE SearchPhrase <> '')) f ORDER BY step_no",
+   "clickhouse": "SELECT step_no, step_name, users FROM (SELECT 1 AS step_no, 'all_visitors' AS step_name, COUNT(DISTINCT UserID) AS users FROM hits UNION ALL SELECT 2, 'searchers', COUNT(DISTINCT UserID) FROM hits WHERE SearchPhrase <> '' UNION ALL SELECT 3, 'engaged_searchers', COUNT(DISTINCT UserID) FROM hits WHERE SearchPhrase <> '' AND IsNotBounce = 1 UNION ALL SELECT 4, 'searchers_with_events', COUNT(DISTINCT UserID) FROM hits WHERE IsEvent = 1 AND UserID IN (SELECT UserID FROM hits WHERE SearchPhrase <> '')) f ORDER BY step_no",
    "features": [
     "set_operation",
     "count_distinct",
@@ -512,6 +556,7 @@
   {
    "id": "q041",
    "sql": "WITH rs AS (SELECT TraficSourceID, RegionID, COUNT(*) AS c FROM hits GROUP BY TraficSourceID, RegionID HAVING COUNT(*) >= 100) SELECT a.TraficSourceID, MIN(a.RegionID) AS top_region, MAX(a.c) AS hits_cnt FROM rs a WHERE a.c = (SELECT MAX(b.c) FROM rs b WHERE b.TraficSourceID = a.TraficSourceID) GROUP BY a.TraficSourceID ORDER BY a.TraficSourceID",
+   "clickhouse": "WITH rs AS (SELECT TraficSourceID, RegionID, COUNT(*) AS c FROM hits GROUP BY TraficSourceID, RegionID HAVING COUNT(*) >= 100) SELECT a.TraficSourceID, MIN(a.RegionID) AS top_region, MAX(a.c) AS hits_cnt FROM rs a WHERE a.c = (SELECT MAX(b.c) FROM rs b WHERE b.TraficSourceID = a.TraficSourceID) GROUP BY a.TraficSourceID ORDER BY a.TraficSourceID",
    "features": [
     "cte",
     "group_by_having",
@@ -523,6 +568,7 @@
   {
    "id": "q042",
    "sql": "WITH t AS (SELECT UserID, EventTime, LAG(EventTime) OVER (PARTITION BY UserID ORDER BY EventTime, WatchID) AS prev_time FROM hits WHERE EventDate >= '2013-07-08' AND EventDate <= '2013-07-14') SELECT UserID, COUNT(*) AS hit_count, SUM(CASE WHEN EventTime = prev_time THEN 1 ELSE 0 END) AS same_second_hits FROM t GROUP BY UserID HAVING COUNT(*) >= 100 ORDER BY same_second_hits DESC, hit_count DESC, UserID LIMIT 20",
+   "clickhouse": "WITH t AS (SELECT UserID, EventTime, LAG(EventTime) OVER (PARTITION BY UserID ORDER BY EventTime, WatchID) AS prev_time FROM hits WHERE EventDate >= '2013-07-08' AND EventDate <= '2013-07-14') SELECT UserID, COUNT(*) AS hit_count, SUM(CASE WHEN EventTime = prev_time THEN 1 ELSE 0 END) AS same_second_hits FROM t GROUP BY UserID HAVING COUNT(*) >= 100 ORDER BY same_second_hits DESC, hit_count DESC, UserID LIMIT 20",
    "features": [
     "cte",
     "window",
@@ -535,6 +581,7 @@
   {
    "id": "q043",
    "sql": "SELECT COUNT(*) AS new_phrases, AVG(CHAR_LENGTH(SearchPhrase)) AS avg_len, MAX(CHAR_LENGTH(SearchPhrase)) AS max_len FROM (SELECT DISTINCT SearchPhrase FROM hits WHERE SearchPhrase <> '' AND EventDate >= '2013-07-25' EXCEPT SELECT DISTINCT SearchPhrase FROM hits WHERE SearchPhrase <> '' AND EventDate < '2013-07-25') t ORDER BY new_phrases",
+   "clickhouse": "SELECT COUNT(*) AS new_phrases, AVG(lengthUTF8(SearchPhrase)) AS avg_len, MAX(lengthUTF8(SearchPhrase)) AS max_len FROM (SELECT DISTINCT SearchPhrase FROM hits WHERE SearchPhrase <> '' AND EventDate >= '2013-07-25' EXCEPT SELECT DISTINCT SearchPhrase FROM hits WHERE SearchPhrase <> '' AND EventDate < '2013-07-25') t ORDER BY new_phrases",
    "features": [
     "set_operation",
     "string_functions",
@@ -545,6 +592,7 @@
   {
    "id": "q044",
    "sql": "SELECT t.RefererCategoryID, t.hit_cnt, t.users, (SELECT COUNT(DISTINCT h.UserID) FROM hits h WHERE h.RefererCategoryID = t.RefererCategoryID AND h.IsEvent = 1) AS event_users FROM (SELECT RefererCategoryID, COUNT(*) AS hit_cnt, COUNT(DISTINCT UserID) AS users FROM hits GROUP BY RefererCategoryID ORDER BY hit_cnt DESC, RefererCategoryID LIMIT 10) t ORDER BY t.hit_cnt DESC, t.RefererCategoryID",
+   "clickhouse": "SELECT t.RefererCategoryID, t.hit_cnt, t.users, COALESCE((SELECT COUNT(DISTINCT h.UserID) FROM hits h WHERE h.RefererCategoryID = t.RefererCategoryID AND h.IsEvent = 1), 0) AS event_users FROM (SELECT RefererCategoryID, COUNT(*) AS hit_cnt, COUNT(DISTINCT UserID) AS users FROM hits GROUP BY RefererCategoryID ORDER BY hit_cnt DESC, RefererCategoryID LIMIT 10) t ORDER BY t.hit_cnt DESC, t.RefererCategoryID",
    "features": [
     "correlated_subquery",
     "scalar_subquery",
@@ -556,6 +604,7 @@
   {
    "id": "q045",
    "sql": "WITH uc AS (SELECT CounterID, UserID, COUNT(DISTINCT EventDate) AS days FROM hits GROUP BY CounterID, UserID) SELECT CounterID, COUNT(*) AS users, SUM(CASE WHEN days >= 2 THEN 1 ELSE 0 END) AS repeat_users, CAST(SUM(CASE WHEN days >= 2 THEN 1 ELSE 0 END) AS DOUBLE PRECISION) / COUNT(*) AS repeat_rate, MAX(days) AS max_days FROM uc GROUP BY CounterID HAVING COUNT(*) >= 500 ORDER BY repeat_rate DESC, users DESC, CounterID LIMIT 20",
+   "clickhouse": "WITH uc AS (SELECT CounterID, UserID, COUNT(DISTINCT EventDate) AS days FROM hits GROUP BY CounterID, UserID) SELECT CounterID, COUNT(*) AS users, SUM(CASE WHEN days >= 2 THEN 1 ELSE 0 END) AS repeat_users, CAST(SUM(CASE WHEN days >= 2 THEN 1 ELSE 0 END) AS DOUBLE PRECISION) / COUNT(*) AS repeat_rate, MAX(days) AS max_days FROM uc GROUP BY CounterID HAVING COUNT(*) >= 500 ORDER BY repeat_rate DESC, users DESC, CounterID LIMIT 20",
    "features": [
     "cte",
     "count_distinct",
@@ -568,6 +617,7 @@
   {
    "id": "q046",
    "sql": "SELECT day_of_month, FlashMajor, users, rnk FROM (SELECT CAST(EXTRACT(DAY FROM EventDate) AS INTEGER) AS day_of_month, FlashMajor, COUNT(DISTINCT UserID) AS users, RANK() OVER (PARTITION BY CAST(EXTRACT(DAY FROM EventDate) AS INTEGER) ORDER BY COUNT(DISTINCT UserID) DESC) AS rnk FROM hits WHERE FlashMajor > 0 GROUP BY CAST(EXTRACT(DAY FROM EventDate) AS INTEGER), FlashMajor) t WHERE rnk <= 2 ORDER BY day_of_month, rnk, FlashMajor LIMIT 100",
+   "clickhouse": "SELECT day_of_month, FlashMajor, users, rnk FROM (SELECT CAST(EXTRACT(DAY FROM EventDate) AS INTEGER) AS day_of_month, FlashMajor, COUNT(DISTINCT UserID) AS users, RANK() OVER (PARTITION BY CAST(EXTRACT(DAY FROM EventDate) AS INTEGER) ORDER BY COUNT(DISTINCT UserID) DESC) AS rnk FROM hits WHERE FlashMajor > 0 GROUP BY CAST(EXTRACT(DAY FROM EventDate) AS INTEGER), FlashMajor) t WHERE rnk <= 2 ORDER BY day_of_month, rnk, FlashMajor LIMIT 100",
    "features": [
     "window",
     "derived_table",
@@ -580,6 +630,7 @@
   {
    "id": "q047",
    "sql": "WITH ud AS (SELECT DISTINCT UserID, CAST(EXTRACT(DAY FROM EventDate) AS INTEGER) AS d FROM hits), shifted AS (SELECT UserID, d, d + 1 AS next_d FROM ud), retained AS (SELECT s.d AS d, COUNT(*) AS retained_users FROM shifted s JOIN ud u ON s.UserID = u.UserID AND s.next_d = u.d GROUP BY s.d), totals AS (SELECT d, COUNT(*) AS active_users FROM ud GROUP BY d) SELECT t.d AS day_of_month, t.active_users, r.retained_users, CAST(r.retained_users AS DOUBLE PRECISION) / t.active_users AS next_day_rate FROM totals t JOIN retained r ON t.d = r.d ORDER BY day_of_month",
+   "clickhouse": "WITH ud AS (SELECT DISTINCT UserID, CAST(EXTRACT(DAY FROM EventDate) AS INTEGER) AS d FROM hits), shifted AS (SELECT UserID, d, d + 1 AS next_d FROM ud), retained AS (SELECT s.d AS d, COUNT(*) AS retained_users FROM shifted s JOIN ud u ON s.UserID = u.UserID AND s.next_d = u.d GROUP BY s.d), totals AS (SELECT d, COUNT(*) AS active_users FROM ud GROUP BY d) SELECT t.d AS day_of_month, t.active_users, r.retained_users, CAST(r.retained_users AS DOUBLE PRECISION) / t.active_users AS next_day_rate FROM totals t JOIN retained r ON t.d = r.d ORDER BY day_of_month",
    "features": [
     "cte",
     "join",
@@ -591,6 +642,7 @@
   {
    "id": "q048",
    "sql": "WITH noads AS (SELECT URLRegionID FROM hits WHERE SearchEngineID <> 0 GROUP BY URLRegionID EXCEPT SELECT URLRegionID FROM hits WHERE AdvEngineID <> 0 GROUP BY URLRegionID) SELECT URLRegionID, COUNT(*) AS search_hits, COUNT(DISTINCT SearchPhrase) AS phrases FROM hits WHERE SearchEngineID <> 0 AND URLRegionID IN (SELECT URLRegionID FROM noads) GROUP BY URLRegionID ORDER BY search_hits DESC, URLRegionID LIMIT 20",
+   "clickhouse": "WITH noads AS (SELECT URLRegionID FROM hits WHERE SearchEngineID <> 0 GROUP BY URLRegionID EXCEPT SELECT URLRegionID FROM hits WHERE AdvEngineID <> 0 GROUP BY URLRegionID) SELECT URLRegionID, COUNT(*) AS search_hits, COUNT(DISTINCT SearchPhrase) AS phrases FROM hits WHERE SearchEngineID <> 0 AND URLRegionID IN (SELECT URLRegionID FROM noads) GROUP BY URLRegionID ORDER BY search_hits DESC, URLRegionID LIMIT 20",
    "features": [
     "cte",
     "set_operation",
@@ -602,6 +654,7 @@
   {
    "id": "q049",
    "sql": "SELECT h.URLHash, COUNT(*) AS search_hits, COUNT(DISTINCT h.UserID) AS users FROM hits h WHERE h.SearchEngineID > 0 AND NOT EXISTS (SELECT 1 FROM hits a WHERE a.URLHash = h.URLHash AND a.AdvEngineID <> 0) GROUP BY h.URLHash ORDER BY search_hits DESC, h.URLHash LIMIT 20",
+   "clickhouse": "SELECT h.URLHash, COUNT(*) AS search_hits, COUNT(DISTINCT h.UserID) AS users FROM hits h WHERE h.SearchEngineID > 0 AND NOT EXISTS (SELECT 1 FROM hits a WHERE a.URLHash = h.URLHash AND a.AdvEngineID <> 0) GROUP BY h.URLHash ORDER BY search_hits DESC, h.URLHash LIMIT 20",
    "features": [
     "exists",
     "correlated_subquery",
@@ -612,6 +665,7 @@
   {
    "id": "q050",
    "sql": "SELECT word_bucket, COUNT(*) AS searches, COUNT(DISTINCT SearchPhrase) AS phrases, SUM(CASE WHEN AdvEngineID <> 0 THEN 1 ELSE 0 END) AS ad_searches, AVG(CHAR_LENGTH(SearchPhrase)) AS avg_chars FROM (SELECT CASE WHEN SearchPhrase LIKE '% % % %' THEN 4 WHEN SearchPhrase LIKE '% % %' THEN 3 WHEN SearchPhrase LIKE '% %' THEN 2 ELSE 1 END AS word_bucket, SearchPhrase, AdvEngineID FROM hits WHERE SearchPhrase <> '') t GROUP BY word_bucket ORDER BY word_bucket",
+   "clickhouse": "SELECT word_bucket, COUNT(*) AS searches, COUNT(DISTINCT SearchPhrase) AS phrases, SUM(CASE WHEN AdvEngineID <> 0 THEN 1 ELSE 0 END) AS ad_searches, AVG(lengthUTF8(SearchPhrase)) AS avg_chars FROM (SELECT CASE WHEN SearchPhrase LIKE '% % % %' THEN 4 WHEN SearchPhrase LIKE '% % %' THEN 3 WHEN SearchPhrase LIKE '% %' THEN 2 ELSE 1 END AS word_bucket, SearchPhrase, AdvEngineID FROM hits WHERE SearchPhrase <> '') t GROUP BY word_bucket ORDER BY word_bucket",
    "features": [
     "derived_table",
     "case",
@@ -623,6 +677,7 @@
   {
    "id": "q051",
    "sql": "SELECT RemoteIP, COUNT(*) AS hit_count, COUNT(DISTINCT UserID) AS users, CAST(COUNT(*) AS DOUBLE PRECISION) / CAST((SELECT AVG(ip_hits) FROM (SELECT COUNT(*) AS ip_hits FROM hits GROUP BY RemoteIP) t) AS DOUBLE PRECISION) AS times_avg FROM hits GROUP BY RemoteIP HAVING COUNT(*) > 200 * (SELECT AVG(ip_hits) FROM (SELECT COUNT(*) AS ip_hits FROM hits GROUP BY RemoteIP) t2) ORDER BY hit_count DESC, RemoteIP LIMIT 30",
+   "clickhouse": "SELECT RemoteIP, COUNT(*) AS hit_count, COUNT(DISTINCT UserID) AS users, CAST(COUNT(*) AS DOUBLE PRECISION) / CAST((SELECT AVG(ip_hits) FROM (SELECT COUNT(*) AS ip_hits FROM hits GROUP BY RemoteIP) t) AS DOUBLE PRECISION) AS times_avg FROM hits GROUP BY RemoteIP HAVING COUNT(*) > 200 * (SELECT AVG(ip_hits) FROM (SELECT COUNT(*) AS ip_hits FROM hits GROUP BY RemoteIP) t2) ORDER BY hit_count DESC, RemoteIP LIMIT 30",
    "features": [
     "scalar_subquery",
     "group_by_having",
@@ -634,6 +689,7 @@
   {
    "id": "q052",
    "sql": "WITH top_c AS (SELECT BrowserCountry FROM hits WHERE BrowserCountry <> '' GROUP BY BrowserCountry ORDER BY COUNT(*) DESC, BrowserCountry LIMIT 5), cl AS (SELECT BrowserCountry, BrowserLanguage, COUNT(*) AS c FROM hits WHERE BrowserCountry IN (SELECT BrowserCountry FROM top_c) GROUP BY BrowserCountry, BrowserLanguage), r AS (SELECT BrowserCountry, BrowserLanguage, c, ROW_NUMBER() OVER (PARTITION BY BrowserCountry ORDER BY c DESC, BrowserLanguage) AS rn FROM cl) SELECT BrowserCountry, BrowserLanguage, c, rn FROM r WHERE rn <= 3 ORDER BY BrowserCountry, rn",
+   "clickhouse": "WITH top_c AS (SELECT BrowserCountry FROM hits WHERE BrowserCountry <> '' GROUP BY BrowserCountry ORDER BY COUNT(*) DESC, BrowserCountry LIMIT 5), cl AS (SELECT BrowserCountry, BrowserLanguage, COUNT(*) AS c FROM hits WHERE BrowserCountry IN (SELECT BrowserCountry FROM top_c) GROUP BY BrowserCountry, BrowserLanguage), r AS (SELECT BrowserCountry, BrowserLanguage, c, ROW_NUMBER() OVER (PARTITION BY BrowserCountry ORDER BY c DESC, BrowserLanguage) AS rn FROM cl) SELECT BrowserCountry, BrowserLanguage, c, rn FROM r WHERE rn <= 3 ORDER BY BrowserCountry, rn",
    "features": [
     "cte",
     "in_subquery",
@@ -645,6 +701,7 @@
   {
    "id": "q053",
    "sql": "WITH du AS (SELECT UserID, EXTRACT(DAY FROM EventDate) AS d FROM hits GROUP BY UserID, EXTRACT(DAY FROM EventDate)), cohort AS (SELECT d, COUNT(*) AS users FROM du GROUP BY d), ret AS (SELECT a.d AS d, COUNT(*) AS retained FROM du a INNER JOIN (SELECT UserID, d - 1 AS prev_d FROM du) b ON a.UserID = b.UserID AND a.d = b.prev_d GROUP BY a.d) SELECT c.d AS day_of_month, c.users, COALESCE(r.retained, 0) AS retained_next_day, CAST(COALESCE(r.retained, 0) AS DOUBLE PRECISION) / c.users AS next_day_rate FROM cohort c LEFT JOIN ret r ON c.d = r.d ORDER BY day_of_month",
+   "clickhouse": "WITH du AS (SELECT UserID, EXTRACT(DAY FROM EventDate) AS d FROM hits GROUP BY UserID, EXTRACT(DAY FROM EventDate)), cohort AS (SELECT d, COUNT(*) AS users FROM du GROUP BY d), ret AS (SELECT a.d AS d, COUNT(*) AS retained FROM du a INNER JOIN (SELECT UserID, d - 1 AS prev_d FROM du) b ON a.UserID = b.UserID AND a.d = b.prev_d GROUP BY a.d) SELECT c.d AS day_of_month, c.users, COALESCE(r.retained, 0) AS retained_next_day, CAST(COALESCE(r.retained, 0) AS DOUBLE PRECISION) / c.users AS next_day_rate FROM cohort c LEFT JOIN ret r ON c.d = r.d ORDER BY day_of_month",
    "features": [
     "cte",
     "join",
@@ -656,6 +713,7 @@
   {
    "id": "q054",
    "sql": "SELECT len_bucket, COUNT(*) AS hits, COUNT(DISTINCT CounterID) AS counters, ROUND(AVG(ResolutionHeight), 1) AS avg_height, SUM(CASE WHEN Title LIKE '%-%' THEN 1 ELSE 0 END) AS dashed_titles FROM (SELECT CAST(FLOOR(CAST(CHAR_LENGTH(Title) AS DOUBLE PRECISION) / 20) AS INTEGER) * 20 AS len_bucket, CounterID, ResolutionHeight, Title FROM hits WHERE Title <> '') t GROUP BY len_bucket ORDER BY len_bucket LIMIT 50",
+   "clickhouse": "SELECT len_bucket, COUNT(*) AS hits, COUNT(DISTINCT CounterID) AS counters, ROUND(AVG(ResolutionHeight), 1) AS avg_height, SUM(CASE WHEN Title LIKE '%-%' THEN 1 ELSE 0 END) AS dashed_titles FROM (SELECT CAST(FLOOR(CAST(lengthUTF8(Title) AS DOUBLE PRECISION) / 20) AS INTEGER) * 20 AS len_bucket, CounterID, ResolutionHeight, Title FROM hits WHERE Title <> '') t GROUP BY len_bucket ORDER BY len_bucket LIMIT 50",
    "features": [
     "string_functions",
     "derived_table",
@@ -667,6 +725,7 @@
   {
    "id": "q055",
    "sql": "WITH age_hist AS (SELECT Age, AVG(HistoryLength) AS avg_hist FROM hits GROUP BY Age) SELECT h.IsMobile, h.Age, COUNT(*) AS deep_hits, COUNT(DISTINCT h.UserID) AS users FROM hits h WHERE h.HistoryLength > (SELECT a.avg_hist FROM age_hist a WHERE a.Age = h.Age) GROUP BY h.IsMobile, h.Age ORDER BY h.IsMobile, h.Age LIMIT 100",
+   "clickhouse": "WITH age_hist AS (SELECT Age, AVG(HistoryLength) AS avg_hist FROM hits GROUP BY Age) SELECT h.IsMobile, h.Age, COUNT(*) AS deep_hits, COUNT(DISTINCT h.UserID) AS users FROM hits h WHERE h.HistoryLength > (SELECT a.avg_hist FROM age_hist a WHERE a.Age = h.Age) GROUP BY h.IsMobile, h.Age ORDER BY h.IsMobile, h.Age LIMIT 100",
    "features": [
     "cte",
     "correlated_subquery",
@@ -678,6 +737,7 @@
   {
    "id": "q056",
    "sql": "WITH phones AS (SELECT MobilePhone FROM hits WHERE MobilePhone <> 0 GROUP BY MobilePhone ORDER BY COUNT(*) DESC, MobilePhone LIMIT 10), pr AS (SELECT MobilePhone, URLRegionID, COUNT(*) AS hit_count FROM hits WHERE MobilePhone IN (SELECT MobilePhone FROM phones) GROUP BY MobilePhone, URLRegionID), r AS (SELECT MobilePhone, URLRegionID, hit_count, CAST(hit_count AS DOUBLE PRECISION) / CAST(SUM(hit_count) OVER (PARTITION BY MobilePhone) AS DOUBLE PRECISION) AS share, ROW_NUMBER() OVER (PARTITION BY MobilePhone ORDER BY hit_count DESC, URLRegionID) AS rn FROM pr) SELECT MobilePhone, rn, URLRegionID, hit_count, share FROM r WHERE rn <= 3 ORDER BY MobilePhone, rn",
+   "clickhouse": "WITH phones AS (SELECT MobilePhone FROM hits WHERE MobilePhone <> 0 GROUP BY MobilePhone ORDER BY COUNT(*) DESC, MobilePhone LIMIT 10), pr AS (SELECT MobilePhone, URLRegionID, COUNT(*) AS hit_count FROM hits WHERE MobilePhone IN (SELECT MobilePhone FROM phones) GROUP BY MobilePhone, URLRegionID), r AS (SELECT MobilePhone, URLRegionID, hit_count, CAST(hit_count AS DOUBLE PRECISION) / CAST(SUM(hit_count) OVER (PARTITION BY MobilePhone) AS DOUBLE PRECISION) AS share, ROW_NUMBER() OVER (PARTITION BY MobilePhone ORDER BY hit_count DESC, URLRegionID) AS rn FROM pr) SELECT MobilePhone, rn, URLRegionID, hit_count, share FROM r WHERE rn <= 3 ORDER BY MobilePhone, rn",
    "features": [
     "cte",
     "in_subquery",
@@ -689,6 +749,7 @@
   {
    "id": "q057",
    "sql": "WITH first_seen AS (SELECT UserID, MIN(EventDate) AS first_day FROM hits GROUP BY UserID HAVING MIN(EventDate) <= '2013-07-03'), daily AS (SELECT UserID, EventDate FROM hits WHERE EventDate <= '2013-07-10' GROUP BY UserID, EventDate) SELECT f.first_day AS cohort_day, EXTRACT(DAY FROM d.EventDate) - EXTRACT(DAY FROM f.first_day) AS day_offset, COUNT(*) AS active_users FROM daily d INNER JOIN first_seen f ON d.UserID = f.UserID GROUP BY f.first_day, EXTRACT(DAY FROM d.EventDate) - EXTRACT(DAY FROM f.first_day) ORDER BY cohort_day, day_offset",
+   "clickhouse": "WITH first_seen AS (SELECT UserID, MIN(EventDate) AS first_day FROM hits GROUP BY UserID HAVING MIN(EventDate) <= '2013-07-03'), daily AS (SELECT UserID, EventDate FROM hits WHERE EventDate <= '2013-07-10' GROUP BY UserID, EventDate) SELECT f.first_day AS cohort_day, EXTRACT(DAY FROM d.EventDate) - EXTRACT(DAY FROM f.first_day) AS day_offset, COUNT(*) AS active_users FROM daily d INNER JOIN first_seen f ON d.UserID = f.UserID GROUP BY f.first_day, EXTRACT(DAY FROM d.EventDate) - EXTRACT(DAY FROM f.first_day) ORDER BY cohort_day, day_offset",
    "features": [
     "cte",
     "join",
@@ -700,6 +761,7 @@
   {
    "id": "q058",
    "sql": "SELECT h.SearchEngineID, COUNT(DISTINCT h.UserID) AS never_refreshing_users, COUNT(*) AS hits FROM hits h WHERE h.SearchEngineID <> 0 AND NOT EXISTS (SELECT 1 FROM hits r WHERE r.UserID = h.UserID AND r.IsRefresh = 1) GROUP BY h.SearchEngineID ORDER BY never_refreshing_users DESC, h.SearchEngineID LIMIT 20",
+   "clickhouse": "SELECT h.SearchEngineID, COUNT(DISTINCT h.UserID) AS never_refreshing_users, COUNT(*) AS hits FROM hits h WHERE h.SearchEngineID <> 0 AND NOT EXISTS (SELECT 1 FROM hits r WHERE r.UserID = h.UserID AND r.IsRefresh = 1) GROUP BY h.SearchEngineID ORDER BY never_refreshing_users DESC, h.SearchEngineID LIMIT 20",
    "features": [
     "exists",
     "correlated_subquery",
@@ -710,6 +772,7 @@
   {
    "id": "q059",
    "sql": "SELECT HasGCLID, has_query, has_utm, COUNT(*) AS hits_total, COUNT(DISTINCT UserID) AS users, SUM(CASE WHEN UTMCampaign <> '' THEN 1 ELSE 0 END) AS tagged_campaign FROM (SELECT HasGCLID, CASE WHEN URL LIKE '%?%' THEN 1 ELSE 0 END AS has_query, CASE WHEN LOWER(URL) LIKE '%utm%' THEN 1 ELSE 0 END AS has_utm, UserID, UTMCampaign FROM hits) t GROUP BY HasGCLID, has_query, has_utm ORDER BY hits_total DESC, HasGCLID, has_query, has_utm",
+   "clickhouse": "SELECT HasGCLID, has_query, has_utm, COUNT(*) AS hits_total, COUNT(DISTINCT UserID) AS users, SUM(CASE WHEN UTMCampaign <> '' THEN 1 ELSE 0 END) AS tagged_campaign FROM (SELECT HasGCLID, CASE WHEN URL LIKE '%?%' THEN 1 ELSE 0 END AS has_query, CASE WHEN lowerUTF8(URL) LIKE '%utm%' THEN 1 ELSE 0 END AS has_utm, UserID, UTMCampaign FROM hits) t GROUP BY HasGCLID, has_query, has_utm ORDER BY hits_total DESC, HasGCLID, has_query, has_utm",
    "features": [
     "derived_table",
     "case",
@@ -721,6 +784,7 @@
   {
    "id": "q060",
    "sql": "WITH langs AS (SELECT BrowserLanguage FROM hits WHERE BrowserLanguage <> '' GROUP BY BrowserLanguage ORDER BY COUNT(*) DESC, MIN(WatchID) LIMIT 8), cv AS (SELECT BrowserLanguage, CodeVersion, COUNT(*) AS hit_count FROM hits WHERE BrowserLanguage IN (SELECT BrowserLanguage FROM langs) GROUP BY BrowserLanguage, CodeVersion), r AS (SELECT BrowserLanguage, CodeVersion, hit_count, CAST(hit_count AS DOUBLE PRECISION) / CAST(SUM(hit_count) OVER (PARTITION BY BrowserLanguage) AS DOUBLE PRECISION) AS share, RANK() OVER (PARTITION BY BrowserLanguage ORDER BY hit_count DESC) AS rnk FROM cv) SELECT BrowserLanguage, rnk, CodeVersion, hit_count, share FROM r WHERE rnk <= 2 ORDER BY BrowserLanguage, rnk, CodeVersion LIMIT 100",
+   "clickhouse": "WITH langs AS (SELECT BrowserLanguage FROM hits WHERE BrowserLanguage <> '' GROUP BY BrowserLanguage ORDER BY COUNT(*) DESC, MIN(WatchID) LIMIT 8), cv AS (SELECT BrowserLanguage, CodeVersion, COUNT(*) AS hit_count FROM hits WHERE BrowserLanguage IN (SELECT BrowserLanguage FROM langs) GROUP BY BrowserLanguage, CodeVersion), r AS (SELECT BrowserLanguage, CodeVersion, hit_count, CAST(hit_count AS DOUBLE PRECISION) / CAST(SUM(hit_count) OVER (PARTITION BY BrowserLanguage) AS DOUBLE PRECISION) AS share, RANK() OVER (PARTITION BY BrowserLanguage ORDER BY hit_count DESC) AS rnk FROM cv) SELECT BrowserLanguage, rnk, CodeVersion, hit_count, share FROM r WHERE rnk <= 2 ORDER BY BrowserLanguage, rnk, CodeVersion LIMIT 100",
    "features": [
     "cte",
     "in_subquery",
@@ -732,6 +796,7 @@
   {
    "id": "q061",
    "sql": "SELECT (SELECT COUNT(*) FROM (SELECT UserID FROM hits WHERE EventDate <= '2013-07-07' GROUP BY UserID INTERSECT SELECT UserID FROM hits WHERE EventDate >= '2013-07-25' GROUP BY UserID) r) AS retained_users, (SELECT COUNT(*) FROM (SELECT UserID FROM hits WHERE EventDate <= '2013-07-07' GROUP BY UserID EXCEPT SELECT UserID FROM hits WHERE EventDate >= '2013-07-25' GROUP BY UserID) c) AS churned_users ORDER BY retained_users, churned_users",
+   "clickhouse": "SELECT (SELECT COUNT(*) FROM (SELECT UserID FROM hits WHERE EventDate <= '2013-07-07' GROUP BY UserID INTERSECT SELECT UserID FROM hits WHERE EventDate >= '2013-07-25' GROUP BY UserID) r) AS retained_users, (SELECT COUNT(*) FROM (SELECT UserID FROM hits WHERE EventDate <= '2013-07-07' GROUP BY UserID EXCEPT SELECT UserID FROM hits WHERE EventDate >= '2013-07-25' GROUP BY UserID) c) AS churned_users ORDER BY retained_users, churned_users",
    "features": [
     "set_operation",
     "scalar_subquery",
@@ -742,6 +807,7 @@
   {
    "id": "q062",
    "sql": "WITH user_days AS (SELECT UserID, MIN(EventDate) AS first_day, COUNT(DISTINCT EventDate) AS active_days FROM hits GROUP BY UserID) SELECT EXTRACT(DAY FROM first_day) AS cohort_day, COUNT(*) AS users, SUM(CASE WHEN active_days > 1 THEN 1 ELSE 0 END) AS returning_users, CAST(SUM(CASE WHEN active_days > 1 THEN 1 ELSE 0 END) AS DOUBLE PRECISION) / COUNT(*) AS return_rate FROM user_days GROUP BY EXTRACT(DAY FROM first_day) ORDER BY cohort_day",
+   "clickhouse": "WITH user_days AS (SELECT UserID, MIN(EventDate) AS first_day, COUNT(DISTINCT EventDate) AS active_days FROM hits GROUP BY UserID) SELECT EXTRACT(DAY FROM first_day) AS cohort_day, COUNT(*) AS users, SUM(CASE WHEN active_days > 1 THEN 1 ELSE 0 END) AS returning_users, CAST(SUM(CASE WHEN active_days > 1 THEN 1 ELSE 0 END) AS DOUBLE PRECISION) / COUNT(*) AS return_rate FROM user_days GROUP BY EXTRACT(DAY FROM first_day) ORDER BY cohort_day",
    "features": [
     "cte",
     "count_distinct",
@@ -754,6 +820,7 @@
   {
    "id": "q063",
    "sql": "WITH w1 AS (SELECT CounterID, COUNT(*) AS c1, AVG(ResponseStartTiming) AS r1 FROM hits WHERE EventDate BETWEEN '2013-07-01' AND '2013-07-07' GROUP BY CounterID HAVING COUNT(*) >= 500), w4 AS (SELECT CounterID, COUNT(*) AS c4, AVG(ResponseStartTiming) AS r4 FROM hits WHERE EventDate BETWEEN '2013-07-22' AND '2013-07-28' GROUP BY CounterID HAVING COUNT(*) >= 500) SELECT w1.CounterID, w1.c1, w4.c4, ROUND(CAST(w4.c4 AS DOUBLE PRECISION) / w1.c1, 3) AS growth, ROUND(w4.r4 - w1.r1, 1) AS rst_drift FROM w1 INNER JOIN w4 ON w1.CounterID = w4.CounterID ORDER BY growth DESC, w1.CounterID LIMIT 30",
+   "clickhouse": "WITH w1 AS (SELECT CounterID, COUNT(*) AS c1, AVG(ResponseStartTiming) AS r1 FROM hits WHERE EventDate BETWEEN '2013-07-01' AND '2013-07-07' GROUP BY CounterID HAVING COUNT(*) >= 500), w4 AS (SELECT CounterID, COUNT(*) AS c4, AVG(ResponseStartTiming) AS r4 FROM hits WHERE EventDate BETWEEN '2013-07-22' AND '2013-07-28' GROUP BY CounterID HAVING COUNT(*) >= 500) SELECT w1.CounterID, w1.c1, w4.c4, ROUND(CAST(w4.c4 AS DOUBLE PRECISION) / w1.c1, 3) AS growth, ROUND(w4.r4 - w1.r1, 1) AS rst_drift FROM w1 INNER JOIN w4 ON w1.CounterID = w4.CounterID ORDER BY growth DESC, w1.CounterID LIMIT 30",
    "features": [
     "join",
     "cte",
@@ -765,6 +832,7 @@
   {
    "id": "q064",
    "sql": "SELECT h.EventDate, COUNT(*) AS search_hits, COUNT(DISTINCT h.UserID) AS searchers FROM hits h WHERE h.SearchPhrase <> '' AND EXISTS (SELECT 1 FROM hits h2 WHERE h2.UserID = h.UserID AND h2.EventDate = h.EventDate AND h2.IsRefresh = 1) GROUP BY h.EventDate ORDER BY h.EventDate",
+   "clickhouse": "SELECT h.EventDate, COUNT(*) AS search_hits, COUNT(DISTINCT h.UserID) AS searchers FROM hits h WHERE h.SearchPhrase <> '' AND EXISTS (SELECT 1 FROM hits h2 WHERE h2.UserID = h.UserID AND h2.EventDate = h.EventDate AND h2.IsRefresh = 1) GROUP BY h.EventDate ORDER BY h.EventDate",
    "features": [
     "exists",
     "correlated_subquery",
@@ -775,6 +843,7 @@
   {
    "id": "q065",
    "sql": "WITH cv AS (SELECT EventDate, CodeVersion, COUNT(DISTINCT UserID) AS users FROM hits WHERE EventDate <= '2013-07-10' AND IsRefresh = 0 GROUP BY EventDate, CodeVersion), r AS (SELECT EventDate, CodeVersion, users, DENSE_RANK() OVER (PARTITION BY EventDate ORDER BY users DESC) AS dr FROM cv) SELECT EventDate, dr, CodeVersion, users FROM r WHERE dr <= 3 ORDER BY EventDate, dr, CodeVersion LIMIT 100",
+   "clickhouse": "WITH cv AS (SELECT EventDate, CodeVersion, COUNT(DISTINCT UserID) AS users FROM hits WHERE EventDate <= '2013-07-10' AND IsRefresh = 0 GROUP BY EventDate, CodeVersion), r AS (SELECT EventDate, CodeVersion, users, DENSE_RANK() OVER (PARTITION BY EventDate ORDER BY users DESC) AS dr FROM cv) SELECT EventDate, dr, CodeVersion, users FROM r WHERE dr <= 3 ORDER BY EventDate, dr, CodeVersion LIMIT 100",
    "features": [
     "cte",
     "window",
@@ -787,6 +856,7 @@
   {
    "id": "q066",
    "sql": "SELECT hr, hit_count, SUM(hit_count) OVER (ORDER BY hr ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS running_hits, CAST(SUM(hit_count) OVER (ORDER BY hr ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS DOUBLE PRECISION) / CAST(SUM(hit_count) OVER () AS DOUBLE PRECISION) AS running_share FROM (SELECT EXTRACT(HOUR FROM EventTime) AS hr, COUNT(*) AS hit_count FROM hits WHERE IsRefresh = 1 AND EventDate = '2013-07-15' AND CounterID = (SELECT CounterID FROM hits WHERE IsRefresh = 1 GROUP BY CounterID ORDER BY COUNT(*) DESC, CounterID LIMIT 1) GROUP BY EXTRACT(HOUR FROM EventTime)) h ORDER BY hr",
+   "clickhouse": "SELECT hr, hit_count, SUM(hit_count) OVER (ORDER BY hr ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS running_hits, CAST(SUM(hit_count) OVER (ORDER BY hr ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS DOUBLE PRECISION) / CAST(SUM(hit_count) OVER () AS DOUBLE PRECISION) AS running_share FROM (SELECT EXTRACT(HOUR FROM EventTime) AS hr, COUNT(*) AS hit_count FROM hits WHERE IsRefresh = 1 AND EventDate = '2013-07-15' AND CounterID = (SELECT CounterID FROM hits WHERE IsRefresh = 1 GROUP BY CounterID ORDER BY COUNT(*) DESC, CounterID LIMIT 1) GROUP BY EXTRACT(HOUR FROM EventTime)) h ORDER BY hr",
    "features": [
     "window",
     "scalar_subquery",
@@ -798,6 +868,7 @@
   {
    "id": "q067",
    "sql": "WITH d AS (SELECT CounterID, EXTRACT(DAY FROM EventDate) AS dom, COUNT(*) AS hit_count FROM hits GROUP BY CounterID, EXTRACT(DAY FROM EventDate) HAVING COUNT(*) >= 1000) SELECT a.CounterID AS counter_id, a.dom AS base_day, a.hit_count AS base_hits, b.hit_count AS next_hits, CAST(b.hit_count AS DOUBLE PRECISION) / NULLIF(a.hit_count, 0) AS growth FROM d a INNER JOIN d b ON a.CounterID = b.CounterID AND b.dom = a.dom + 1 ORDER BY growth DESC, counter_id, base_day LIMIT 25",
+   "clickhouse": "WITH d AS (SELECT CounterID, EXTRACT(DAY FROM EventDate) AS dom, COUNT(*) AS hit_count FROM hits GROUP BY CounterID, EXTRACT(DAY FROM EventDate) HAVING COUNT(*) >= 1000) SELECT a.CounterID AS counter_id, a.dom AS base_day, a.hit_count AS base_hits, b.hit_count AS next_hits, CAST(b.hit_count AS DOUBLE PRECISION) / NULLIF(a.hit_count, 0) AS growth FROM d a INNER JOIN d b ON a.CounterID = b.CounterID AND b.dom = a.dom + 1 ORDER BY growth DESC, counter_id, base_day LIMIT 25",
    "features": [
     "cte",
     "join",
@@ -809,6 +880,7 @@
   {
    "id": "q068",
    "sql": "SELECT h.URLRegionID, COUNT(*) AS search_hits, COUNT(DISTINCT h.UserID) AS users FROM hits h WHERE h.SearchEngineID <> 0 AND NOT EXISTS (SELECT 1 FROM hits r WHERE r.URLRegionID = h.URLRegionID AND r.HasGCLID = 1) GROUP BY h.URLRegionID ORDER BY search_hits DESC, h.URLRegionID LIMIT 20",
+   "clickhouse": "SELECT h.URLRegionID, COUNT(*) AS search_hits, COUNT(DISTINCT h.UserID) AS users FROM hits h WHERE h.SearchEngineID <> 0 AND NOT EXISTS (SELECT 1 FROM hits r WHERE r.URLRegionID = h.URLRegionID AND r.HasGCLID = 1) GROUP BY h.URLRegionID ORDER BY search_hits DESC, h.URLRegionID LIMIT 20",
    "features": [
     "exists",
     "correlated_subquery",
@@ -819,6 +891,7 @@
   {
    "id": "q069",
    "sql": "WITH wk AS (SELECT CAST(FLOOR(CAST(EXTRACT(DAY FROM EventDate) - 1 AS DOUBLE PRECISION) / 7) AS INTEGER) + 1 AS week_no, TraficSourceID, COUNT(DISTINCT UserID) AS users FROM hits GROUP BY CAST(FLOOR(CAST(EXTRACT(DAY FROM EventDate) - 1 AS DOUBLE PRECISION) / 7) AS INTEGER) + 1, TraficSourceID), ranked AS (SELECT week_no, TraficSourceID, users, RANK() OVER (PARTITION BY week_no ORDER BY users DESC, TraficSourceID) AS rnk FROM wk) SELECT week_no, TraficSourceID, users, rnk FROM ranked WHERE rnk <= 3 ORDER BY week_no, rnk",
+   "clickhouse": "WITH wk AS (SELECT CAST(FLOOR(CAST(EXTRACT(DAY FROM EventDate) - 1 AS DOUBLE PRECISION) / 7) AS INTEGER) + 1 AS week_no, TraficSourceID, COUNT(DISTINCT UserID) AS users FROM hits GROUP BY CAST(FLOOR(CAST(EXTRACT(DAY FROM EventDate) - 1 AS DOUBLE PRECISION) / 7) AS INTEGER) + 1, TraficSourceID), ranked AS (SELECT week_no, TraficSourceID, users, RANK() OVER (PARTITION BY week_no ORDER BY users DESC, TraficSourceID) AS rnk FROM wk) SELECT week_no, TraficSourceID, users, rnk FROM ranked WHERE rnk <= 3 ORDER BY week_no, rnk",
    "features": [
     "cte",
     "window",
@@ -831,6 +904,7 @@
   {
    "id": "q070",
    "sql": "SELECT SUBSTRING(BrowserLanguage, 1, 2) AS lang2, COUNT(*) AS hits_cnt, SUM(CASE WHEN Referer LIKE '%?%' THEN 1 ELSE 0 END) AS query_referers, SUM(CASE WHEN Referer LIKE '%utm_%' THEN 1 ELSE 0 END) AS utm_referers FROM hits WHERE BrowserLanguage <> '' GROUP BY SUBSTRING(BrowserLanguage, 1, 2) HAVING COUNT(*) > 1000 ORDER BY hits_cnt DESC, lang2 LIMIT 20",
+   "clickhouse": "SELECT substringUTF8(BrowserLanguage, 1, 2) AS lang2, COUNT(*) AS hits_cnt, SUM(CASE WHEN Referer LIKE '%?%' THEN 1 ELSE 0 END) AS query_referers, SUM(CASE WHEN Referer LIKE '%utm_%' THEN 1 ELSE 0 END) AS utm_referers FROM hits WHERE BrowserLanguage <> '' GROUP BY substringUTF8(BrowserLanguage, 1, 2) HAVING COUNT(*) > 1000 ORDER BY hits_cnt DESC, lang2 LIMIT 20",
    "features": [
     "string_functions",
     "group_by_having",
@@ -841,6 +915,7 @@
   {
    "id": "q071",
    "sql": "SELECT has_artificial, TraficSourceID, COUNT(*) AS hit_count, COUNT(DISTINCT UserID) AS users FROM (SELECT CASE WHEN UserID IN (SELECT UserID FROM hits WHERE IsArtifical <> 0) THEN 1 ELSE 0 END AS has_artificial, TraficSourceID, UserID FROM hits WHERE IsArtifical = 0) t GROUP BY has_artificial, TraficSourceID ORDER BY has_artificial, TraficSourceID",
+   "clickhouse": "SELECT has_artificial, TraficSourceID, COUNT(*) AS hit_count, COUNT(DISTINCT UserID) AS users FROM (SELECT CASE WHEN UserID IN (SELECT UserID FROM hits WHERE IsArtifical <> 0) THEN 1 ELSE 0 END AS has_artificial, TraficSourceID, UserID FROM hits WHERE IsArtifical = 0) t GROUP BY has_artificial, TraficSourceID ORDER BY has_artificial, TraficSourceID",
    "features": [
     "in_subquery",
     "case",
@@ -852,6 +927,7 @@
   {
    "id": "q072",
    "sql": "SELECT clock, hr, hit_count, users FROM (SELECT 'server' AS clock, EXTRACT(HOUR FROM EventTime) AS hr, COUNT(*) AS hit_count, COUNT(DISTINCT UserID) AS users FROM hits WHERE IsRefresh = 0 GROUP BY EXTRACT(HOUR FROM EventTime) UNION ALL SELECT 'local' AS clock, EXTRACT(HOUR FROM LocalEventTime) AS hr, COUNT(*) AS hit_count, COUNT(DISTINCT UserID) AS users FROM hits WHERE IsRefresh = 0 GROUP BY EXTRACT(HOUR FROM LocalEventTime)) t ORDER BY clock, hr",
+   "clickhouse": "SELECT clock, hr, hit_count, users FROM (SELECT 'server' AS clock, EXTRACT(HOUR FROM EventTime) AS hr, COUNT(*) AS hit_count, COUNT(DISTINCT UserID) AS users FROM hits WHERE IsRefresh = 0 GROUP BY EXTRACT(HOUR FROM EventTime) UNION ALL SELECT 'local' AS clock, EXTRACT(HOUR FROM LocalEventTime) AS hr, COUNT(*) AS hit_count, COUNT(DISTINCT UserID) AS users FROM hits WHERE IsRefresh = 0 GROUP BY EXTRACT(HOUR FROM LocalEventTime)) t ORDER BY clock, hr",
    "features": [
     "set_operation",
     "date_time",
@@ -863,6 +939,7 @@
   {
    "id": "q073",
    "sql": "WITH s AS (SELECT UserID, EventDate, MIN(EventTime) AS first_search FROM hits WHERE SearchEngineID <> 0 GROUP BY UserID, EventDate), a AS (SELECT UserID, EventDate, MAX(EventTime) AS last_adv FROM hits WHERE AdvEngineID <> 0 GROUP BY UserID, EventDate) SELECT s.EventDate, COUNT(*) AS users_with_both, SUM(CASE WHEN a.last_adv > s.first_search THEN 1 ELSE 0 END) AS adv_after_search FROM s JOIN a ON s.UserID = a.UserID AND s.EventDate = a.EventDate GROUP BY s.EventDate ORDER BY s.EventDate",
+   "clickhouse": "WITH s AS (SELECT UserID, EventDate, MIN(EventTime) AS first_search FROM hits WHERE SearchEngineID <> 0 GROUP BY UserID, EventDate), a AS (SELECT UserID, EventDate, MAX(EventTime) AS last_adv FROM hits WHERE AdvEngineID <> 0 GROUP BY UserID, EventDate) SELECT s.EventDate, COUNT(*) AS users_with_both, SUM(CASE WHEN a.last_adv > s.first_search THEN 1 ELSE 0 END) AS adv_after_search FROM s JOIN a ON s.UserID = a.UserID AND s.EventDate = a.EventDate GROUP BY s.EventDate ORDER BY s.EventDate",
    "features": [
     "cte",
     "join",
@@ -874,6 +951,7 @@
   {
    "id": "q074",
    "sql": "SELECT h.UserID, COUNT(*) AS hits_cnt, COUNT(DISTINCT h.RefererHash) AS referers FROM hits h WHERE h.TraficSourceID = 2 AND NOT EXISTS (SELECT 1 FROM hits r WHERE r.UserID = h.UserID AND r.IsRefresh = 1) GROUP BY h.UserID ORDER BY hits_cnt DESC, referers DESC, h.UserID LIMIT 15",
+   "clickhouse": "SELECT h.UserID, COUNT(*) AS hits_cnt, COUNT(DISTINCT h.RefererHash) AS referers FROM hits h WHERE h.TraficSourceID = 2 AND NOT EXISTS (SELECT 1 FROM hits r WHERE r.UserID = h.UserID AND r.IsRefresh = 1) GROUP BY h.UserID ORDER BY hits_cnt DESC, referers DESC, h.UserID LIMIT 15",
    "features": [
     "exists",
     "correlated_subquery",
@@ -884,6 +962,7 @@
   {
    "id": "q075",
    "sql": "SELECT CASE WHEN Referer LIKE 'https://%' THEN 'https' WHEN Referer LIKE 'http://%' THEN 'http' ELSE 'other' END AS scheme, RefererCategoryID, COUNT(*) AS hits_cnt, ROUND(AVG(CHAR_LENGTH(Referer)), 1) AS avg_len FROM hits WHERE Referer <> '' GROUP BY CASE WHEN Referer LIKE 'https://%' THEN 'https' WHEN Referer LIKE 'http://%' THEN 'http' ELSE 'other' END, RefererCategoryID HAVING COUNT(*) > 500 ORDER BY scheme, RefererCategoryID LIMIT 100",
+   "clickhouse": "SELECT CASE WHEN Referer LIKE 'https://%' THEN 'https' WHEN Referer LIKE 'http://%' THEN 'http' ELSE 'other' END AS scheme, RefererCategoryID, COUNT(*) AS hits_cnt, ROUND(AVG(lengthUTF8(Referer)), 1) AS avg_len FROM hits WHERE Referer <> '' GROUP BY CASE WHEN Referer LIKE 'https://%' THEN 'https' WHEN Referer LIKE 'http://%' THEN 'http' ELSE 'other' END, RefererCategoryID HAVING COUNT(*) > 500 ORDER BY scheme, RefererCategoryID LIMIT 100",
    "features": [
     "case",
     "string_functions",
@@ -894,6 +973,7 @@
   {
    "id": "q076",
    "sql": "WITH u AS (SELECT SearchEngineID, UserID, COUNT(*) AS hits_per_user FROM hits WHERE SearchEngineID <> 0 GROUP BY SearchEngineID, UserID) SELECT SearchEngineID, COUNT(*) AS users, ROUND(AVG(hits_per_user), 2) AS avg_hits_per_user, MAX(hits_per_user) AS max_hits_per_user, CAST(SUM(CASE WHEN hits_per_user = 1 THEN 1 ELSE 0 END) AS DOUBLE PRECISION) / NULLIF(COUNT(*), 0) AS single_hit_share FROM u GROUP BY SearchEngineID HAVING COUNT(*) >= 100 ORDER BY users DESC, SearchEngineID LIMIT 20",
+   "clickhouse": "WITH u AS (SELECT SearchEngineID, UserID, COUNT(*) AS hits_per_user FROM hits WHERE SearchEngineID <> 0 GROUP BY SearchEngineID, UserID) SELECT SearchEngineID, COUNT(*) AS users, ROUND(AVG(hits_per_user), 2) AS avg_hits_per_user, MAX(hits_per_user) AS max_hits_per_user, CAST(SUM(CASE WHEN hits_per_user = 1 THEN 1 ELSE 0 END) AS DOUBLE PRECISION) / NULLIF(COUNT(*), 0) AS single_hit_share FROM u GROUP BY SearchEngineID HAVING COUNT(*) >= 100 ORDER BY users DESC, SearchEngineID LIMIT 20",
    "features": [
     "cte",
     "multi_level",
@@ -905,6 +985,7 @@
   {
    "id": "q077",
    "sql": "WITH a AS (SELECT ParamCurrency AS cur, COUNT(*) AS c1 FROM hits WHERE ParamCurrency <> '' AND EventDate < '2013-07-16' GROUP BY ParamCurrency), b AS (SELECT ParamCurrency AS cur, COUNT(*) AS c2 FROM hits WHERE ParamCurrency <> '' AND EventDate >= '2013-07-16' GROUP BY ParamCurrency) SELECT CASE WHEN COALESCE(a.c1, 0) > 0 THEN a.cur ELSE b.cur END AS currency, COALESCE(a.c1, 0) AS first_half, COALESCE(b.c2, 0) AS second_half, COALESCE(a.c1, 0) + COALESCE(b.c2, 0) AS total FROM a FULL OUTER JOIN b ON a.cur = b.cur ORDER BY total DESC, currency LIMIT 30",
+   "clickhouse": "WITH a AS (SELECT ParamCurrency AS cur, COUNT(*) AS c1 FROM hits WHERE ParamCurrency <> '' AND EventDate < '2013-07-16' GROUP BY ParamCurrency), b AS (SELECT ParamCurrency AS cur, COUNT(*) AS c2 FROM hits WHERE ParamCurrency <> '' AND EventDate >= '2013-07-16' GROUP BY ParamCurrency) SELECT CASE WHEN COALESCE(a.c1, 0) > 0 THEN a.cur ELSE b.cur END AS currency, COALESCE(a.c1, 0) AS first_half, COALESCE(b.c2, 0) AS second_half, COALESCE(a.c1, 0) + COALESCE(b.c2, 0) AS total FROM a FULL OUTER JOIN b ON a.cur = b.cur ORDER BY total DESC, currency LIMIT 30",
    "features": [
     "cte",
     "join",
@@ -916,6 +997,7 @@
   {
    "id": "q078",
    "sql": "SELECT EXTRACT(DAY FROM h) AS d, EXTRACT(HOUR FROM h) AS peak_hour, c AS peak_hits, ROUND(CAST(c AS DOUBLE PRECISION) / day_total, 4) AS peak_share FROM (SELECT h, c, ROW_NUMBER() OVER (PARTITION BY EXTRACT(DAY FROM h) ORDER BY c DESC, h) AS rn, SUM(c) OVER (PARTITION BY EXTRACT(DAY FROM h)) AS day_total FROM (SELECT DATE_TRUNC('hour', EventTime) AS h, COUNT(*) AS c FROM hits WHERE IsRefresh = 0 GROUP BY DATE_TRUNC('hour', EventTime)) x) y WHERE rn = 1 ORDER BY d",
+   "clickhouse": "SELECT EXTRACT(DAY FROM h) AS d, EXTRACT(HOUR FROM h) AS peak_hour, c AS peak_hits, ROUND(CAST(c AS DOUBLE PRECISION) / day_total, 4) AS peak_share FROM (SELECT h, c, ROW_NUMBER() OVER (PARTITION BY EXTRACT(DAY FROM h) ORDER BY c DESC, h) AS rn, SUM(c) OVER (PARTITION BY EXTRACT(DAY FROM h)) AS day_total FROM (SELECT DATE_TRUNC('hour', EventTime) AS h, COUNT(*) AS c FROM hits WHERE IsRefresh = 0 GROUP BY DATE_TRUNC('hour', EventTime)) x) y WHERE rn = 1 ORDER BY d",
    "features": [
     "window",
     "date_time",
@@ -927,6 +1009,7 @@
   {
    "id": "q079",
    "sql": "WITH comets AS (SELECT UserID FROM hits GROUP BY UserID HAVING COUNT(DISTINCT EventDate) = 1 AND COUNT(*) >= 50) SELECT h.TraficSourceID, COUNT(DISTINCT h.UserID) AS comet_users, COUNT(*) AS hits_cnt, ROUND(AVG(h.DNSTiming), 2) AS avg_dns FROM hits h WHERE h.UserID IN (SELECT UserID FROM comets) GROUP BY h.TraficSourceID ORDER BY comet_users DESC, h.TraficSourceID",
+   "clickhouse": "WITH comets AS (SELECT UserID FROM hits GROUP BY UserID HAVING COUNT(DISTINCT EventDate) = 1 AND COUNT(*) >= 50) SELECT h.TraficSourceID, COUNT(DISTINCT h.UserID) AS comet_users, COUNT(*) AS hits_cnt, ROUND(AVG(h.DNSTiming), 2) AS avg_dns FROM hits h WHERE h.UserID IN (SELECT UserID FROM comets) GROUP BY h.TraficSourceID ORDER BY comet_users DESC, h.TraficSourceID",
    "features": [
     "cte",
     "group_by_having",
@@ -938,6 +1021,7 @@
   {
    "id": "q080",
    "sql": "SELECT CASE WHEN span_min = 0 THEN 0 WHEN span_min < 5 THEN 1 WHEN span_min < 30 THEN 2 WHEN span_min < 120 THEN 3 ELSE 4 END AS span_bucket, COUNT(*) AS user_days, CAST(SUM(CASE WHEN events > 0 THEN 1 ELSE 0 END) AS DOUBLE PRECISION) / COUNT(*) AS event_day_share, CAST(SUM(hit_cnt) AS DOUBLE PRECISION) / COUNT(*) AS avg_hits FROM (SELECT UserID, EventDate, (EXTRACT(HOUR FROM MAX(EventTime)) * 60 + EXTRACT(MINUTE FROM MAX(EventTime))) - (EXTRACT(HOUR FROM MIN(EventTime)) * 60 + EXTRACT(MINUTE FROM MIN(EventTime))) AS span_min, SUM(IsEvent) AS events, COUNT(*) AS hit_cnt FROM hits GROUP BY UserID, EventDate) d GROUP BY span_bucket ORDER BY span_bucket",
+   "clickhouse": "SELECT CASE WHEN span_min = 0 THEN 0 WHEN span_min < 5 THEN 1 WHEN span_min < 30 THEN 2 WHEN span_min < 120 THEN 3 ELSE 4 END AS span_bucket, COUNT(*) AS user_days, CAST(SUM(CASE WHEN events > 0 THEN 1 ELSE 0 END) AS DOUBLE PRECISION) / COUNT(*) AS event_day_share, CAST(SUM(hit_cnt) AS DOUBLE PRECISION) / COUNT(*) AS avg_hits FROM (SELECT UserID, EventDate, (EXTRACT(HOUR FROM MAX(EventTime)) * 60 + EXTRACT(MINUTE FROM MAX(EventTime))) - (EXTRACT(HOUR FROM MIN(EventTime)) * 60 + EXTRACT(MINUTE FROM MIN(EventTime))) AS span_min, SUM(IsEvent) AS events, COUNT(*) AS hit_cnt FROM hits GROUP BY UserID, EventDate) d GROUP BY span_bucket ORDER BY span_bucket",
    "features": [
     "multi_level",
     "date_time",
@@ -949,6 +1033,7 @@
   {
    "id": "q081",
    "sql": "SELECT SearchEngineID, hr, search_hits FROM (SELECT SearchEngineID, EXTRACT(HOUR FROM EventTime) AS hr, COUNT(*) AS search_hits, ROW_NUMBER() OVER (PARTITION BY SearchEngineID ORDER BY COUNT(*) DESC, EXTRACT(HOUR FROM EventTime)) AS rn FROM hits WHERE SearchEngineID <> 0 AND SearchPhrase <> '' GROUP BY SearchEngineID, EXTRACT(HOUR FROM EventTime)) t WHERE rn <= 2 ORDER BY SearchEngineID, rn LIMIT 100",
+   "clickhouse": "SELECT SearchEngineID, hr, search_hits FROM (SELECT SearchEngineID, EXTRACT(HOUR FROM EventTime) AS hr, COUNT(*) AS search_hits, ROW_NUMBER() OVER (PARTITION BY SearchEngineID ORDER BY COUNT(*) DESC, EXTRACT(HOUR FROM EventTime)) AS rn FROM hits WHERE SearchEngineID <> 0 AND SearchPhrase <> '' GROUP BY SearchEngineID, EXTRACT(HOUR FROM EventTime)) t WHERE rn <= 2 ORDER BY SearchEngineID, rn LIMIT 100",
    "features": [
     "window",
     "top_n_per_group",
@@ -960,6 +1045,7 @@
   {
    "id": "q082",
    "sql": "WITH src AS (SELECT TraficSourceID, AVG(DNSTiming) AS avg_dns FROM hits GROUP BY TraficSourceID) SELECT h.TraficSourceID, COUNT(*) AS slow_dns_hits, SUM(h.IsMobile) AS mobile_slow FROM hits h WHERE h.DNSTiming > (SELECT s.avg_dns FROM src s WHERE s.TraficSourceID = h.TraficSourceID) GROUP BY h.TraficSourceID ORDER BY h.TraficSourceID",
+   "clickhouse": "WITH src AS (SELECT TraficSourceID, AVG(DNSTiming) AS avg_dns FROM hits GROUP BY TraficSourceID) SELECT h.TraficSourceID, COUNT(*) AS slow_dns_hits, SUM(h.IsMobile) AS mobile_slow FROM hits h WHERE h.DNSTiming > (SELECT s.avg_dns FROM src s WHERE s.TraficSourceID = h.TraficSourceID) GROUP BY h.TraficSourceID ORDER BY h.TraficSourceID",
    "features": [
     "cte",
     "correlated_subquery",
@@ -970,6 +1056,7 @@
   {
    "id": "q083",
    "sql": "WITH d AS (SELECT CAST(EXTRACT(DAY FROM EventDate) AS INTEGER) AS dn, CAST(EXTRACT(DAY FROM EventDate) + 1 AS INTEGER) AS next_dn, COUNT(*) AS c, SUM(CASE WHEN Robotness > 0 THEN 1 ELSE 0 END) AS robots FROM hits WHERE EventDate >= '2013-07-01' AND EventDate <= '2013-07-31' GROUP BY EventDate) SELECT cur.dn, cur.c, prev.c AS prev_c, cur.robots, prev.robots AS prev_robots, CAST(cur.robots AS BIGINT) - CAST(prev.robots AS BIGINT) AS robot_delta FROM d cur INNER JOIN d prev ON cur.dn = prev.next_dn ORDER BY robot_delta DESC, cur.dn LIMIT 10",
+   "clickhouse": "WITH d AS (SELECT CAST(EXTRACT(DAY FROM EventDate) AS INTEGER) AS dn, CAST(EXTRACT(DAY FROM EventDate) + 1 AS INTEGER) AS next_dn, COUNT(*) AS c, SUM(CASE WHEN Robotness > 0 THEN 1 ELSE 0 END) AS robots FROM hits WHERE EventDate >= '2013-07-01' AND EventDate <= '2013-07-31' GROUP BY EventDate) SELECT cur.dn, cur.c, prev.c AS prev_c, cur.robots, prev.robots AS prev_robots, CAST(cur.robots AS BIGINT) - CAST(prev.robots AS BIGINT) AS robot_delta FROM d cur INNER JOIN d prev ON cur.dn = prev.next_dn ORDER BY robot_delta DESC, cur.dn LIMIT 10",
    "features": [
     "cte",
     "join",
@@ -981,6 +1068,7 @@
   {
    "id": "q084",
    "sql": "SELECT OS, UserAgent FROM (SELECT OS, UserAgent FROM hits WHERE JavaEnable = 1 GROUP BY OS, UserAgent HAVING COUNT(*) >= 100 EXCEPT SELECT OS, UserAgent FROM hits WHERE IsMobile = 1 GROUP BY OS, UserAgent) t ORDER BY OS, UserAgent LIMIT 100",
+   "clickhouse": "SELECT OS, UserAgent FROM (SELECT OS, UserAgent FROM hits WHERE JavaEnable = 1 GROUP BY OS, UserAgent HAVING COUNT(*) >= 100 EXCEPT SELECT OS, UserAgent FROM hits WHERE IsMobile = 1 GROUP BY OS, UserAgent) t ORDER BY OS, UserAgent LIMIT 100",
    "features": [
     "set_operation",
     "group_by_having",
@@ -991,6 +1079,7 @@
   {
    "id": "q085",
    "sql": "SELECT first_day, new_users, SUM(new_users) OVER (ORDER BY first_day ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS cumulative_users FROM (SELECT first_day, COUNT(*) AS new_users FROM (SELECT UserID, MIN(EventDate) AS first_day FROM hits GROUP BY UserID) u GROUP BY first_day) d ORDER BY first_day",
+   "clickhouse": "SELECT first_day, new_users, SUM(new_users) OVER (ORDER BY first_day ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS cumulative_users FROM (SELECT first_day, COUNT(*) AS new_users FROM (SELECT UserID, MIN(EventDate) AS first_day FROM hits GROUP BY UserID) u GROUP BY first_day) d ORDER BY first_day",
    "features": [
     "window",
     "derived_table",
@@ -1002,6 +1091,7 @@
   {
    "id": "q086",
    "sql": "WITH ed AS (SELECT SearchEngineID, EventDate, COUNT(*) AS c FROM hits WHERE SearchEngineID <> 0 AND SearchPhrase <> '' GROUP BY SearchEngineID, EventDate) SELECT e.SearchEngineID, e.EventDate, e.c AS search_hits FROM ed e WHERE e.c = (SELECT MAX(e2.c) FROM ed e2 WHERE e2.SearchEngineID = e.SearchEngineID) ORDER BY search_hits DESC, e.SearchEngineID, e.EventDate LIMIT 50",
+   "clickhouse": "WITH ed AS (SELECT SearchEngineID, EventDate, COUNT(*) AS c FROM hits WHERE SearchEngineID <> 0 AND SearchPhrase <> '' GROUP BY SearchEngineID, EventDate) SELECT e.SearchEngineID, e.EventDate, e.c AS search_hits FROM ed e WHERE e.c = (SELECT MAX(e2.c) FROM ed e2 WHERE e2.SearchEngineID = e.SearchEngineID) ORDER BY search_hits DESC, e.SearchEngineID, e.EventDate LIMIT 50",
    "features": [
     "cte",
     "correlated_subquery",
@@ -1012,6 +1102,7 @@
   {
    "id": "q087",
    "sql": "SELECT scheme, has_query, is_html, IsMobile, COUNT(*) AS c, ROUND(AVG(url_len), 2) AS avg_len FROM (SELECT CASE WHEN URL LIKE 'https://%' THEN 'https' WHEN URL LIKE 'http://%' THEN 'http' ELSE 'other' END AS scheme, CASE WHEN URL LIKE '%?%' THEN 1 ELSE 0 END AS has_query, CASE WHEN LOWER(URL) LIKE '%.htm%' THEN 1 ELSE 0 END AS is_html, IsMobile, CHAR_LENGTH(URL) AS url_len FROM hits WHERE URL <> '') t GROUP BY scheme, has_query, is_html, IsMobile ORDER BY scheme, has_query, is_html, IsMobile",
+   "clickhouse": "SELECT scheme, has_query, is_html, IsMobile, COUNT(*) AS c, ROUND(AVG(url_len), 2) AS avg_len FROM (SELECT CASE WHEN URL LIKE 'https://%' THEN 'https' WHEN URL LIKE 'http://%' THEN 'http' ELSE 'other' END AS scheme, CASE WHEN URL LIKE '%?%' THEN 1 ELSE 0 END AS has_query, CASE WHEN lowerUTF8(URL) LIKE '%.htm%' THEN 1 ELSE 0 END AS is_html, IsMobile, lengthUTF8(URL) AS url_len FROM hits WHERE URL <> '') t GROUP BY scheme, has_query, is_html, IsMobile ORDER BY scheme, has_query, is_html, IsMobile",
    "features": [
     "string_functions",
     "case",
@@ -1022,6 +1113,7 @@
   {
    "id": "q088",
    "sql": "WITH ad AS (SELECT UserID, EventTime, AdvEngineID FROM hits WHERE AdvEngineID <> 0), bounds AS (SELECT UserID, MIN(EventTime) AS t0, MAX(EventTime) AS t1 FROM ad GROUP BY UserID), touches AS (SELECT a.AdvEngineID AS engine, a.UserID AS uid, CASE WHEN a.EventTime = b.t0 THEN 1 ELSE 0 END AS is_first, CASE WHEN a.EventTime = b.t1 THEN 1 ELSE 0 END AS is_last FROM ad a JOIN bounds b ON a.UserID = b.UserID) SELECT engine, COUNT(DISTINCT CASE WHEN is_first = 1 THEN uid END) AS first_touch_users, COUNT(DISTINCT CASE WHEN is_last = 1 THEN uid END) AS last_touch_users, COUNT(DISTINCT uid) AS any_touch_users FROM touches GROUP BY engine ORDER BY first_touch_users DESC, engine LIMIT 30",
+   "clickhouse": "WITH ad AS (SELECT UserID, EventTime, AdvEngineID FROM hits WHERE AdvEngineID <> 0), bounds AS (SELECT UserID, MIN(EventTime) AS t0, MAX(EventTime) AS t1 FROM ad GROUP BY UserID), touches AS (SELECT a.AdvEngineID AS engine, a.UserID AS uid, CASE WHEN a.EventTime = b.t0 THEN 1 ELSE 0 END AS is_first, CASE WHEN a.EventTime = b.t1 THEN 1 ELSE 0 END AS is_last FROM ad a JOIN bounds b ON a.UserID = b.UserID) SELECT engine, COUNT(DISTINCT CASE WHEN is_first = 1 THEN uid END) AS first_touch_users, COUNT(DISTINCT CASE WHEN is_last = 1 THEN uid END) AS last_touch_users, COUNT(DISTINCT uid) AS any_touch_users FROM touches GROUP BY engine ORDER BY first_touch_users DESC, engine LIMIT 30",
    "features": [
     "cte",
     "join",
@@ -1033,6 +1125,7 @@
   {
    "id": "q089",
    "sql": "WITH rd AS (SELECT URLRegionID, EventDate, COUNT(*) AS c FROM hits GROUP BY URLRegionID, EventDate) SELECT rd.URLRegionID, rd.EventDate, rd.c FROM rd WHERE rd.c > 2 * (SELECT AVG(r2.c) FROM rd r2 WHERE r2.URLRegionID = rd.URLRegionID) ORDER BY rd.c DESC, rd.URLRegionID, rd.EventDate LIMIT 25",
+   "clickhouse": "WITH rd AS (SELECT URLRegionID, EventDate, COUNT(*) AS c FROM hits GROUP BY URLRegionID, EventDate) SELECT rd_outer.URLRegionID AS URLRegionID, rd_outer.EventDate AS EventDate, rd_outer.c AS c FROM rd AS rd_outer WHERE rd_outer.c > 2 * (SELECT AVG(r2.c) FROM rd r2 WHERE r2.URLRegionID = rd_outer.URLRegionID) ORDER BY rd_outer.c DESC, rd_outer.URLRegionID, rd_outer.EventDate LIMIT 25",
    "features": [
     "cte",
     "correlated_subquery",
@@ -1043,6 +1136,7 @@
   {
    "id": "q090",
    "sql": "SELECT Age, RegionID, users FROM (SELECT Age, RegionID, COUNT(DISTINCT UserID) AS users, ROW_NUMBER() OVER (PARTITION BY Age ORDER BY COUNT(DISTINCT UserID) DESC, RegionID) AS rn FROM hits WHERE Age > 0 GROUP BY Age, RegionID) t WHERE rn <= 3 ORDER BY Age, rn LIMIT 99",
+   "clickhouse": "SELECT Age, RegionID, users FROM (SELECT Age, RegionID, COUNT(DISTINCT UserID) AS users, ROW_NUMBER() OVER (PARTITION BY Age ORDER BY COUNT(DISTINCT UserID) DESC, RegionID) AS rn FROM hits WHERE Age > 0 GROUP BY Age, RegionID) t WHERE rn <= 3 ORDER BY Age, rn LIMIT 99",
    "features": [
     "window",
     "top_n_per_group",
@@ -1054,6 +1148,7 @@
   {
    "id": "q091",
    "sql": "SELECT dim_order, dim, val, c, searches, ROUND(CAST(searches AS DOUBLE PRECISION) / c, 4) AS search_share FROM (SELECT 1 AS dim_order, 'IsMobile' AS dim, IsMobile AS val, COUNT(*) AS c, SUM(CASE WHEN SearchPhrase <> '' THEN 1 ELSE 0 END) AS searches FROM hits GROUP BY IsMobile UNION ALL SELECT 2, 'JavaEnable', JavaEnable, COUNT(*), SUM(CASE WHEN SearchPhrase <> '' THEN 1 ELSE 0 END) FROM hits GROUP BY JavaEnable UNION ALL SELECT 3, 'CookieEnable', CookieEnable, COUNT(*), SUM(CASE WHEN SearchPhrase <> '' THEN 1 ELSE 0 END) FROM hits GROUP BY CookieEnable UNION ALL SELECT 4, 'IsNotBounce', IsNotBounce, COUNT(*), SUM(CASE WHEN SearchPhrase <> '' THEN 1 ELSE 0 END) FROM hits GROUP BY IsNotBounce) t ORDER BY dim_order, val",
+   "clickhouse": "SELECT dim_order, dim, val, c, searches, ROUND(CAST(searches AS DOUBLE PRECISION) / c, 4) AS search_share FROM (SELECT 1 AS dim_order, 'IsMobile' AS dim, IsMobile AS val, COUNT(*) AS c, SUM(CASE WHEN SearchPhrase <> '' THEN 1 ELSE 0 END) AS searches FROM hits GROUP BY IsMobile UNION ALL SELECT 2, 'JavaEnable', JavaEnable, COUNT(*), SUM(CASE WHEN SearchPhrase <> '' THEN 1 ELSE 0 END) FROM hits GROUP BY JavaEnable UNION ALL SELECT 3, 'CookieEnable', CookieEnable, COUNT(*), SUM(CASE WHEN SearchPhrase <> '' THEN 1 ELSE 0 END) FROM hits GROUP BY CookieEnable UNION ALL SELECT 4, 'IsNotBounce', IsNotBounce, COUNT(*), SUM(CASE WHEN SearchPhrase <> '' THEN 1 ELSE 0 END) FROM hits GROUP BY IsNotBounce) t ORDER BY dim_order, val",
    "features": [
     "set_operation",
     "case",
@@ -1064,6 +1159,7 @@
   {
    "id": "q092",
    "sql": "SELECT UTMTerm, CHAR_LENGTH(UTMTerm) AS term_len, COUNT(*) AS c, COUNT(DISTINCT UserID) AS users FROM hits WHERE UTMTerm <> '' GROUP BY UTMTerm HAVING COUNT(DISTINCT UserID) >= 2 ORDER BY users DESC, c DESC, UTMTerm LIMIT 30",
+   "clickhouse": "SELECT UTMTerm, lengthUTF8(UTMTerm) AS term_len, COUNT(*) AS c, COUNT(DISTINCT UserID) AS users FROM hits WHERE UTMTerm <> '' GROUP BY UTMTerm HAVING COUNT(DISTINCT UserID) >= 2 ORDER BY users DESC, c DESC, UTMTerm LIMIT 30",
    "features": [
     "group_by_having",
     "count_distinct",
@@ -1074,6 +1170,7 @@
   {
    "id": "q093",
    "sql": "WITH h AS (SELECT CAST(DATE_TRUNC('day', LocalEventTime) AS DATE) AS d, EXTRACT(HOUR FROM LocalEventTime) AS hr, COUNT(*) AS c FROM hits GROUP BY CAST(DATE_TRUNC('day', LocalEventTime) AS DATE), EXTRACT(HOUR FROM LocalEventTime)), r AS (SELECT d, hr, c, ROW_NUMBER() OVER (PARTITION BY d ORDER BY c DESC, hr) AS rn FROM h) SELECT d, hr, c FROM r WHERE rn = 1 ORDER BY d",
+   "clickhouse": "WITH h AS (SELECT CAST(DATE_TRUNC('day', LocalEventTime) AS DATE) AS d, EXTRACT(HOUR FROM LocalEventTime) AS hr, COUNT(*) AS c FROM hits GROUP BY CAST(DATE_TRUNC('day', LocalEventTime) AS DATE), EXTRACT(HOUR FROM LocalEventTime)), r AS (SELECT d, hr, c, ROW_NUMBER() OVER (PARTITION BY d ORDER BY c DESC, hr) AS rn FROM h) SELECT d, hr, c FROM r WHERE rn = 1 ORDER BY d",
    "features": [
     "cte",
     "window",
@@ -1085,6 +1182,7 @@
   {
    "id": "q094",
    "sql": "WITH firsts AS (SELECT UserID, MIN(EventTime) AS t0 FROM hits GROUP BY UserID) SELECT h.TraficSourceID AS first_source, COUNT(DISTINCT h.UserID) AS users, SUM(CASE WHEN h.AdvEngineID <> 0 THEN 1 ELSE 0 END) AS ad_first_hits FROM hits h JOIN firsts f ON h.UserID = f.UserID AND h.EventTime = f.t0 GROUP BY h.TraficSourceID ORDER BY users DESC, first_source",
+   "clickhouse": "WITH firsts AS (SELECT UserID, MIN(EventTime) AS t0 FROM hits GROUP BY UserID) SELECT h.TraficSourceID AS first_source, COUNT(DISTINCT h.UserID) AS users, SUM(CASE WHEN h.AdvEngineID <> 0 THEN 1 ELSE 0 END) AS ad_first_hits FROM hits h JOIN firsts f ON h.UserID = f.UserID AND h.EventTime = f.t0 GROUP BY h.TraficSourceID ORDER BY users DESC, first_source",
    "features": [
     "cte",
     "join",
@@ -1096,6 +1194,7 @@
   {
    "id": "q095",
    "sql": "WITH d AS (SELECT CounterID, EventDate, COUNT(*) AS cnt FROM hits WHERE IsRefresh = 0 GROUP BY CounterID, EventDate) SELECT d.CounterID, d.EventDate, d.cnt FROM d WHERE d.cnt = (SELECT MAX(d2.cnt) FROM d d2 WHERE d2.CounterID = d.CounterID) AND d.cnt >= 1000 ORDER BY d.cnt DESC, d.CounterID, d.EventDate LIMIT 30",
+   "clickhouse": "WITH d AS (SELECT CounterID, EventDate, COUNT(*) AS cnt FROM hits WHERE IsRefresh = 0 GROUP BY CounterID, EventDate) SELECT d_outer.CounterID AS CounterID, d_outer.EventDate AS EventDate, d_outer.cnt AS cnt FROM d AS d_outer WHERE d_outer.cnt = (SELECT MAX(d2.cnt) FROM d d2 WHERE d2.CounterID = d_outer.CounterID) AND d_outer.cnt >= 1000 ORDER BY d_outer.cnt DESC, d_outer.CounterID, d_outer.EventDate LIMIT 30",
    "features": [
     "cte",
     "correlated_subquery",
@@ -1106,6 +1205,7 @@
   {
    "id": "q096",
    "sql": "SELECT CASE WHEN ips = 1 THEN 1 WHEN ips <= 3 THEN 2 WHEN ips <= 10 THEN 3 WHEN ips <= 50 THEN 4 ELSE 5 END AS bucket, COUNT(*) AS users, MIN(ips) AS min_ips, MAX(ips) AS max_ips, ROUND(AVG(hit_count), 2) AS avg_hits, MAX(hit_count) AS max_hits FROM (SELECT UserID, COUNT(DISTINCT RemoteIP) AS ips, COUNT(*) AS hit_count FROM hits GROUP BY UserID) u GROUP BY CASE WHEN ips = 1 THEN 1 WHEN ips <= 3 THEN 2 WHEN ips <= 10 THEN 3 WHEN ips <= 50 THEN 4 ELSE 5 END ORDER BY bucket",
+   "clickhouse": "SELECT CASE WHEN ips = 1 THEN 1 WHEN ips <= 3 THEN 2 WHEN ips <= 10 THEN 3 WHEN ips <= 50 THEN 4 ELSE 5 END AS bucket, COUNT(*) AS users, MIN(ips) AS min_ips, MAX(ips) AS max_ips, ROUND(AVG(hit_count), 2) AS avg_hits, MAX(hit_count) AS max_hits FROM (SELECT UserID, COUNT(DISTINCT RemoteIP) AS ips, COUNT(*) AS hit_count FROM hits GROUP BY UserID) u GROUP BY CASE WHEN ips = 1 THEN 1 WHEN ips <= 3 THEN 2 WHEN ips <= 10 THEN 3 WHEN ips <= 50 THEN 4 ELSE 5 END ORDER BY bucket",
    "features": [
     "derived_table",
     "multi_level",
@@ -1117,6 +1217,7 @@
   {
    "id": "q097",
    "sql": "SELECT HitColor, rn, BrowserCountry, users FROM (SELECT HitColor, BrowserCountry, users, ROW_NUMBER() OVER (PARTITION BY HitColor ORDER BY users DESC, BrowserCountry) AS rn FROM (SELECT HitColor, BrowserCountry, COUNT(DISTINCT UserID) AS users FROM hits WHERE BrowserCountry <> '' GROUP BY HitColor, BrowserCountry) g) t WHERE rn <= 3 ORDER BY HitColor, rn",
+   "clickhouse": "SELECT HitColor, rn, BrowserCountry, users FROM (SELECT HitColor, BrowserCountry, users, ROW_NUMBER() OVER (PARTITION BY HitColor ORDER BY users DESC, BrowserCountry) AS rn FROM (SELECT HitColor, BrowserCountry, COUNT(DISTINCT UserID) AS users FROM hits WHERE BrowserCountry <> '' GROUP BY HitColor, BrowserCountry) g) t WHERE rn <= 3 ORDER BY HitColor, rn",
    "features": [
     "derived_table",
     "window",
@@ -1128,6 +1229,7 @@
   {
    "id": "q098",
    "sql": "SELECT scheme, COUNT(*) AS hits_total, AVG(url_len) AS avg_len, SUM(rewritten) AS rewritten_hits FROM (SELECT CASE WHEN OriginalURL = '' THEN 'empty' WHEN OriginalURL LIKE 'https://%' THEN 'https' WHEN OriginalURL LIKE 'http://%' THEN 'http' ELSE 'other' END AS scheme, CHAR_LENGTH(OriginalURL) AS url_len, CASE WHEN OriginalURL <> '' AND OriginalURL <> URL THEN 1 ELSE 0 END AS rewritten FROM hits) t GROUP BY scheme ORDER BY hits_total DESC, scheme",
+   "clickhouse": "SELECT scheme, COUNT(*) AS hits_total, AVG(url_len) AS avg_len, SUM(rewritten) AS rewritten_hits FROM (SELECT CASE WHEN OriginalURL = '' THEN 'empty' WHEN OriginalURL LIKE 'https://%' THEN 'https' WHEN OriginalURL LIKE 'http://%' THEN 'http' ELSE 'other' END AS scheme, lengthUTF8(OriginalURL) AS url_len, CASE WHEN OriginalURL <> '' AND OriginalURL <> URL THEN 1 ELSE 0 END AS rewritten FROM hits) t GROUP BY scheme ORDER BY hits_total DESC, scheme",
    "features": [
     "derived_table",
     "case",
@@ -1138,6 +1240,7 @@
   {
    "id": "q099",
    "sql": "WITH ud AS (SELECT UserID, EventDate, COUNT(*) AS hit_cnt, MAX(EXTRACT(HOUR FROM EventTime) * 60 + EXTRACT(MINUTE FROM EventTime)) - MIN(EXTRACT(HOUR FROM EventTime) * 60 + EXTRACT(MINUTE FROM EventTime)) AS span_min FROM hits WHERE IsRefresh = 0 GROUP BY UserID, EventDate), b AS (SELECT CASE WHEN span_min = 0 THEN 0 WHEN span_min < 10 THEN 1 WHEN span_min < 60 THEN 2 WHEN span_min < 240 THEN 3 ELSE 4 END AS span_bucket, hit_cnt FROM ud) SELECT span_bucket, COUNT(*) AS user_days, ROUND(AVG(hit_cnt), 2) AS avg_hits, MAX(hit_cnt) AS max_hits FROM b GROUP BY span_bucket ORDER BY span_bucket",
+   "clickhouse": "WITH ud AS (SELECT UserID, EventDate, COUNT(*) AS hit_cnt, MAX(EXTRACT(HOUR FROM EventTime) * 60 + EXTRACT(MINUTE FROM EventTime)) - MIN(EXTRACT(HOUR FROM EventTime) * 60 + EXTRACT(MINUTE FROM EventTime)) AS span_min FROM hits WHERE IsRefresh = 0 GROUP BY UserID, EventDate), b AS (SELECT CASE WHEN span_min = 0 THEN 0 WHEN span_min < 10 THEN 1 WHEN span_min < 60 THEN 2 WHEN span_min < 240 THEN 3 ELSE 4 END AS span_bucket, hit_cnt FROM ud) SELECT span_bucket, COUNT(*) AS user_days, ROUND(AVG(hit_cnt), 2) AS avg_hits, MAX(hit_cnt) AS max_hits FROM b GROUP BY span_bucket ORDER BY span_bucket",
    "features": [
     "cte",
     "date_time",
@@ -1149,6 +1252,7 @@
   {
    "id": "q100",
    "sql": "SELECT AdvEngineID, SearchPhrase, users FROM (SELECT AdvEngineID, SearchPhrase, users, ROW_NUMBER() OVER (PARTITION BY AdvEngineID ORDER BY users DESC, SearchPhrase) AS rn FROM (SELECT AdvEngineID, SearchPhrase, COUNT(DISTINCT UserID) AS users FROM hits WHERE AdvEngineID <> 0 AND SearchPhrase <> '' GROUP BY AdvEngineID, SearchPhrase) a) b WHERE rn <= 3 ORDER BY AdvEngineID, users DESC, SearchPhrase LIMIT 100",
+   "clickhouse": "SELECT AdvEngineID, SearchPhrase, users FROM (SELECT AdvEngineID, SearchPhrase, users, ROW_NUMBER() OVER (PARTITION BY AdvEngineID ORDER BY users DESC, SearchPhrase) AS rn FROM (SELECT AdvEngineID, SearchPhrase, COUNT(DISTINCT UserID) AS users FROM hits WHERE AdvEngineID <> 0 AND SearchPhrase <> '' GROUP BY AdvEngineID, SearchPhrase) a) b WHERE rn <= 3 ORDER BY AdvEngineID, users DESC, SearchPhrase LIMIT 100",
    "features": [
     "top_n_per_group",
     "window",
@@ -9993,7 +10097,110 @@
   {
    "directory": "duckdb-iceberg",
    "machine": "c6a.metal",
-   "error": "IO Error: S3 upload request for \"s3://warehouse/clickbench/hits/data/01a277b1-bc09-7d43-aec0-354c56b6e863.parquet\" could not be completed: Timeout was reached (retry quota for 'http://127.0.0.1:8333' exhausted: requests to this host keep failing)"
+   "error": "IO Error: S3 upload request for \"s3://warehouse/clickbench/hits/data/01a277b1-bc09-7d43-aec0-354c56b6e863.parquet\" could not be completed: Timeout was reached (retry quota for 'http://127.0.0.1:8333' exhausted: requests to this host keep failing)",
+   "translator": "anthropic:claude-opus-5-5",
+   "translations": {
+    "q001": "WITH weekly AS (SELECT CASE WHEN EventDate <= '2013-07-07' THEN 1 ELSE 4 END AS wk, SearchPhrase, COUNT(DISTINCT UserID) AS users FROM hits WHERE SearchPhrase <> '' AND (EventDate <= '2013-07-07' OR EventDate >= '2013-07-25') GROUP BY CASE WHEN EventDate <= '2013-07-07' THEN 1 ELSE 4 END, SearchPhrase), ranked AS (SELECT wk, SearchPhrase, users, ROW_NUMBER() OVER (PARTITION BY wk ORDER BY users DESC, SearchPhrase) AS rk FROM weekly), top_lists AS (SELECT SearchPhrase, rk AS rank_first, 0 AS rank_last FROM ranked WHERE wk = 1 AND rk <= 15 UNION ALL SELECT SearchPhrase, 0 AS rank_first, rk AS rank_last FROM ranked WHERE wk = 4 AND rk <= 15) SELECT SearchPhrase, MAX(rank_first) AS rank_first_week, MAX(rank_last) AS rank_last_week, CASE WHEN MAX(rank_first) = 0 THEN 'entered' WHEN MAX(rank_last) = 0 THEN 'dropped' ELSE 'stayed' END AS movement FROM top_lists GROUP BY SearchPhrase ORDER BY movement, rank_first_week, rank_last_week, SearchPhrase",
+    "q002": "WITH top_users AS (SELECT UserID, COUNT(*) AS hit_cnt FROM hits GROUP BY UserID ORDER BY hit_cnt DESC, UserID LIMIT 50), stats AS (SELECT UserID, COUNT(DISTINCT EventDate) AS days, AVG(IsRefresh) AS refresh_rate, AVG(DNSTiming) AS avg_dns, SUM(WithHash) AS hash_hits, COUNT(DISTINCT BrowserCountry) AS countries FROM hits WHERE UserID IN (SELECT UserID FROM top_users) GROUP BY UserID), res AS (SELECT UserID, ResolutionHeight, ROW_NUMBER() OVER (PARTITION BY UserID ORDER BY cnt DESC, ResolutionHeight) AS rn FROM (SELECT UserID, ResolutionHeight, COUNT(*) AS cnt FROM hits WHERE UserID IN (SELECT UserID FROM top_users) GROUP BY UserID, ResolutionHeight) g) SELECT t.UserID, t.hit_cnt, s.days, s.countries, ROUND(s.refresh_rate, 4) AS refresh_share, ROUND(s.avg_dns, 2) AS avg_dns_ms, s.hash_hits, r.ResolutionHeight AS main_height FROM top_users t JOIN stats s ON s.UserID = t.UserID JOIN res r ON r.UserID = t.UserID WHERE r.rn = 1 ORDER BY t.hit_cnt DESC, t.UserID",
+    "q003": "SELECT h.RegionID, COUNT(*) AS hits_cnt, ROUND(AVG(h.WindowClientWidth), 2) AS avg_win_w, COUNT(DISTINCT h.UserID) AS users FROM hits h WHERE h.EventDate >= '2013-07-15' AND EXISTS (SELECT 1 FROM hits m WHERE m.RegionID = h.RegionID AND m.IsMobile = 1 AND m.HistoryLength > 10) GROUP BY h.RegionID HAVING COUNT(*) > 1000 ORDER BY hits_cnt DESC, h.RegionID LIMIT 20",
+    "q004": "SELECT RegionID, COUNT(*) AS hits_cnt, COUNT(DISTINCT UserID) AS users FROM hits GROUP BY RegionID HAVING COUNT(*) > 20 * (SELECT AVG(c) FROM (SELECT COUNT(*) AS c FROM hits GROUP BY RegionID) t) ORDER BY hits_cnt DESC, RegionID LIMIT 30",
+    "q005": "SELECT source, shape, cnt, distinct_values, avg_len FROM (SELECT 'search_phrase' AS source, CASE WHEN SearchPhrase LIKE '% %' THEN 'multi_word' ELSE 'single_word' END AS shape, COUNT(*) AS cnt, COUNT(DISTINCT SearchPhrase) AS distinct_values, AVG(LENGTH(SearchPhrase)) AS avg_len FROM hits WHERE SearchPhrase <> '' GROUP BY CASE WHEN SearchPhrase LIKE '% %' THEN 'multi_word' ELSE 'single_word' END UNION ALL SELECT 'utm_term' AS source, CASE WHEN UTMTerm LIKE '% %' THEN 'multi_word' ELSE 'single_word' END AS shape, COUNT(*) AS cnt, COUNT(DISTINCT UTMTerm) AS distinct_values, AVG(LENGTH(UTMTerm)) AS avg_len FROM hits WHERE UTMTerm <> '' GROUP BY CASE WHEN UTMTerm LIKE '% %' THEN 'multi_word' ELSE 'single_word' END) t ORDER BY source, shape",
+    "q006": "WITH top_counters AS (SELECT CounterID FROM hits GROUP BY CounterID ORDER BY COUNT(*) DESC, CounterID LIMIT 5), hourly AS (SELECT h.CounterID, CAST(EXTRACT(HOUR FROM h.LocalEventTime) AS INTEGER) AS local_hour, COUNT(*) AS c FROM hits h WHERE h.CounterID IN (SELECT CounterID FROM top_counters) GROUP BY h.CounterID, CAST(EXTRACT(HOUR FROM h.LocalEventTime) AS INTEGER)) SELECT CounterID, local_hour, c, rnk FROM (SELECT CounterID, local_hour, c, DENSE_RANK() OVER (PARTITION BY CounterID ORDER BY c DESC) AS rnk FROM hourly) t WHERE rnk <= 3 ORDER BY CounterID, rnk, local_hour",
+    "q007": "WITH ud AS (SELECT UserID, EventDate, COUNT(DISTINCT URLRegionID) AS regions, COUNT(*) AS c FROM hits GROUP BY UserID, EventDate HAVING COUNT(DISTINCT URLRegionID) >= 3), uc AS (SELECT UserID, MIN(BrowserCountry) AS country FROM hits WHERE UserID IN (SELECT UserID FROM ud) GROUP BY UserID) SELECT uc.country, COUNT(DISTINCT ud.UserID) AS users, SUM(ud.c) AS hits_total, MAX(ud.regions) AS max_regions FROM ud INNER JOIN uc ON ud.UserID = uc.UserID GROUP BY uc.country ORDER BY users DESC, hits_total DESC, uc.country LIMIT 20",
+    "q008": "SELECT EXTRACT(DAY FROM d.EventDate) AS day_of_month, COUNT(*) AS hits_cnt, COUNT(DISTINCT d.CounterID) AS counters, SUM(CASE WHEN d.ParamCurrencyID > 0 THEN 1 ELSE 0 END) AS currency_hits FROM hits d WHERE EXISTS (SELECT 1 FROM hits p WHERE p.CounterID = d.CounterID AND (p.ParamOrderID <> '' OR p.ParamCurrencyID > 0 OR p.OpenstatCampaignID <> '')) GROUP BY EXTRACT(DAY FROM d.EventDate) ORDER BY day_of_month",
+    "q009": "WITH ranked AS (SELECT UserID, TraficSourceID, ROW_NUMBER() OVER (PARTITION BY UserID ORDER BY EventTime, WatchID) AS rn FROM hits), first_touch AS (SELECT UserID, TraficSourceID AS first_source FROM ranked WHERE rn = 1), activity AS (SELECT UserID, COUNT(DISTINCT EventDate) AS active_days FROM hits GROUP BY UserID) SELECT f.first_source, COUNT(*) AS users, AVG(a.active_days) AS avg_active_days, CAST(SUM(CASE WHEN a.active_days >= 7 THEN 1 ELSE 0 END) AS DOUBLE) / COUNT(*) AS week_plus_share FROM first_touch f JOIN activity a ON f.UserID = a.UserID GROUP BY f.first_source ORDER BY users DESC, f.first_source",
+    "q010": "SELECT COUNT(*) AS social_only_users, (SELECT COUNT(DISTINCT UserID) FROM hits WHERE SocialSourcePage <> '') AS social_users FROM (SELECT UserID FROM hits WHERE SocialSourcePage <> '' GROUP BY UserID) s WHERE NOT EXISTS (SELECT 1 FROM hits h WHERE h.UserID = s.UserID AND h.SearchPhrase <> '') ORDER BY social_only_users, social_users",
+    "q011": "SELECT SearchEngineID, SearchPhrase, users, rn FROM (SELECT SearchEngineID, SearchPhrase, users, ROW_NUMBER() OVER (PARTITION BY SearchEngineID ORDER BY users DESC, SearchPhrase) AS rn FROM (SELECT SearchEngineID, SearchPhrase, COUNT(DISTINCT UserID) AS users FROM hits WHERE SearchPhrase LIKE '% %' AND SearchEngineID <> 0 GROUP BY SearchEngineID, SearchPhrase) g) r WHERE rn <= 3 ORDER BY SearchEngineID, rn LIMIT 100",
+    "q012": "SELECT RemoteIP, COUNT(*) AS hit_count, COUNT(DISTINCT UserID) AS users, COUNT(DISTINCT EventDate) AS active_days FROM hits WHERE RemoteIP IN (SELECT RemoteIP FROM hits WHERE EventDate IN (DATE '2013-07-06', DATE '2013-07-07', DATE '2013-07-13', DATE '2013-07-14', DATE '2013-07-20', DATE '2013-07-21', DATE '2013-07-27', DATE '2013-07-28') GROUP BY RemoteIP HAVING COUNT(*) >= 50 EXCEPT SELECT RemoteIP FROM hits WHERE EventDate NOT IN (DATE '2013-07-06', DATE '2013-07-07', DATE '2013-07-13', DATE '2013-07-14', DATE '2013-07-20', DATE '2013-07-21', DATE '2013-07-27', DATE '2013-07-28') GROUP BY RemoteIP) GROUP BY RemoteIP ORDER BY hit_count DESC, RemoteIP LIMIT 30",
+    "q013": "WITH dc AS (SELECT CAST(EXTRACT(DAY FROM EventDate) AS INTEGER) AS dn, BrowserCountry, COUNT(*) AS c FROM hits WHERE BrowserCountry <> '' GROUP BY EventDate, BrowserCountry), rk AS (SELECT dn, CAST(dn + 1 AS INTEGER) AS next_dn, BrowserCountry, c, RANK() OVER (PARTITION BY dn ORDER BY c DESC) AS rnk FROM dc) SELECT cur.dn, cur.BrowserCountry, prev.rnk AS prev_rank, cur.rnk AS cur_rank, CAST(prev.rnk AS BIGINT) - CAST(cur.rnk AS BIGINT) AS climb, cur.c FROM rk cur INNER JOIN rk prev ON cur.BrowserCountry = prev.BrowserCountry AND cur.dn = prev.next_dn WHERE cur.rnk <= 20 ORDER BY climb DESC, cur.dn, cur.BrowserCountry LIMIT 25",
+    "q014": "WITH c AS (SELECT HitColor, ResolutionHeight, COUNT(*) AS hit_cnt FROM hits WHERE ResolutionHeight > 0 GROUP BY HitColor, ResolutionHeight) SELECT c1.HitColor, c1.ResolutionHeight, c1.hit_cnt FROM c c1 WHERE (SELECT COUNT(*) FROM c c2 WHERE c2.HitColor = c1.HitColor AND (c2.hit_cnt > c1.hit_cnt OR (c2.hit_cnt = c1.hit_cnt AND c2.ResolutionHeight < c1.ResolutionHeight))) < 3 ORDER BY c1.HitColor, c1.hit_cnt DESC, c1.ResolutionHeight",
+    "q015": "WITH spans AS (SELECT UserID, EventDate, COUNT(*) AS pages, (EXTRACT(HOUR FROM MAX(EventTime)) * 60 + EXTRACT(MINUTE FROM MAX(EventTime))) - (EXTRACT(HOUR FROM MIN(EventTime)) * 60 + EXTRACT(MINUTE FROM MIN(EventTime))) AS span_min FROM hits GROUP BY UserID, EventDate HAVING COUNT(*) >= 2) SELECT CASE WHEN span_min < 5 THEN 1 WHEN span_min < 30 THEN 2 WHEN span_min < 120 THEN 3 ELSE 4 END AS span_bucket, COUNT(*) AS user_days, AVG(pages) AS avg_pages, MAX(span_min) AS max_span_min FROM spans GROUP BY CASE WHEN span_min < 5 THEN 1 WHEN span_min < 30 THEN 2 WHEN span_min < 120 THEN 3 ELSE 4 END ORDER BY span_bucket",
+    "q016": "WITH gone AS (SELECT DISTINCT RegionID FROM hits WHERE EventDate <= '2013-07-07' EXCEPT SELECT DISTINCT RegionID FROM hits WHERE EventDate >= '2013-07-25') SELECT h.RegionID, COUNT(*) AS early_hits, COUNT(DISTINCT h.UserID) AS users, MAX(h.EventDate) AS last_seen FROM hits h WHERE h.RegionID IN (SELECT RegionID FROM gone) GROUP BY h.RegionID ORDER BY early_hits DESC, h.RegionID LIMIT 20",
+    "q017": "SELECT TraficSourceID, ref_prefix, c, rnk FROM (SELECT TraficSourceID, SUBSTRING(Referer, 1, 20) AS ref_prefix, COUNT(*) AS c, RANK() OVER (PARTITION BY TraficSourceID ORDER BY COUNT(*) DESC) AS rnk FROM hits WHERE Referer <> '' GROUP BY TraficSourceID, SUBSTRING(Referer, 1, 20)) t WHERE rnk <= 3 ORDER BY TraficSourceID, rnk, ref_prefix LIMIT 100",
+    "q018": "WITH early AS (SELECT CounterID, COUNT(*) AS c FROM hits WHERE EventDate < '2013-07-08' GROUP BY CounterID) SELECT CASE WHEN e.c < 100 THEN 1 WHEN e.c < 10000 THEN 2 ELSE 3 END AS size_tier, COUNT(*) AS retained_counters, SUM(e.c) AS early_hits FROM early e WHERE EXISTS (SELECT 1 FROM hits h WHERE h.CounterID = e.CounterID AND h.EventDate >= '2013-07-22') GROUP BY CASE WHEN e.c < 100 THEN 1 WHEN e.c < 10000 THEN 2 ELSE 3 END ORDER BY size_tier",
+    "q019": "SELECT day_of_month, dau, AVG(dau) OVER (ORDER BY day_of_month ROWS BETWEEN 6 PRECEDING AND CURRENT ROW) AS dau_7d_avg, MAX(dau) OVER (ORDER BY day_of_month ROWS BETWEEN 6 PRECEDING AND CURRENT ROW) AS dau_7d_max, CAST(dau AS DOUBLE) / (SELECT COUNT(DISTINCT UserID) FROM hits) AS stickiness FROM (SELECT EXTRACT(DAY FROM EventDate) AS day_of_month, COUNT(DISTINCT UserID) AS dau FROM hits GROUP BY EXTRACT(DAY FROM EventDate)) d ORDER BY day_of_month",
+    "q020": "WITH landing AS (SELECT URL AS page, COUNT(*) AS views, COUNT(DISTINCT UserID) AS viewers FROM hits WHERE URL <> '' GROUP BY URL HAVING COUNT(*) >= 10000), outbound AS (SELECT Referer AS page, COUNT(*) AS onward_hits FROM hits WHERE Referer IN (SELECT page FROM landing) GROUP BY Referer) SELECT l.page, l.views, l.viewers, COALESCE(o.onward_hits, 0) AS onward, CAST(COALESCE(o.onward_hits, 0) AS DOUBLE) / l.views AS onward_ratio FROM landing l LEFT JOIN outbound o ON l.page = o.page ORDER BY l.views DESC, onward DESC, l.page LIMIT 20",
+    "q021": "SELECT d, user_days, ROUND(mean_hits, 3) AS avg_hits, heavy, heavy - COALESCE(LAG(heavy) OVER (ORDER BY d), heavy) AS heavy_delta FROM (SELECT EXTRACT(DAY FROM EventDate) AS d, COUNT(*) AS user_days, AVG(c) AS mean_hits, SUM(CASE WHEN c > 10 THEN 1 ELSE 0 END) AS heavy FROM (SELECT UserID, EventDate, COUNT(*) AS c FROM hits GROUP BY UserID, EventDate) ud GROUP BY EXTRACT(DAY FROM EventDate)) t ORDER BY d",
+    "q022": "SELECT RefererCategoryID, RefererHash, hits_cnt, max_len, rn FROM (SELECT RefererCategoryID, RefererHash, COUNT(*) AS hits_cnt, MAX(LENGTH(Referer)) AS max_len, ROW_NUMBER() OVER (PARTITION BY RefererCategoryID ORDER BY COUNT(*) DESC, RefererHash) AS rn FROM hits WHERE Referer <> '' GROUP BY RefererCategoryID, RefererHash) t WHERE rn <= 3 ORDER BY RefererCategoryID, rn LIMIT 60",
+    "q023": "WITH wk1 AS (SELECT CounterID FROM hits WHERE EventDate BETWEEN '2013-07-01' AND '2013-07-07' GROUP BY CounterID), wk4 AS (SELECT CounterID FROM hits WHERE EventDate BETWEEN '2013-07-22' AND '2013-07-28' GROUP BY CounterID) SELECT (SELECT COUNT(*) FROM wk1) AS week1_counters, (SELECT COUNT(*) FROM (SELECT CounterID FROM wk1 EXCEPT SELECT CounterID FROM wk4) x) AS churned_counters, (SELECT COUNT(*) FROM (SELECT CounterID FROM wk4 EXCEPT SELECT CounterID FROM wk1) y) AS new_counters ORDER BY week1_counters",
+    "q024": "WITH uip AS (SELECT UserID, RemoteIP, COUNT(*) AS hit_count FROM hits GROUP BY UserID, RemoteIP), main_ip AS (SELECT UserID, RemoteIP FROM (SELECT UserID, RemoteIP, ROW_NUMBER() OVER (PARTITION BY UserID ORDER BY hit_count DESC, RemoteIP) AS rn FROM uip) x WHERE rn = 1), ipstats AS (SELECT RemoteIP, COUNT(*) AS user_count, SUM(hit_count) AS ip_total FROM uip GROUP BY RemoteIP HAVING COUNT(*) >= 50) SELECT m.RemoteIP AS remote_ip, COUNT(*) AS primary_users, MIN(s.user_count) AS all_users, MIN(s.ip_total) AS ip_hits FROM main_ip m INNER JOIN ipstats s ON m.RemoteIP = s.RemoteIP GROUP BY m.RemoteIP ORDER BY primary_users DESC, remote_ip LIMIT 25",
+    "q025": "SELECT EXTRACT(DAY FROM s.first_search) AS search_day, COUNT(*) AS onward_searchers FROM (SELECT UserID, MIN(EventTime) AS first_search FROM hits WHERE SearchPhrase <> '' GROUP BY UserID) s WHERE EXISTS (SELECT 1 FROM hits h WHERE h.UserID = s.UserID AND h.SearchPhrase = '' AND h.IsRefresh = 0 AND h.EventTime > s.first_search) GROUP BY EXTRACT(DAY FROM s.first_search) ORDER BY search_day",
+    "q026": "WITH searchers AS (SELECT UserID, COUNT(DISTINCT SearchPhrase) AS phrases FROM hits WHERE SearchPhrase <> '' GROUP BY UserID), clickers AS (SELECT UserID, COUNT(*) AS link_clicks FROM hits WHERE IsLink = 1 GROUP BY UserID) SELECT CASE WHEN s.phrases = 1 THEN 1 WHEN s.phrases <= 3 THEN 2 WHEN s.phrases <= 10 THEN 3 ELSE 4 END AS breadth_bucket, COUNT(*) AS users, SUM(CASE WHEN COALESCE(c.link_clicks, 0) > 0 THEN 1 ELSE 0 END) AS users_with_links, AVG(COALESCE(c.link_clicks, 0)) AS avg_link_clicks, MAX(s.phrases) AS max_phrases FROM searchers s LEFT JOIN clickers c ON s.UserID = c.UserID GROUP BY CASE WHEN s.phrases = 1 THEN 1 WHEN s.phrases <= 3 THEN 2 WHEN s.phrases <= 10 THEN 3 ELSE 4 END ORDER BY breadth_bucket",
+    "q027": "SELECT CounterID, COUNT(*) AS hit_count, COUNT(DISTINCT Title) AS titles, SUM(CASE WHEN Title = '' THEN 1 ELSE 0 END) AS empty_titles, ROUND(AVG(LENGTH(Title)), 2) AS avg_title_len, COUNT(DISTINCT UserID) AS users FROM hits GROUP BY CounterID HAVING COUNT(*) >= 1000 AND COUNT(DISTINCT Title) <= 3 ORDER BY hit_count DESC, CounterID LIMIT 25",
+    "q028": "SELECT TraficSourceID, SearchEngineID, users FROM (SELECT TraficSourceID, SearchEngineID, users, ROW_NUMBER() OVER (PARTITION BY TraficSourceID ORDER BY users DESC, SearchEngineID) AS rn FROM (SELECT TraficSourceID, SearchEngineID, COUNT(DISTINCT UserID) AS users FROM hits WHERE TraficSourceID IN (SELECT TraficSourceID FROM hits GROUP BY TraficSourceID ORDER BY COUNT(*) DESC, TraficSourceID LIMIT 5) GROUP BY TraficSourceID, SearchEngineID) a) b WHERE rn <= 3 ORDER BY TraficSourceID, users DESC, SearchEngineID",
+    "q029": "SELECT (SELECT COUNT(DISTINCT UserID) FROM hits WHERE SearchPhrase <> '') AS searchers, (SELECT COUNT(*) FROM (SELECT DISTINCT UserID FROM hits WHERE SearchPhrase <> '' INTERSECT SELECT DISTINCT UserID FROM hits WHERE IsLink = 1) t) AS searchers_with_links ORDER BY searchers",
+    "q030": "WITH cd AS (SELECT DISTINCT BrowserCountry, EXTRACT(DAY FROM EventDate) AS d FROM hits WHERE BrowserCountry <> '') SELECT d, COUNT(*) AS returning_absent_countries FROM cd WHERE d > 1 AND NOT EXISTS (SELECT 1 FROM cd p WHERE p.BrowserCountry = cd.BrowserCountry AND p.d = cd.d - 1) GROUP BY d ORDER BY d",
+    "q031": "SELECT days_active, COUNT(*) AS users, SUM(ad_hits) AS ad_hits_total FROM (SELECT UserID, COUNT(DISTINCT EventDate) AS days_active, SUM(CASE WHEN AdvEngineID <> 0 THEN 1 ELSE 0 END) AS ad_hits FROM hits GROUP BY UserID HAVING SUM(CASE WHEN AdvEngineID <> 0 THEN 1 ELSE 0 END) > 0) t GROUP BY days_active ORDER BY days_active",
+    "q032": "WITH top_engines AS (SELECT SearchEngineID FROM hits WHERE SearchEngineID <> 0 AND SearchPhrase <> '' GROUP BY SearchEngineID ORDER BY COUNT(DISTINCT UserID) DESC, SearchEngineID LIMIT 5), ranked AS (SELECT SearchEngineID, SearchPhrase, COUNT(DISTINCT UserID) AS fresh_users, ROW_NUMBER() OVER (PARTITION BY SearchEngineID ORDER BY COUNT(DISTINCT UserID) DESC, SearchPhrase) AS rn FROM hits WHERE SearchPhrase <> '' AND IsRefresh = 0 AND SearchEngineID IN (SELECT SearchEngineID FROM top_engines) GROUP BY SearchEngineID, SearchPhrase) SELECT SearchEngineID, SearchPhrase, fresh_users, rn FROM ranked WHERE rn <= 3 ORDER BY SearchEngineID, rn",
+    "q033": "SELECT CounterID, COUNT(*) AS campaign_hits, SUM(CASE WHEN URL NOT LIKE '%?%' THEN 1 ELSE 0 END) AS bare_urls, CAST(SUM(CASE WHEN URL NOT LIKE '%?%' THEN 1 ELSE 0 END) AS DOUBLE) / COUNT(*) AS bare_share, COUNT(DISTINCT UTMCampaign) AS campaigns, ROUND(AVG(LENGTH(UTMCampaign)), 2) AS avg_campaign_len FROM hits WHERE UTMCampaign <> '' GROUP BY CounterID HAVING COUNT(*) >= 20 ORDER BY bare_share DESC, campaign_hits DESC, CounterID LIMIT 20",
+    "q034": "WITH cd AS (SELECT CounterID, EventDate FROM hits GROUP BY CounterID, EventDate), gaps AS (SELECT CounterID, CAST(EXTRACT(DAY FROM EventDate) AS INTEGER) - CAST(EXTRACT(DAY FROM COALESCE(LAG(EventDate) OVER (PARTITION BY CounterID ORDER BY EventDate), EventDate)) AS INTEGER) AS gap_days FROM cd) SELECT CounterID, COUNT(*) AS active_days, MAX(gap_days) AS longest_gap FROM gaps GROUP BY CounterID HAVING COUNT(*) >= 3 ORDER BY longest_gap DESC, active_days DESC, CounterID LIMIT 20",
+    "q035": "SELECT COUNT(*) AS opener_windows, (SELECT COUNT(DISTINCT WindowName) FROM hits WHERE WindowName <> 0) AS all_windows FROM (SELECT DISTINCT WindowName FROM hits WHERE WindowName <> 0 INTERSECT SELECT DISTINCT OpenerName FROM hits WHERE OpenerName <> 0) t ORDER BY opener_windows",
+    "q036": "WITH h AS (SELECT EventDate, EXTRACT(HOUR FROM EventTime) AS hr, COUNT(*) AS hit_cnt, AVG(DNSTiming) AS avg_dns FROM hits WHERE DNSTiming > 0 GROUP BY EventDate, EXTRACT(HOUR FROM EventTime) HAVING COUNT(*) >= 500), r AS (SELECT EventDate, hr, hit_cnt, avg_dns, ROW_NUMBER() OVER (PARTITION BY EventDate ORDER BY avg_dns DESC, hr) AS rn FROM h) SELECT EventDate, rn, hr, hit_cnt, ROUND(avg_dns, 2) AS avg_dns_ms FROM r WHERE rn <= 2 ORDER BY EventDate, rn",
+    "q037": "WITH touches AS (SELECT UserID, CASE WHEN AdvEngineID <> 0 THEN 'ad' WHEN SearchEngineID <> 0 THEN 'search' ELSE 'social' END AS channel, ROW_NUMBER() OVER (PARTITION BY UserID ORDER BY EventTime, WatchID) AS rn_first, ROW_NUMBER() OVER (PARTITION BY UserID ORDER BY EventTime DESC, WatchID DESC) AS rn_last FROM hits WHERE EventDate >= '2013-07-01' AND EventDate <= '2013-07-07' AND (AdvEngineID <> 0 OR SearchEngineID <> 0 OR SocialSourceNetworkID <> 0)), per_user AS (SELECT UserID, MAX(CASE WHEN rn_first = 1 THEN channel END) AS first_touch, MAX(CASE WHEN rn_last = 1 THEN channel END) AS last_touch, COUNT(*) AS touches_cnt FROM touches GROUP BY UserID) SELECT first_touch, last_touch, COUNT(*) AS users, SUM(touches_cnt) AS touches_total FROM per_user GROUP BY first_touch, last_touch ORDER BY users DESC, first_touch, last_touch",
+    "q038": "SELECT c.RefererCategoryID, c.hits_cnt, (SELECT COUNT(*) FROM hits x WHERE x.RefererCategoryID = c.RefererCategoryID AND x.IsMobile = 1 AND x.JavaEnable = 0) AS mobile_nojava_hits, (SELECT COUNT(DISTINCT y.RegionID) FROM hits y WHERE y.RefererCategoryID = c.RefererCategoryID AND y.HistoryLength > 5) AS deep_regions FROM (SELECT RefererCategoryID, COUNT(*) AS hits_cnt FROM hits GROUP BY RefererCategoryID ORDER BY hits_cnt DESC, RefererCategoryID LIMIT 5) c ORDER BY c.hits_cnt DESC, c.RefererCategoryID",
+    "q039": "WITH ad_users AS (SELECT UserID, MIN(EventTime) AS first_ad FROM hits WHERE AdvEngineID <> 0 GROUP BY UserID), post AS (SELECT h.UserID AS uid, COUNT(*) AS post_hits, SUM(h.IsNotBounce) AS post_engaged FROM hits h JOIN ad_users a ON h.UserID = a.UserID WHERE h.EventTime > a.first_ad GROUP BY h.UserID) SELECT CASE WHEN post_hits >= 100 THEN 'c_100_plus' WHEN post_hits >= 10 THEN 'b_10_99' ELSE 'a_1_9' END AS bucket, COUNT(*) AS users, SUM(post_engaged) AS engaged_hits, SUM(post_hits) AS total_post_hits FROM post GROUP BY CASE WHEN post_hits >= 100 THEN 'c_100_plus' WHEN post_hits >= 10 THEN 'b_10_99' ELSE 'a_1_9' END ORDER BY bucket",
+    "q040": "SELECT step_no, step_name, users FROM (SELECT 1 AS step_no, 'all_visitors' AS step_name, COUNT(DISTINCT UserID) AS users FROM hits UNION ALL SELECT 2, 'searchers', COUNT(DISTINCT UserID) FROM hits WHERE SearchPhrase <> '' UNION ALL SELECT 3, 'engaged_searchers', COUNT(DISTINCT UserID) FROM hits WHERE SearchPhrase <> '' AND IsNotBounce = 1 UNION ALL SELECT 4, 'searchers_with_events', COUNT(DISTINCT UserID) FROM hits WHERE IsEvent = 1 AND UserID IN (SELECT UserID FROM hits WHERE SearchPhrase <> '')) f ORDER BY step_no",
+    "q041": "WITH rs AS (SELECT TraficSourceID, RegionID, COUNT(*) AS c FROM hits GROUP BY TraficSourceID, RegionID HAVING COUNT(*) >= 100) SELECT a.TraficSourceID, MIN(a.RegionID) AS top_region, MAX(a.c) AS hits_cnt FROM rs a WHERE a.c = (SELECT MAX(b.c) FROM rs b WHERE b.TraficSourceID = a.TraficSourceID) GROUP BY a.TraficSourceID ORDER BY a.TraficSourceID",
+    "q042": "WITH t AS (SELECT UserID, EventTime, LAG(EventTime) OVER (PARTITION BY UserID ORDER BY EventTime, WatchID) AS prev_time FROM hits WHERE EventDate >= '2013-07-08' AND EventDate <= '2013-07-14') SELECT UserID, COUNT(*) AS hit_count, SUM(CASE WHEN EventTime = prev_time THEN 1 ELSE 0 END) AS same_second_hits FROM t GROUP BY UserID HAVING COUNT(*) >= 100 ORDER BY same_second_hits DESC, hit_count DESC, UserID LIMIT 20",
+    "q043": "SELECT COUNT(*) AS new_phrases, AVG(LENGTH(SearchPhrase)) AS avg_len, MAX(LENGTH(SearchPhrase)) AS max_len FROM (SELECT DISTINCT SearchPhrase FROM hits WHERE SearchPhrase <> '' AND EventDate >= '2013-07-25' EXCEPT SELECT DISTINCT SearchPhrase FROM hits WHERE SearchPhrase <> '' AND EventDate < '2013-07-25') t ORDER BY new_phrases",
+    "q044": "SELECT t.RefererCategoryID, t.hit_cnt, t.users, (SELECT COUNT(DISTINCT h.UserID) FROM hits h WHERE h.RefererCategoryID = t.RefererCategoryID AND h.IsEvent = 1) AS event_users FROM (SELECT RefererCategoryID, COUNT(*) AS hit_cnt, COUNT(DISTINCT UserID) AS users FROM hits GROUP BY RefererCategoryID ORDER BY hit_cnt DESC, RefererCategoryID LIMIT 10) t ORDER BY t.hit_cnt DESC, t.RefererCategoryID",
+    "q045": "WITH uc AS (SELECT CounterID, UserID, COUNT(DISTINCT EventDate) AS days FROM hits GROUP BY CounterID, UserID) SELECT CounterID, COUNT(*) AS users, SUM(CASE WHEN days >= 2 THEN 1 ELSE 0 END) AS repeat_users, CAST(SUM(CASE WHEN days >= 2 THEN 1 ELSE 0 END) AS DOUBLE PRECISION) / COUNT(*) AS repeat_rate, MAX(days) AS max_days FROM uc GROUP BY CounterID HAVING COUNT(*) >= 500 ORDER BY repeat_rate DESC, users DESC, CounterID LIMIT 20",
+    "q046": "SELECT day_of_month, FlashMajor, users, rnk FROM (SELECT CAST(EXTRACT(DAY FROM EventDate) AS INTEGER) AS day_of_month, FlashMajor, COUNT(DISTINCT UserID) AS users, RANK() OVER (PARTITION BY CAST(EXTRACT(DAY FROM EventDate) AS INTEGER) ORDER BY COUNT(DISTINCT UserID) DESC) AS rnk FROM hits WHERE FlashMajor > 0 GROUP BY CAST(EXTRACT(DAY FROM EventDate) AS INTEGER), FlashMajor) t WHERE rnk <= 2 ORDER BY day_of_month, rnk, FlashMajor LIMIT 100",
+    "q047": "WITH ud AS (SELECT DISTINCT UserID, CAST(EXTRACT(DAY FROM EventDate) AS INTEGER) AS d FROM hits), shifted AS (SELECT UserID, d, d + 1 AS next_d FROM ud), retained AS (SELECT s.d AS d, COUNT(*) AS retained_users FROM shifted s JOIN ud u ON s.UserID = u.UserID AND s.next_d = u.d GROUP BY s.d), totals AS (SELECT d, COUNT(*) AS active_users FROM ud GROUP BY d) SELECT t.d AS day_of_month, t.active_users, r.retained_users, CAST(r.retained_users AS DOUBLE PRECISION) / t.active_users AS next_day_rate FROM totals t JOIN retained r ON t.d = r.d ORDER BY day_of_month",
+    "q048": "WITH noads AS (SELECT URLRegionID FROM hits WHERE SearchEngineID <> 0 GROUP BY URLRegionID EXCEPT SELECT URLRegionID FROM hits WHERE AdvEngineID <> 0 GROUP BY URLRegionID) SELECT URLRegionID, COUNT(*) AS search_hits, COUNT(DISTINCT SearchPhrase) AS phrases FROM hits WHERE SearchEngineID <> 0 AND URLRegionID IN (SELECT URLRegionID FROM noads) GROUP BY URLRegionID ORDER BY search_hits DESC, URLRegionID LIMIT 20",
+    "q049": "SELECT h.URLHash, COUNT(*) AS search_hits, COUNT(DISTINCT h.UserID) AS users FROM hits h WHERE h.SearchEngineID > 0 AND NOT EXISTS (SELECT 1 FROM hits a WHERE a.URLHash = h.URLHash AND a.AdvEngineID <> 0) GROUP BY h.URLHash ORDER BY search_hits DESC, h.URLHash LIMIT 20",
+    "q050": "SELECT word_bucket, COUNT(*) AS searches, COUNT(DISTINCT SearchPhrase) AS phrases, SUM(CASE WHEN AdvEngineID <> 0 THEN 1 ELSE 0 END) AS ad_searches, AVG(LENGTH(SearchPhrase)) AS avg_chars FROM (SELECT CASE WHEN SearchPhrase LIKE '% % % %' THEN 4 WHEN SearchPhrase LIKE '% % %' THEN 3 WHEN SearchPhrase LIKE '% %' THEN 2 ELSE 1 END AS word_bucket, SearchPhrase, AdvEngineID FROM hits WHERE SearchPhrase <> '') t GROUP BY word_bucket ORDER BY word_bucket",
+    "q051": "SELECT RemoteIP, COUNT(*) AS hit_count, COUNT(DISTINCT UserID) AS users, CAST(COUNT(*) AS DOUBLE PRECISION) / CAST((SELECT AVG(ip_hits) FROM (SELECT COUNT(*) AS ip_hits FROM hits GROUP BY RemoteIP) t) AS DOUBLE PRECISION) AS times_avg FROM hits GROUP BY RemoteIP HAVING COUNT(*) > 200 * (SELECT AVG(ip_hits) FROM (SELECT COUNT(*) AS ip_hits FROM hits GROUP BY RemoteIP) t2) ORDER BY hit_count DESC, RemoteIP LIMIT 30",
+    "q052": "WITH top_c AS (SELECT BrowserCountry FROM hits WHERE BrowserCountry <> '' GROUP BY BrowserCountry ORDER BY COUNT(*) DESC, BrowserCountry LIMIT 5), cl AS (SELECT BrowserCountry, BrowserLanguage, COUNT(*) AS c FROM hits WHERE BrowserCountry IN (SELECT BrowserCountry FROM top_c) GROUP BY BrowserCountry, BrowserLanguage), r AS (SELECT BrowserCountry, BrowserLanguage, c, ROW_NUMBER() OVER (PARTITION BY BrowserCountry ORDER BY c DESC, BrowserLanguage) AS rn FROM cl) SELECT BrowserCountry, BrowserLanguage, c, rn FROM r WHERE rn <= 3 ORDER BY BrowserCountry, rn",
+    "q053": "WITH du AS (SELECT UserID, EXTRACT(DAY FROM EventDate) AS d FROM hits GROUP BY UserID, EXTRACT(DAY FROM EventDate)), cohort AS (SELECT d, COUNT(*) AS users FROM du GROUP BY d), ret AS (SELECT a.d AS d, COUNT(*) AS retained FROM du a INNER JOIN (SELECT UserID, d - 1 AS prev_d FROM du) b ON a.UserID = b.UserID AND a.d = b.prev_d GROUP BY a.d) SELECT c.d AS day_of_month, c.users, COALESCE(r.retained, 0) AS retained_next_day, CAST(COALESCE(r.retained, 0) AS DOUBLE PRECISION) / c.users AS next_day_rate FROM cohort c LEFT JOIN ret r ON c.d = r.d ORDER BY day_of_month",
+    "q054": "SELECT len_bucket, COUNT(*) AS hits, COUNT(DISTINCT CounterID) AS counters, ROUND(AVG(ResolutionHeight), 1) AS avg_height, SUM(CASE WHEN Title LIKE '%-%' THEN 1 ELSE 0 END) AS dashed_titles FROM (SELECT CAST(FLOOR(CAST(LENGTH(Title) AS DOUBLE PRECISION) / 20) AS INTEGER) * 20 AS len_bucket, CounterID, ResolutionHeight, Title FROM hits WHERE Title <> '') t GROUP BY len_bucket ORDER BY len_bucket LIMIT 50",
+    "q055": "WITH age_hist AS (SELECT Age, AVG(HistoryLength) AS avg_hist FROM hits GROUP BY Age) SELECT h.IsMobile, h.Age, COUNT(*) AS deep_hits, COUNT(DISTINCT h.UserID) AS users FROM hits h WHERE h.HistoryLength > (SELECT a.avg_hist FROM age_hist a WHERE a.Age = h.Age) GROUP BY h.IsMobile, h.Age ORDER BY h.IsMobile, h.Age LIMIT 100",
+    "q056": "WITH phones AS (SELECT MobilePhone FROM hits WHERE MobilePhone <> 0 GROUP BY MobilePhone ORDER BY COUNT(*) DESC, MobilePhone LIMIT 10), pr AS (SELECT MobilePhone, URLRegionID, COUNT(*) AS hit_count FROM hits WHERE MobilePhone IN (SELECT MobilePhone FROM phones) GROUP BY MobilePhone, URLRegionID), r AS (SELECT MobilePhone, URLRegionID, hit_count, CAST(hit_count AS DOUBLE PRECISION) / CAST(SUM(hit_count) OVER (PARTITION BY MobilePhone) AS DOUBLE PRECISION) AS share, ROW_NUMBER() OVER (PARTITION BY MobilePhone ORDER BY hit_count DESC, URLRegionID) AS rn FROM pr) SELECT MobilePhone, rn, URLRegionID, hit_count, share FROM r WHERE rn <= 3 ORDER BY MobilePhone, rn",
+    "q057": "WITH first_seen AS (SELECT UserID, MIN(EventDate) AS first_day FROM hits GROUP BY UserID HAVING MIN(EventDate) <= DATE '2013-07-03'), daily AS (SELECT UserID, EventDate FROM hits WHERE EventDate <= DATE '2013-07-10' GROUP BY UserID, EventDate) SELECT f.first_day AS cohort_day, EXTRACT(DAY FROM d.EventDate) - EXTRACT(DAY FROM f.first_day) AS day_offset, COUNT(*) AS active_users FROM daily d INNER JOIN first_seen f ON d.UserID = f.UserID GROUP BY f.first_day, EXTRACT(DAY FROM d.EventDate) - EXTRACT(DAY FROM f.first_day) ORDER BY cohort_day, day_offset",
+    "q058": "SELECT h.SearchEngineID, COUNT(DISTINCT h.UserID) AS never_refreshing_users, COUNT(*) AS hits FROM hits h WHERE h.SearchEngineID <> 0 AND NOT EXISTS (SELECT 1 FROM hits r WHERE r.UserID = h.UserID AND r.IsRefresh = 1) GROUP BY h.SearchEngineID ORDER BY never_refreshing_users DESC, h.SearchEngineID LIMIT 20",
+    "q059": "SELECT HasGCLID, has_query, has_utm, COUNT(*) AS hits_total, COUNT(DISTINCT UserID) AS users, SUM(CASE WHEN UTMCampaign <> '' THEN 1 ELSE 0 END) AS tagged_campaign FROM (SELECT HasGCLID, CASE WHEN URL LIKE '%?%' THEN 1 ELSE 0 END AS has_query, CASE WHEN LOWER(URL) LIKE '%utm%' THEN 1 ELSE 0 END AS has_utm, UserID, UTMCampaign FROM hits) t GROUP BY HasGCLID, has_query, has_utm ORDER BY hits_total DESC, HasGCLID, has_query, has_utm",
+    "q060": "WITH langs AS (SELECT BrowserLanguage FROM hits WHERE BrowserLanguage <> '' GROUP BY BrowserLanguage ORDER BY COUNT(*) DESC, MIN(WatchID) LIMIT 8), cv AS (SELECT BrowserLanguage, CodeVersion, COUNT(*) AS hit_count FROM hits WHERE BrowserLanguage IN (SELECT BrowserLanguage FROM langs) GROUP BY BrowserLanguage, CodeVersion), r AS (SELECT BrowserLanguage, CodeVersion, hit_count, CAST(hit_count AS DOUBLE PRECISION) / CAST(SUM(hit_count) OVER (PARTITION BY BrowserLanguage) AS DOUBLE PRECISION) AS share, RANK() OVER (PARTITION BY BrowserLanguage ORDER BY hit_count DESC) AS rnk FROM cv) SELECT BrowserLanguage, rnk, CodeVersion, hit_count, share FROM r WHERE rnk <= 2 ORDER BY BrowserLanguage, rnk, CodeVersion LIMIT 100",
+    "q061": "SELECT (SELECT COUNT(*) FROM (SELECT UserID FROM hits WHERE EventDate <= '2013-07-07' GROUP BY UserID INTERSECT SELECT UserID FROM hits WHERE EventDate >= '2013-07-25' GROUP BY UserID) r) AS retained_users, (SELECT COUNT(*) FROM (SELECT UserID FROM hits WHERE EventDate <= '2013-07-07' GROUP BY UserID EXCEPT SELECT UserID FROM hits WHERE EventDate >= '2013-07-25' GROUP BY UserID) c) AS churned_users ORDER BY retained_users, churned_users",
+    "q062": "WITH user_days AS (SELECT UserID, MIN(EventDate) AS first_day, COUNT(DISTINCT EventDate) AS active_days FROM hits GROUP BY UserID) SELECT EXTRACT(DAY FROM first_day) AS cohort_day, COUNT(*) AS users, SUM(CASE WHEN active_days > 1 THEN 1 ELSE 0 END) AS returning_users, CAST(SUM(CASE WHEN active_days > 1 THEN 1 ELSE 0 END) AS DOUBLE PRECISION) / COUNT(*) AS return_rate FROM user_days GROUP BY EXTRACT(DAY FROM first_day) ORDER BY cohort_day",
+    "q063": "WITH w1 AS (SELECT CounterID, COUNT(*) AS c1, AVG(ResponseStartTiming) AS r1 FROM hits WHERE EventDate BETWEEN '2013-07-01' AND '2013-07-07' GROUP BY CounterID HAVING COUNT(*) >= 500), w4 AS (SELECT CounterID, COUNT(*) AS c4, AVG(ResponseStartTiming) AS r4 FROM hits WHERE EventDate BETWEEN '2013-07-22' AND '2013-07-28' GROUP BY CounterID HAVING COUNT(*) >= 500) SELECT w1.CounterID, w1.c1, w4.c4, ROUND(CAST(w4.c4 AS DOUBLE PRECISION) / w1.c1, 3) AS growth, ROUND(w4.r4 - w1.r1, 1) AS rst_drift FROM w1 INNER JOIN w4 ON w1.CounterID = w4.CounterID ORDER BY growth DESC, w1.CounterID LIMIT 30",
+    "q064": "SELECT h.EventDate, COUNT(*) AS search_hits, COUNT(DISTINCT h.UserID) AS searchers FROM hits h WHERE h.SearchPhrase <> '' AND EXISTS (SELECT 1 FROM hits h2 WHERE h2.UserID = h.UserID AND h2.EventDate = h.EventDate AND h2.IsRefresh = 1) GROUP BY h.EventDate ORDER BY h.EventDate",
+    "q065": "WITH cv AS (SELECT EventDate, CodeVersion, COUNT(DISTINCT UserID) AS users FROM hits WHERE EventDate <= '2013-07-10' AND IsRefresh = 0 GROUP BY EventDate, CodeVersion), r AS (SELECT EventDate, CodeVersion, users, DENSE_RANK() OVER (PARTITION BY EventDate ORDER BY users DESC) AS dr FROM cv) SELECT EventDate, dr, CodeVersion, users FROM r WHERE dr <= 3 ORDER BY EventDate, dr, CodeVersion LIMIT 100",
+    "q066": "SELECT hr, hit_count, SUM(hit_count) OVER (ORDER BY hr ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS running_hits, CAST(SUM(hit_count) OVER (ORDER BY hr ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS DOUBLE PRECISION) / CAST(SUM(hit_count) OVER () AS DOUBLE PRECISION) AS running_share FROM (SELECT EXTRACT(HOUR FROM EventTime) AS hr, COUNT(*) AS hit_count FROM hits WHERE IsRefresh = 1 AND EventDate = '2013-07-15' AND CounterID = (SELECT CounterID FROM hits WHERE IsRefresh = 1 GROUP BY CounterID ORDER BY COUNT(*) DESC, CounterID LIMIT 1) GROUP BY EXTRACT(HOUR FROM EventTime)) h ORDER BY hr",
+    "q067": "WITH d AS (SELECT CounterID, EXTRACT(DAY FROM EventDate) AS dom, COUNT(*) AS hit_count FROM hits GROUP BY CounterID, EXTRACT(DAY FROM EventDate) HAVING COUNT(*) >= 1000) SELECT a.CounterID AS counter_id, a.dom AS base_day, a.hit_count AS base_hits, b.hit_count AS next_hits, CAST(b.hit_count AS DOUBLE PRECISION) / NULLIF(a.hit_count, 0) AS growth FROM d a INNER JOIN d b ON a.CounterID = b.CounterID AND b.dom = a.dom + 1 ORDER BY growth DESC, counter_id, base_day LIMIT 25",
+    "q068": "SELECT h.URLRegionID, COUNT(*) AS search_hits, COUNT(DISTINCT h.UserID) AS users FROM hits h WHERE h.SearchEngineID <> 0 AND NOT EXISTS (SELECT 1 FROM hits r WHERE r.URLRegionID = h.URLRegionID AND r.HasGCLID = 1) GROUP BY h.URLRegionID ORDER BY search_hits DESC, h.URLRegionID LIMIT 20",
+    "q069": "WITH wk AS (SELECT CAST(FLOOR(CAST(EXTRACT(DAY FROM EventDate) - 1 AS DOUBLE PRECISION) / 7) AS INTEGER) + 1 AS week_no, TraficSourceID, COUNT(DISTINCT UserID) AS users FROM hits GROUP BY CAST(FLOOR(CAST(EXTRACT(DAY FROM EventDate) - 1 AS DOUBLE PRECISION) / 7) AS INTEGER) + 1, TraficSourceID), ranked AS (SELECT week_no, TraficSourceID, users, RANK() OVER (PARTITION BY week_no ORDER BY users DESC, TraficSourceID) AS rnk FROM wk) SELECT week_no, TraficSourceID, users, rnk FROM ranked WHERE rnk <= 3 ORDER BY week_no, rnk",
+    "q070": "SELECT SUBSTRING(BrowserLanguage, 1, 2) AS lang2, COUNT(*) AS hits_cnt, SUM(CASE WHEN Referer LIKE '%?%' THEN 1 ELSE 0 END) AS query_referers, SUM(CASE WHEN Referer LIKE '%utm_%' THEN 1 ELSE 0 END) AS utm_referers FROM hits WHERE BrowserLanguage <> '' GROUP BY SUBSTRING(BrowserLanguage, 1, 2) HAVING COUNT(*) > 1000 ORDER BY hits_cnt DESC, lang2 LIMIT 20",
+    "q071": "SELECT has_artificial, TraficSourceID, COUNT(*) AS hit_count, COUNT(DISTINCT UserID) AS users FROM (SELECT CASE WHEN UserID IN (SELECT UserID FROM hits WHERE IsArtifical <> 0) THEN 1 ELSE 0 END AS has_artificial, TraficSourceID, UserID FROM hits WHERE IsArtifical = 0) t GROUP BY has_artificial, TraficSourceID ORDER BY has_artificial, TraficSourceID",
+    "q072": "SELECT clock, hr, hit_count, users FROM (SELECT 'server' AS clock, EXTRACT(HOUR FROM EventTime) AS hr, COUNT(*) AS hit_count, COUNT(DISTINCT UserID) AS users FROM hits WHERE IsRefresh = 0 GROUP BY EXTRACT(HOUR FROM EventTime) UNION ALL SELECT 'local' AS clock, EXTRACT(HOUR FROM LocalEventTime) AS hr, COUNT(*) AS hit_count, COUNT(DISTINCT UserID) AS users FROM hits WHERE IsRefresh = 0 GROUP BY EXTRACT(HOUR FROM LocalEventTime)) t ORDER BY clock, hr",
+    "q073": "WITH s AS (SELECT UserID, EventDate, MIN(EventTime) AS first_search FROM hits WHERE SearchEngineID <> 0 GROUP BY UserID, EventDate), a AS (SELECT UserID, EventDate, MAX(EventTime) AS last_adv FROM hits WHERE AdvEngineID <> 0 GROUP BY UserID, EventDate) SELECT s.EventDate, COUNT(*) AS users_with_both, SUM(CASE WHEN a.last_adv > s.first_search THEN 1 ELSE 0 END) AS adv_after_search FROM s JOIN a ON s.UserID = a.UserID AND s.EventDate = a.EventDate GROUP BY s.EventDate ORDER BY s.EventDate",
+    "q074": "SELECT h.UserID, COUNT(*) AS hits_cnt, COUNT(DISTINCT h.RefererHash) AS referers FROM hits h WHERE h.TraficSourceID = 2 AND NOT EXISTS (SELECT 1 FROM hits r WHERE r.UserID = h.UserID AND r.IsRefresh = 1) GROUP BY h.UserID ORDER BY hits_cnt DESC, referers DESC, h.UserID LIMIT 15",
+    "q075": "SELECT CASE WHEN Referer LIKE 'https://%' THEN 'https' WHEN Referer LIKE 'http://%' THEN 'http' ELSE 'other' END AS scheme, RefererCategoryID, COUNT(*) AS hits_cnt, ROUND(AVG(LENGTH(Referer)), 1) AS avg_len FROM hits WHERE Referer <> '' GROUP BY CASE WHEN Referer LIKE 'https://%' THEN 'https' WHEN Referer LIKE 'http://%' THEN 'http' ELSE 'other' END, RefererCategoryID HAVING COUNT(*) > 500 ORDER BY scheme, RefererCategoryID LIMIT 100",
+    "q076": "WITH u AS (SELECT SearchEngineID, UserID, COUNT(*) AS hits_per_user FROM hits WHERE SearchEngineID <> 0 GROUP BY SearchEngineID, UserID) SELECT SearchEngineID, COUNT(*) AS users, ROUND(AVG(hits_per_user), 2) AS avg_hits_per_user, MAX(hits_per_user) AS max_hits_per_user, CAST(SUM(CASE WHEN hits_per_user = 1 THEN 1 ELSE 0 END) AS DOUBLE PRECISION) / NULLIF(COUNT(*), 0) AS single_hit_share FROM u GROUP BY SearchEngineID HAVING COUNT(*) >= 100 ORDER BY users DESC, SearchEngineID LIMIT 20",
+    "q077": "WITH a AS (SELECT ParamCurrency AS cur, COUNT(*) AS c1 FROM hits WHERE ParamCurrency <> '' AND EventDate < '2013-07-16' GROUP BY ParamCurrency), b AS (SELECT ParamCurrency AS cur, COUNT(*) AS c2 FROM hits WHERE ParamCurrency <> '' AND EventDate >= '2013-07-16' GROUP BY ParamCurrency) SELECT CASE WHEN COALESCE(a.c1, 0) > 0 THEN a.cur ELSE b.cur END AS currency, COALESCE(a.c1, 0) AS first_half, COALESCE(b.c2, 0) AS second_half, COALESCE(a.c1, 0) + COALESCE(b.c2, 0) AS total FROM a FULL OUTER JOIN b ON a.cur = b.cur ORDER BY total DESC, currency LIMIT 30",
+    "q078": "SELECT EXTRACT(DAY FROM h) AS d, EXTRACT(HOUR FROM h) AS peak_hour, c AS peak_hits, ROUND(CAST(c AS DOUBLE PRECISION) / day_total, 4) AS peak_share FROM (SELECT h, c, ROW_NUMBER() OVER (PARTITION BY EXTRACT(DAY FROM h) ORDER BY c DESC, h) AS rn, SUM(c) OVER (PARTITION BY EXTRACT(DAY FROM h)) AS day_total FROM (SELECT DATE_TRUNC('hour', EventTime) AS h, COUNT(*) AS c FROM hits WHERE IsRefresh = 0 GROUP BY DATE_TRUNC('hour', EventTime)) x) y WHERE rn = 1 ORDER BY d",
+    "q079": "WITH comets AS (SELECT UserID FROM hits GROUP BY UserID HAVING COUNT(DISTINCT EventDate) = 1 AND COUNT(*) >= 50) SELECT h.TraficSourceID, COUNT(DISTINCT h.UserID) AS comet_users, COUNT(*) AS hits_cnt, ROUND(AVG(h.DNSTiming), 2) AS avg_dns FROM hits h WHERE h.UserID IN (SELECT UserID FROM comets) GROUP BY h.TraficSourceID ORDER BY comet_users DESC, h.TraficSourceID",
+    "q080": "SELECT CASE WHEN span_min = 0 THEN 0 WHEN span_min < 5 THEN 1 WHEN span_min < 30 THEN 2 WHEN span_min < 120 THEN 3 ELSE 4 END AS span_bucket, COUNT(*) AS user_days, CAST(SUM(CASE WHEN events > 0 THEN 1 ELSE 0 END) AS DOUBLE PRECISION) / COUNT(*) AS event_day_share, CAST(SUM(hit_cnt) AS DOUBLE PRECISION) / COUNT(*) AS avg_hits FROM (SELECT UserID, EventDate, (EXTRACT(HOUR FROM MAX(EventTime)) * 60 + EXTRACT(MINUTE FROM MAX(EventTime))) - (EXTRACT(HOUR FROM MIN(EventTime)) * 60 + EXTRACT(MINUTE FROM MIN(EventTime))) AS span_min, SUM(IsEvent) AS events, COUNT(*) AS hit_cnt FROM hits GROUP BY UserID, EventDate) d GROUP BY span_bucket ORDER BY span_bucket",
+    "q081": "SELECT SearchEngineID, hr, search_hits FROM (SELECT SearchEngineID, EXTRACT(HOUR FROM EventTime) AS hr, COUNT(*) AS search_hits, ROW_NUMBER() OVER (PARTITION BY SearchEngineID ORDER BY COUNT(*) DESC, EXTRACT(HOUR FROM EventTime)) AS rn FROM hits WHERE SearchEngineID <> 0 AND SearchPhrase <> '' GROUP BY SearchEngineID, EXTRACT(HOUR FROM EventTime)) t WHERE rn <= 2 ORDER BY SearchEngineID, rn LIMIT 100",
+    "q082": "WITH src AS (SELECT TraficSourceID, AVG(DNSTiming) AS avg_dns FROM hits GROUP BY TraficSourceID) SELECT h.TraficSourceID, COUNT(*) AS slow_dns_hits, SUM(h.IsMobile) AS mobile_slow FROM hits h JOIN src s ON s.TraficSourceID = h.TraficSourceID WHERE h.DNSTiming > s.avg_dns GROUP BY h.TraficSourceID ORDER BY h.TraficSourceID",
+    "q083": "WITH d AS (SELECT CAST(EXTRACT(DAY FROM EventDate) AS INTEGER) AS dn, CAST(EXTRACT(DAY FROM EventDate) + 1 AS INTEGER) AS next_dn, COUNT(*) AS c, SUM(CASE WHEN Robotness > 0 THEN 1 ELSE 0 END) AS robots FROM hits WHERE EventDate >= '2013-07-01' AND EventDate <= '2013-07-31' GROUP BY EventDate) SELECT cur.dn, cur.c, prev.c AS prev_c, cur.robots, prev.robots AS prev_robots, CAST(cur.robots AS BIGINT) - CAST(prev.robots AS BIGINT) AS robot_delta FROM d cur INNER JOIN d prev ON cur.dn = prev.next_dn ORDER BY robot_delta DESC, cur.dn LIMIT 10",
+    "q084": "SELECT OS, UserAgent FROM (SELECT OS, UserAgent FROM hits WHERE JavaEnable = 1 GROUP BY OS, UserAgent HAVING COUNT(*) >= 100 EXCEPT SELECT OS, UserAgent FROM hits WHERE IsMobile = 1 GROUP BY OS, UserAgent) t ORDER BY OS, UserAgent LIMIT 100",
+    "q085": "SELECT first_day, new_users, SUM(new_users) OVER (ORDER BY first_day ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS cumulative_users FROM (SELECT first_day, COUNT(*) AS new_users FROM (SELECT UserID, MIN(EventDate) AS first_day FROM hits GROUP BY UserID) u GROUP BY first_day) d ORDER BY first_day",
+    "q086": "WITH ed AS (SELECT SearchEngineID, EventDate, COUNT(*) AS c FROM hits WHERE SearchEngineID <> 0 AND SearchPhrase <> '' GROUP BY SearchEngineID, EventDate) SELECT e.SearchEngineID, e.EventDate, e.c AS search_hits FROM ed e JOIN (SELECT SearchEngineID, MAX(c) AS mc FROM ed GROUP BY SearchEngineID) m ON m.SearchEngineID = e.SearchEngineID AND e.c = m.mc ORDER BY search_hits DESC, e.SearchEngineID, e.EventDate LIMIT 50",
+    "q087": "SELECT scheme, has_query, is_html, IsMobile, COUNT(*) AS c, ROUND(AVG(url_len), 2) AS avg_len FROM (SELECT CASE WHEN URL LIKE 'https://%' THEN 'https' WHEN URL LIKE 'http://%' THEN 'http' ELSE 'other' END AS scheme, CASE WHEN URL LIKE '%?%' THEN 1 ELSE 0 END AS has_query, CASE WHEN LOWER(URL) LIKE '%.htm%' THEN 1 ELSE 0 END AS is_html, IsMobile, LENGTH(URL) AS url_len FROM hits WHERE URL <> '') t GROUP BY scheme, has_query, is_html, IsMobile ORDER BY scheme, has_query, is_html, IsMobile",
+    "q088": "WITH ad AS (SELECT UserID, EventTime, AdvEngineID FROM hits WHERE AdvEngineID <> 0), bounds AS (SELECT UserID, MIN(EventTime) AS t0, MAX(EventTime) AS t1 FROM ad GROUP BY UserID), touches AS (SELECT a.AdvEngineID AS engine, a.UserID AS uid, CASE WHEN a.EventTime = b.t0 THEN 1 ELSE 0 END AS is_first, CASE WHEN a.EventTime = b.t1 THEN 1 ELSE 0 END AS is_last FROM ad a JOIN bounds b ON a.UserID = b.UserID) SELECT engine, COUNT(DISTINCT CASE WHEN is_first = 1 THEN uid END) AS first_touch_users, COUNT(DISTINCT CASE WHEN is_last = 1 THEN uid END) AS last_touch_users, COUNT(DISTINCT uid) AS any_touch_users FROM touches GROUP BY engine ORDER BY first_touch_users DESC, engine LIMIT 30",
+    "q089": "WITH rd AS (SELECT URLRegionID, EventDate, COUNT(*) AS c FROM hits GROUP BY URLRegionID, EventDate) SELECT rd.URLRegionID, rd.EventDate, rd.c FROM rd JOIN (SELECT URLRegionID, AVG(c) AS ac FROM rd GROUP BY URLRegionID) r2 ON r2.URLRegionID = rd.URLRegionID WHERE rd.c > 2 * r2.ac ORDER BY rd.c DESC, rd.URLRegionID, rd.EventDate LIMIT 25",
+    "q090": "SELECT Age, RegionID, users FROM (SELECT Age, RegionID, COUNT(DISTINCT UserID) AS users, ROW_NUMBER() OVER (PARTITION BY Age ORDER BY COUNT(DISTINCT UserID) DESC, RegionID) AS rn FROM hits WHERE Age > 0 GROUP BY Age, RegionID) t WHERE rn <= 3 ORDER BY Age, rn LIMIT 99",
+    "q091": "SELECT dim_order, dim, val, c, searches, ROUND(CAST(searches AS DOUBLE) / c, 4) AS search_share FROM (SELECT 1 AS dim_order, 'IsMobile' AS dim, IsMobile AS val, COUNT(*) AS c, SUM(CASE WHEN SearchPhrase <> '' THEN 1 ELSE 0 END) AS searches FROM hits GROUP BY IsMobile UNION ALL SELECT 2, 'JavaEnable', JavaEnable, COUNT(*), SUM(CASE WHEN SearchPhrase <> '' THEN 1 ELSE 0 END) FROM hits GROUP BY JavaEnable UNION ALL SELECT 3, 'CookieEnable', CookieEnable, COUNT(*), SUM(CASE WHEN SearchPhrase <> '' THEN 1 ELSE 0 END) FROM hits GROUP BY CookieEnable UNION ALL SELECT 4, 'IsNotBounce', IsNotBounce, COUNT(*), SUM(CASE WHEN SearchPhrase <> '' THEN 1 ELSE 0 END) FROM hits GROUP BY IsNotBounce) t ORDER BY dim_order, val",
+    "q092": "SELECT UTMTerm, LENGTH(UTMTerm) AS term_len, COUNT(*) AS c, COUNT(DISTINCT UserID) AS users FROM hits WHERE UTMTerm <> '' GROUP BY UTMTerm HAVING COUNT(DISTINCT UserID) >= 2 ORDER BY users DESC, c DESC, UTMTerm LIMIT 30",
+    "q093": "WITH h AS (SELECT CAST(DATE_TRUNC('day', LocalEventTime) AS DATE) AS d, EXTRACT(HOUR FROM LocalEventTime) AS hr, COUNT(*) AS c FROM hits GROUP BY CAST(DATE_TRUNC('day', LocalEventTime) AS DATE), EXTRACT(HOUR FROM LocalEventTime)), r AS (SELECT d, hr, c, ROW_NUMBER() OVER (PARTITION BY d ORDER BY c DESC, hr) AS rn FROM h) SELECT d, hr, c FROM r WHERE rn = 1 ORDER BY d",
+    "q094": "WITH firsts AS (SELECT UserID, MIN(EventTime) AS t0 FROM hits GROUP BY UserID) SELECT h.TraficSourceID AS first_source, COUNT(DISTINCT h.UserID) AS users, SUM(CASE WHEN h.AdvEngineID <> 0 THEN 1 ELSE 0 END) AS ad_first_hits FROM hits h JOIN firsts f ON h.UserID = f.UserID AND h.EventTime = f.t0 GROUP BY h.TraficSourceID ORDER BY users DESC, first_source",
+    "q095": "WITH d AS (SELECT CounterID, EventDate, COUNT(*) AS cnt FROM hits WHERE IsRefresh = 0 GROUP BY CounterID, EventDate) SELECT d.CounterID, d.EventDate, d.cnt FROM d JOIN (SELECT CounterID, MAX(cnt) AS mc FROM d GROUP BY CounterID) m ON m.CounterID = d.CounterID AND d.cnt = m.mc WHERE d.cnt >= 1000 ORDER BY d.cnt DESC, d.CounterID, d.EventDate LIMIT 30",
+    "q096": "SELECT CASE WHEN ips = 1 THEN 1 WHEN ips <= 3 THEN 2 WHEN ips <= 10 THEN 3 WHEN ips <= 50 THEN 4 ELSE 5 END AS bucket, COUNT(*) AS users, MIN(ips) AS min_ips, MAX(ips) AS max_ips, ROUND(AVG(hit_count), 2) AS avg_hits, MAX(hit_count) AS max_hits FROM (SELECT UserID, COUNT(DISTINCT RemoteIP) AS ips, COUNT(*) AS hit_count FROM hits GROUP BY UserID) u GROUP BY CASE WHEN ips = 1 THEN 1 WHEN ips <= 3 THEN 2 WHEN ips <= 10 THEN 3 WHEN ips <= 50 THEN 4 ELSE 5 END ORDER BY bucket",
+    "q097": "SELECT HitColor, rn, BrowserCountry, users FROM (SELECT HitColor, BrowserCountry, users, ROW_NUMBER() OVER (PARTITION BY HitColor ORDER BY users DESC, BrowserCountry) AS rn FROM (SELECT HitColor, BrowserCountry, COUNT(DISTINCT UserID) AS users FROM hits WHERE BrowserCountry <> '' GROUP BY HitColor, BrowserCountry) g) t WHERE rn <= 3 ORDER BY HitColor, rn",
+    "q098": "SELECT scheme, COUNT(*) AS hits_total, AVG(url_len) AS avg_len, SUM(rewritten) AS rewritten_hits FROM (SELECT CASE WHEN OriginalURL = '' THEN 'empty' WHEN OriginalURL LIKE 'https://%' THEN 'https' WHEN OriginalURL LIKE 'http://%' THEN 'http' ELSE 'other' END AS scheme, LENGTH(OriginalURL) AS url_len, CASE WHEN OriginalURL <> '' AND OriginalURL <> URL THEN 1 ELSE 0 END AS rewritten FROM hits) t GROUP BY scheme ORDER BY hits_total DESC, scheme",
+    "q099": "WITH ud AS (SELECT UserID, EventDate, COUNT(*) AS hit_cnt, MAX(EXTRACT(HOUR FROM EventTime) * 60 + EXTRACT(MINUTE FROM EventTime)) - MIN(EXTRACT(HOUR FROM EventTime) * 60 + EXTRACT(MINUTE FROM EventTime)) AS span_min FROM hits WHERE IsRefresh = 0 GROUP BY UserID, EventDate), b AS (SELECT CASE WHEN span_min = 0 THEN 0 WHEN span_min < 10 THEN 1 WHEN span_min < 60 THEN 2 WHEN span_min < 240 THEN 3 ELSE 4 END AS span_bucket, hit_cnt FROM ud) SELECT span_bucket, COUNT(*) AS user_days, ROUND(AVG(hit_cnt), 2) AS avg_hits, MAX(hit_cnt) AS max_hits FROM b GROUP BY span_bucket ORDER BY span_bucket",
+    "q100": "SELECT AdvEngineID, SearchPhrase, users FROM (SELECT AdvEngineID, SearchPhrase, users, ROW_NUMBER() OVER (PARTITION BY AdvEngineID ORDER BY users DESC, SearchPhrase) AS rn FROM (SELECT AdvEngineID, SearchPhrase, COUNT(DISTINCT UserID) AS users FROM hits WHERE AdvEngineID <> 0 AND SearchPhrase <> '' GROUP BY AdvEngineID, SearchPhrase) a) b WHERE rn <= 3 ORDER BY AdvEngineID, users DESC, SearchPhrase LIMIT 100"
+   }
   }
  ],
  "production": [
