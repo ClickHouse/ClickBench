@@ -1,0 +1,15 @@
+#!/bin/bash
+set -eu
+
+PARQUET_PATH="${PWD}/hits.parquet"
+chmod a+rx "$PWD" || true
+chmod a+r "$PARQUET_PATH"
+
+sudo -u postgres psql -t -c "DROP DATABASE IF EXISTS test"
+sudo -u postgres psql -t -c "CREATE DATABASE test"
+sudo -u postgres psql -v ON_ERROR_STOP=1 test -t < create.sql
+
+sudo -u postgres psql -v ON_ERROR_STOP=1 test -t -c \
+    "SELECT lamina.ingest_parquet('${PARQUET_PATH}', 'hits', ARRAY['CounterID','EventDate','UserID','EventTime','WatchID'], 'hits'::regclass);"
+rm -f "$PARQUET_PATH"
+sync

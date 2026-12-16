@@ -151,6 +151,111 @@ every run, the errors and the beginning of the outputs. The workflow **Report th
 on pastila.nl (`--publish`), links it in the job summary, and keeps it in the
 artifact.
 
+## The whitepaper
+
+When a group is finished, the workflow **Write the whitepaper of the
+randomized benchmark** writes three documents about it, each one a single
+self-contained file:
+
+- `randomized-clickbench-<group>-whitepaper.html`, the report;
+- `randomized-clickbench-<group>-whitepaper.pdf`, the same report on A4 pages,
+  with page numbers in the table of contents and with bookmarks;
+- `randomized-clickbench-<group>-presentation.html`, the slides: they fit the
+  window, the arrow keys or a click turn them, `F` is the full screen.
+
+The report has a table of contents, the abstract with the results, the task
+(the systems, the machines, the dataset, the queries, the procedure and the
+metrics), the summary results (the ranking, the correctness and stability,
+the load and the storage, the requirements of the categories), the analysis
+(the distribution of the relative times, every query of every system on one
+chart, the features of SQL, the systems one by one and against each other,
+the failures), every query in detail (its formatted SQL and the time and
+outcome of every system), the links to the logs of every machine, the
+commands that reproduce the run, and the limitations.
+
+`whitepaper/build.py <results file>` makes the documents from the stored
+results of the group (see below) and from the logs in the sink. The numbers,
+the tables and the charts are computed (`whitepaper/model.py`, `charts.py`).
+A language model writes only the commentary (`whitepaper/prose.py`): the
+abstract, the findings, the notes about the systems and about the queries
+worth a look. It gets a digest of the results and the install part of the
+logs, and its answer is checked before it is used: every figure it cites has
+to be in the digest, the version of a system has to quote a line of its log,
+and the systems and queries it names have to exist. What fails goes back to
+the model, up to three rounds; then the build fails. `commentary.json` keeps
+the accepted commentary, `--commentary <file>` renders the documents again
+with it (after the same check), and `--no-commentary` makes them without a
+model.
+
+Then the model proofreads the documents as a reader gets them
+(`whitepaper/proofread.py`): the commentary is written from the figures, and
+the rest of the text is composed by the program, so nobody has seen the
+finished pages. It gets the text of the report and of the slides, block by
+block, and returns a new text for the paragraphs and the list items that
+need one: a garbled or clumsy sentence, a repetition, a bullet that is too
+long for a slide. A correction is made of what its block has. Every figure,
+id, name and unit of it must be in the block, written the same, and so must
+every word, apart from the words that join the others ("and", "of", "is");
+its characters are the ones of the block or plain ASCII; it has no markup
+and no link. So it can leave words out and put them in another order, and
+it cannot bring anything in. The model is told what was refused and answers
+again, up to three times; a correction that is still refused leaves the
+text as it was. What these checks cannot tell is whether a sentence that is
+made of the same words still means the same: that is the judgment of the
+model, as the commentary is. The headings, the tables, the charts, the SQL,
+the quoted lines of the logs, the captions and the disclosure cannot be
+corrected at all, and the title is computed: a storage that all the systems
+share is said once ("ClickHouse, DuckDB, Trino, and Presto on Iceberg on
+c6a.4xlarge"). `proofreading.json` keeps the corrections,
+`--proofreading <file>` applies them again (after the same checks, and only
+to the blocks that still read as they did), and `--no-proofreading` leaves
+the pass out.
+
+```bash
+pip install weasyprint    # for the PDF; it needs Pango
+random/whitepaper/build.py random/results/YYYYMMDD/<group>.json --output whitepaper
+```
+
+The workflow runs every hour, after the collector. A group is finished when
+every machine of it has sent a result or a log, or 28 hours after the launch.
+The three documents are the artifacts of the run, not archived, so each one
+downloads as it is; the two HTML documents are also posted to pastila.nl, with
+the links in the job summary. The whitepaper is written once for a state of
+the results of a group: an artifact named after the group and the fingerprint
+of its results marks it, so a later attempt of a system makes a new
+whitepaper, and a build that fails is tried three times and then left
+(`whitepaper/find-groups.sh`). To write the whitepaper of a group again, run
+the workflow with the group id.
+
+The results come from the sink, which accepts rows from anyone, and the
+documents are published, so nothing of a group is trusted:
+
+- The workflow writes by itself only about a group that this repository
+  launched: the launcher workflow leaves an artifact named
+  `random-group-<group>`, and a group without it (one launched from a
+  checkout, or one that exists only as rows in the sink) gets a whitepaper
+  only when somebody runs the workflow with its id. The record proves the
+  launch, not the results: they are rows of the same sink, they are not
+  signed, and a row that somebody else added for a launched group is taken
+  like the row of a machine. Every such row is a new state of the results,
+  so a group gets five whitepapers by itself and more only by its id.
+- The group file is checked before anything is made of it
+  (`whitepaper/check.py`): the documents are built from a copy that has the
+  fields they use only, each of its type and form - numbers are numbers, the
+  identifiers, hashes and names have their form, the SQL and the
+  descriptions are limited in length and have no control characters. A file
+  that fails the check gets no whitepaper, and a warning on the page of the
+  run. The texts that the machines sent (the errors of the systems, the
+  beginning of a wrong output) are not a reason to refuse a file: the color
+  codes are removed from them, a control character is replaced, a long text
+  is cut. All the texts are escaped where they are shown.
+- The key of the model provider is given only to the step that asks the
+  model. The step that renders the documents has no secrets, and the PDF
+  renderer may fetch nothing: neither a file of the runner nor a URL.
+
+The documents embed subsets of Source Sans 3 and Source Code Pro (SIL Open
+Font License, see `whitepaper/fonts/README.md`).
+
 ## Production and Challenger requirements
 
 The benchmark is meant to find immature systems, so it is not adjusted to the
@@ -201,15 +306,26 @@ their SQL, features and descriptions, and for every system and machine the
 translations, the load time, the data size, the total and penalized time, the
 geomean, the reference times and every run of every query (status, start,
 time, the time reported by the system, the error, and the beginning of the
-output of a wrong result). Systems without a result are listed with the error
-from the log of their machine. `production` has the verdicts of the Production
-requirements for every system and machine type; the `level` of a verdict is
-`null` when it is not assessed.
+output of a wrong result). The queries also have their adaptation for
+ClickHouse, the reference. A system without a result on a machine is listed
+with its translations and with the error from the log of that machine, or as
+`pending` while the machine has sent neither a result nor a log. `machines`
+has the machine types of the group and `launch_url` the workflow run that
+launched it. `production` has the verdicts of the Production requirements for
+every system and machine type; the `level` of a verdict is `null` when it is
+not assessed.
+
+`lib/payload.py restore <results file> <system> <dir>` writes the queries and
+the translations of a system back from this file, in the form that
+`lib/run-system.sh` takes, so a run can be repeated after the group is gone
+from the sink.
 
 The workflow **Collect the randomized benchmark results** runs every hour. It
-writes again the files of the groups with new results in the sink
+writes again the files of the groups with new results or logs in the sink
 (`collect-results.py`) and publishes them with a pull request that is merged
-(`collect-new-results.sh`), as the collector of JSONBench does.
+(`collect-new-results.sh`), as the collector of JSONBench does. A group with
+a row in the sink that is not what a machine sends is left as it is stored,
+with a warning on the page of the run; the other groups are collected.
 
 ## Adding a system
 

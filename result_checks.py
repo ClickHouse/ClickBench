@@ -74,9 +74,11 @@ def loads_strict(text):
 
 
 def is_number(value, minimum=0, maximum=None):
-    """A finite number in the range - not a bool, which is an int in Python."""
+    """A finite number in the range - not a bool, which is an int in Python.
+    isfinite is asked only of a float: of an integer of hundreds of digits it
+    raises OverflowError."""
     return (not isinstance(value, bool) and isinstance(value, (int, float))
-            and math.isfinite(value) and value >= minimum
+            and (isinstance(value, int) or math.isfinite(value)) and value >= minimum
             and (maximum is None or value <= maximum))
 
 

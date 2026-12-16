@@ -104,13 +104,20 @@ done
 
 for s in ${SYSTEMS}; do
     python3 "${HERE}/lib/payload.py" make "${group}" "${s}" "${OUT}/queries.json" "${OUT}/translated/${s}.json" \
-        "${OUT}/payload/${s}.json" > "${OUT}/payload/${s}.sha256"
+        "${OUT}/payload/${s}.json" "${MACHINES}" > "${OUT}/payload/${s}.sha256"
 done
 
 if [ -n "${DRY_RUN:-}" ]; then
     note "Dry run: the queries and translations are in ${OUT}"
     exit 0
 fi
+
+# The group starts here. In a workflow, its id becomes an output of the step:
+# the launcher workflow keeps it as an artifact, the record that this
+# repository launched the group (the sink accepts rows from anyone; see
+# whitepaper/find-groups.sh).
+echo "${group}" > "${OUT}/group"
+if [ -n "${GITHUB_OUTPUT:-}" ]; then echo "group=${group}" >> "${GITHUB_OUTPUT}"; fi
 
 for s in ${SYSTEMS}; do
     curl -sSf --max-time 300 "${RANDOM_SINK}&query=INSERT+INTO+data+FORMAT+RawBLOB" --data-binary @"${OUT}/payload/${s}.json"

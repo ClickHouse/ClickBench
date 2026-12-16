@@ -1,5 +1,7 @@
 #!/bin/bash
 # tritium --serve: hits.parquet (here) as the table hits, with tables.sql's types; HTTP on 127.0.0.1:8000.
+# Memory: 64 GiB, or what the machine has available less 1 GiB for the system, whichever is smaller. 16 GiB of it is
+# backed at start. With no swap, more than that gets the server killed on a 4 GiB machine.
 set -e
 
 # Idempotent: if already running, leave it alone.
@@ -7,5 +9,6 @@ if [ -f server.pid ] && kill -0 "$(cat server.pid)" 2>/dev/null; then
     exit 0
 fi
 
-nohup ./tritium --data . --tables tables.sql --serve 8000 >server.log 2>&1 &
+memory=$(awk '/MemAvailable/ { gib = int($2 / 1048576) - 1; print (gib > 64 ? 64 : gib < 1 ? 1 : gib) }' /proc/meminfo)
+nohup ./tritium --data . --tables tables.sql --memory "$memory" --prefault 16 --serve 8000 >server.log 2>&1 &
 echo $! > server.pid
