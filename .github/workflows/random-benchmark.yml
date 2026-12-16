@@ -68,7 +68,8 @@ jobs:
           aws-region: us-east-1
           role-session-name: clickbench-random-${{ github.run_id }}
 
-      - shell: bash
+      - id: launch
+        shell: bash
         env:
           SYSTEMS: ${{ inputs.systems }}
           MACHINES: ${{ inputs.machines }}
@@ -85,6 +86,15 @@ jobs:
           repo: ${{ github.repository }}
           branch: ${{ inputs.branch || github.ref_name }}
         run: ./random/launch.sh
+
+      # The record that this repository launched the group: the sink accepts
+      # rows from anyone, so the whitepaper workflow writes by itself only
+      # about the groups that have this artifact (random/whitepaper/find-groups.sh).
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.launch.outputs.group
+        with:
+          name: random-group-${{ steps.launch.outputs.group }}
+          path: random-group/group
 
       # The queries, the translations and the logs of the generation; the
       # results come later from the machines.
