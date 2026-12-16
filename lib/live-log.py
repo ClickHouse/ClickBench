@@ -23,11 +23,19 @@ A failed batch is kept and retried with the next flush, with a growing pause;
 if the backlog grows over MAX_PENDING_BYTES, it is discarded and replaced by
 a line that tells how many lines were lost. The live log is a convenience:
 the complete log is still sent to `sink.data` at the end of the run.
+
+With LIVE_LOG_DISPLACED_CLOCK=1, the machine clock may be moved during the
+run (the timeseries benchmark moves it to 2024 while a system runs). The
+lines are then stamped off the boot time, which a clock step does not
+affect, from the real time when the program started; and the server
+certificate is not checked, since a clock in the past makes every certificate
+look not yet valid.
 """
 
 import json
 import os
 import signal
+import ssl
 import sys
 import time
 import urllib.error
@@ -48,6 +56,21 @@ MAX_BATCH_BYTES = 2_000_000     # Flush before the interval if this much is buff
 MAX_PENDING_BYTES = 16_000_000  # Discard the backlog if inserts keep failing.
 MAX_RETRY_PAUSE = 30
 HTTP_TIMEOUT = 15
+
+DISPLACED_CLOCK = os.environ.get('LIVE_LOG_DISPLACED_CLOCK') == '1'
+SSL_CONTEXT = None
+if DISPLACED_CLOCK:
+    SSL_CONTEXT = ssl.create_default_context()
+    SSL_CONTEXT.check_hostname = False
+    SSL_CONTEXT.verify_mode = ssl.CERT_NONE
+# The real time minus the boot time, taken while the clock is still real.
+REAL_TIME_BASE = time.time() - time.clock_gettime(time.CLOCK_BOOTTIME)
+
+
+def now():
+    if DISPLACED_CLOCK:
+        return REAL_TIME_BASE + time.clock_gettime(time.CLOCK_BOOTTIME)
+    return time.time()
 
 stopping = False
 
@@ -85,7 +108,7 @@ class Uploader:
             'system': SYSTEM,
             'machine': MACHINE,
             'line_number': self.line_number,
-            'time': '%.3f' % time.time(),
+            'time': '%.3f' % now(),
             'line': raw.decode('utf-8', errors='replace'),
             'eof': eof,
         }, ensure_ascii=False).encode() + b'\n'
@@ -105,7 +128,7 @@ class Uploader:
             return
         try:
             request = urllib.request.Request(URL, data=b''.join(self.pending), method='POST')
-            with urllib.request.urlopen(request, timeout=HTTP_TIMEOUT) as response:
+            with urllib.request.urlopen(request, timeout=HTTP_TIMEOUT, context=SSL_CONTEXT) as response:
                 response.read()
         except (urllib.error.URLError, OSError) as e:
             message = str(e)

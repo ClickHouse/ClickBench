@@ -38,8 +38,31 @@ trace() {
 trap 'rc=$?; type bench_clock_real >/dev/null 2>&1 && bench_clock_real; {
     printf "timeseries-trace %s %s EXIT rc=%s; cloud-init log tail:\n" "$(hostname)" "$(date -u +%FT%TZ)" "$rc"
     tail -c 900000 /var/log/cloud-init-output.log 2>/dev/null
-    } | curl -sS -m 30 "$RESULTS_URL" --data-binary @- || true' EXIT
+    } | curl -sS -m 30 "$RESULTS_URL" --data-binary @- || true; live_log_stop' EXIT
 trace "cloud-init started"
+
+# Live log: follow the output of this script from its start and insert it into
+# sink.logs on play.clickhouse.com about once a second, to watch the run as it
+# goes on https://benchmark.clickhouse.com/live.html#@run_id@ (see
+# ../lib/live-log.py). The program comes from the main branch of ClickBench,
+# like in ../cloud-init.sh.in. LIVE_LOG_DISPLACED_CLOCK: the clock is in 2024
+# while a system runs, so the lines are stamped off the boot time and the
+# certificate is not checked. It is best effort: a failure here does not stop
+# the run.
+live_log_pid=
+live_log_stop() {
+    if [ -n "$live_log_pid" ]; then
+        kill -TERM "$live_log_pid"
+        wait "$live_log_pid"
+        live_log_pid=
+    fi
+}
+if curl -sSfL --retry 5 --retry-all-errors -o /root/live-log.py \
+    'https://raw.githubusercontent.com/ClickHouse/ClickBench/main/lib/live-log.py'; then
+    LIVE_LOG_RUN_ID='@run_id@' LIVE_LOG_SYSTEM='@live_log_system@' LIVE_LOG_MACHINE='@machine@' \
+    LIVE_LOG_DISPLACED_CLOCK=1 nice -n 19 python3 /root/live-log.py /var/log/cloud-init-output.log &
+    live_log_pid=$!
+fi
 
 # Ingest is memory-hungry (TSDB heads of Prometheus/Mimir/Cortex, ClickHouse
 # insert buffers): on smaller machines a load spike can OOM the server and
@@ -290,4 +313,5 @@ trace "done keep=$keep instance=${INSTANCE_ID:-?} uuid=${DATA_UUID:-?} mount=/mn
 # The trap has served its purpose: without disarming it, the normal exit
 # after shutdown would ship the cloud-init log a second time.
 trap - EXIT
+live_log_stop
 shutdown now
