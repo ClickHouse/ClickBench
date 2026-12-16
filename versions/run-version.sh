@@ -115,9 +115,12 @@ MEM_FLAG=""
 # client images ship no tzdata and otherwise fail at startup with "Could not
 # determine local time zone" (before any query runs).
 # CH_TIMEOUT (seconds), when set, wraps the client in `timeout` so a hung/slow
-# query is killed after that long (the connection drop makes the server cancel
-# it). Version-agnostic — no reliance on server-side settings that old builds
-# may lack. Left empty for load/probe/version calls.
+# query is given up after that long. Version-agnostic — no reliance on server-side
+# settings that old builds may lack. Left empty for load/version calls.
+# This alone does NOT end the query on the server: in `exec` mode `timeout`
+# terminates only the `docker exec` process, while the client inside the container
+# keeps its connection and the server runs the query to its end. run_query therefore
+# calls stop_timed_out_query after a timeout, see there.
 exec_client()    { sudo ${CH_TIMEOUT:+timeout ${CH_TIMEOUT}} docker exec -i -e HOME=/tmp -e TZ=UTC "${CONTAINER}" clickhouse client "$@"; }
 sidecar_client() { sudo ${CH_TIMEOUT:+timeout ${CH_TIMEOUT}} docker run --rm -i -e HOME=/tmp -e TZ=UTC \
                        -v /usr/share/zoneinfo:/usr/share/zoneinfo:ro \
@@ -520,6 +523,63 @@ revive_server() {
     return 1
 }
 
+# Number of queries running on the server, not counting this probe. Prints nothing and
+# fails when it cannot be told: the oldest versions have no system.processes, and a server
+# that is out of memory or hung does not answer.
+running_queries() {
+    local n
+    n=$(CH_TIMEOUT=20 client --query "SELECT count() FROM system.processes WHERE query NOT LIKE '%system.processes%'" </dev/null 2>/dev/null | tr -d '[:space:]\r')
+    [[ "${n}" =~ ^[0-9]+$ ]] || return 1
+    echo "${n}"
+}
+# Whether running_queries works on this version. Decided once, on the idle server, by
+# run_benchmark.
+CAN_LIST_QUERIES=""
+
+# Kill the server outright, without waiting for it to shut down. The data is on disk, so
+# revive_server brings it back with the tables intact.
+kill_server() {
+    if [ -n "${LOCAL}" ]; then
+        ${SUDO} clickhouse stop --force >/dev/null 2>&1 || true
+        return 0
+    fi
+    sudo docker kill "${CONTAINER}" >/dev/null 2>&1
+    # `docker start` does nothing on a container that is still stopping: wait until it is gone.
+    sudo timeout 60 docker wait "${CONTAINER}" >/dev/null 2>&1
+    return 0
+}
+
+# Make sure that a query given up by the client's timeout does not run on the server
+# any longer. Otherwise the queries timed after it compete with it for CPU, memory and
+# disk, and their timings are wrong.
+#   1. KILL QUERY for whatever has been running for a while (the benchmark is the only
+#      user of the server, so that is the timed-out query).
+#   2. Wait up to QUERY_KILL_TIMEOUT seconds (default 60) for the server to have no
+#      running query.
+#   3. If a query is still there (a big join or sort can take long to cancel, and the
+#      versions before KILL QUERY cannot cancel at all), or if the version cannot list
+#      its queries, kill the server and start it again. Only the caches are lost, and
+#      the page cache is dropped before every query anyway.
+stop_timed_out_query() {
+    local label="$1" limit="${QUERY_KILL_TIMEOUT:-60}" t0=${SECONDS} n=""
+    if [ -n "${CAN_LIST_QUERIES}" ]; then
+        CH_TIMEOUT=20 client --query "KILL QUERY WHERE elapsed > 1" </dev/null >/dev/null 2>&1
+        while :; do
+            if n=$(running_queries) && [ "${n}" = 0 ]; then
+                echo "${label}: the timed-out query is off the server after $((SECONDS - t0))s" >&2
+                return 0
+            fi
+            [ $((SECONDS - t0)) -ge "${limit}" ] && break
+            sleep 1
+        done
+        echo "${label}: the timed-out query is still on the server $((SECONDS - t0))s after the timeout (running queries: ${n:-unknown}); killing and restarting the server" >&2
+    else
+        echo "${label}: ${VERSION} cannot list its running queries; killing and restarting the server" >&2
+    fi
+    kill_server
+    revive_server
+}
+
 # Report on-disk size per table: via system.parts, or (for old versions without
 # it) by measuring the data directory inside the container, following symlinks.
 report_sizes() {
@@ -587,7 +647,9 @@ dataset_supported() {
 
 # Run one query TRIES times, print a JSON array "[t1, ..., tN]" (null on error).
 # The remaining tries are skipped (recorded null) once a try either:
-#   * exceeds QUERY_TIMEOUT (default 100s) — no point re-timing a too-slow query, or
+#   * exceeds QUERY_TIMEOUT (default 100s) — no point re-timing a too-slow query; the
+#     query is then taken off the server, by a server restart if need be
+#     (stop_timed_out_query), so that it does not run next to the following queries, or
 #   * crashes the server (e.g. OOM kill) — the server is revived so later queries
 #     still run, but this query's remaining tries are abandoned.
 # A plain error while the server stays up (e.g. a feature an old version lacks)
@@ -620,6 +682,7 @@ run_query() {
             if [ "${rc}" = 124 ] || [ "${rc}" = 137 ]; then     # `timeout` killed it
                 [ "${logged}" = 0 ] && echo "${label}: FAILED (timeout >${QUERY_TIMEOUT:-100}s); recording null, skipping remaining tries" >&2
                 logged=1; skip_rest=1; res="null"
+                stop_timed_out_query "${label}" || true        # nothing of it may run next to the following queries
             elif [[ "${res}" =~ ^[0-9]+\.[0-9]+$ ]]; then
                 :                                               # good timing
             elif ! server_alive; then
@@ -727,6 +790,10 @@ run_benchmark() {
     # run_query times them externally instead.
     if client --query "SELECT 1" --time </dev/null >/dev/null 2>&1; then CLIENT_BASIC=""; else CLIENT_BASIC=1; fi
     echo "client capabilities on ${VERSION}: $([ -n "${CLIENT_BASIC}" ] && echo 'basic (external timing)' || echo 'full (--time/--format/--max_memory_usage)')" >&2
+    # How a timed-out query gets off the server (stop_timed_out_query) depends on whether
+    # this version can list its running queries.
+    if running_queries >/dev/null; then CAN_LIST_QUERIES=1; else CAN_LIST_QUERIES=""; fi
+    echo "a timed-out query on ${VERSION} is stopped by: $([ -n "${CAN_LIST_QUERIES}" ] && echo "KILL QUERY, then a server restart if it still runs after ${QUERY_KILL_TIMEOUT:-60}s" || echo 'a server restart (the running queries cannot be listed)')" >&2
     # Raise the per-query memory limit ONLY where the effective default is 10 GB (the value
     # the old default-profile users.xml ships). Modern versions default to 0 (unlimited) and
     # spill to disk under memory pressure -- imposing a huge limit there defeats the spill.
