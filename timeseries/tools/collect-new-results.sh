@@ -178,23 +178,36 @@ if [ -n "${DRY_RUN}" ]; then
     exit 0
 fi
 
-message="Add timeseries results of the last ${SINCE_HOURS} hours"
+# Same title and body as the other shell collectors (json/, hardware/).
+runs=$(git diff --cached --name-only --relative -- '*/results/*.json' \
+    | awk -F/ '{sub(/\.json$/, "", $5); print $1 "/" $3 "/" $5}' | sort -u | tr '\n' ' ' | xargs)
+count=$(wc -w <<<"${runs}")
+if [ "${count}" -le 4 ]; then
+    title="timeseries: results for ${runs// /, }"
+else
+    title="timeseries: results for ${count} runs"
+fi
+body="Collected from the sink by \`timeseries/tools/collect-new-results.sh\`.
+
+Runs: ${runs// /, }.
+
+The result files are generated from \`sink.data\` (rows with \`kind: timeseries-benchmark\`,
+sent by the machines launched by \`timeseries/run-benchmark.sh\`)."
 if [ "${#bumped[@]}" -gt 0 ]; then
-    message="${message}
+    body="${body}
 
 Raise the adapter pins to the versions these results measured:
 $(printf -- '- %s\n' "${bumped[@]}")"
 fi
 
 git -c user.name="${BOT_NAME}" -c user.email="${BOT_EMAIL}" \
-    commit -m "${message}"
-git push -f origin "HEAD:refs/heads/${BRANCH}"
+    commit -q -m "${title}" -m "${body}"
+git push -q -f origin "HEAD:refs/heads/${BRANCH}"
 
-pr=$(gh pr list --head "${BRANCH}" --state open --json number -q '.[0].number')
-if [ -z "${pr}" ]; then
-    pr=$(gh pr create --head "${BRANCH}" \
-        --title "Add timeseries results" \
-        --body "Automated: timeseries results collected from the sink by timeseries-collect-results.yml. A commit may also raise an adapter pin in benchmark.sh to the version its result measured." \
-        | grep -oE '[0-9]+$')
+url=$(gh pr list --head "${BRANCH}" --state open --json url --jq '.[0].url')
+if [ -z "${url}" ]; then
+    url=$(gh pr create --head "${BRANCH}" --base main --title "${title}" --body "${body}")
+    note "Opened ${url}"
+else
+    note "Updated ${url}"
 fi
-note "Opened/updated PR #${pr} — review and merge to publish."
