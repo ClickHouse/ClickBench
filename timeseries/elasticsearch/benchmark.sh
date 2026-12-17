@@ -18,6 +18,8 @@
 #   BENCH_ES_REQ_CHUNKS     requests each connection's frame is split into
 #                           (loadgen --requests-per-frame)
 #   BENCH_ES_PROTOBUF_CAP   http.max_protobuf_content_length (default 64mb)
+#   BENCH_ES_EXPANDED_CAP   http.max_protobuf_expanded_content_length
+#                           (default 1tb, i.e. the 9.6 guard is off)
 #   BENCH_ES_PRESSURE_LIMIT indexing_pressure.memory.limit
 #   BENCH_ES_INDEX_BUFFER   indices.memory.index_buffer_size
 #   BENCH_ES_TARGET_DOCS_PER_SHARD  Elastic 200M-docs guidance (default)
@@ -68,6 +70,12 @@ CONNS="${BENCH_LOAD_CONNECTIONS:-$(bench_half_cpus)}"
 # throughput measured equal at 1 and 2 in the ingest sweeps (see README).
 REQ_CHUNKS="${BENCH_ES_REQ_CHUNKS:-2}"
 PROTOBUF_CAP="${BENCH_ES_PROTOBUF_CAP:-64mb}"
+# 9.6.0 added a per-request cap on the documents a remote-write request
+# expands into (default 100mb, summed IndexRequest RAM). Every sample becomes
+# one document carrying its series' labels, so a ~15 MB request at M already
+# expands past 100 MB (413). Effectively off, as in 9.5; heap is still guarded
+# by REQ_CHUNKS and the indexing-pressure budget.
+EXPANDED_CAP="${BENCH_ES_EXPANDED_CAP:-1tb}"
 PRESSURE_LIMIT="${BENCH_ES_PRESSURE_LIMIT:-40%}"
 INDEX_BUFFER="${BENCH_ES_INDEX_BUFFER:-25%}"
 DOCS_PER_SHARD="${BENCH_ES_TARGET_DOCS_PER_SHARD:-${BENCH_ES_DOCS_PER_SHARD:-200000000}}"
@@ -154,6 +162,7 @@ sed -e "s|@@HTTP_PORT@@|$PORT|" \
     -e "s|@@TRANSPORT_PORT@@|$TRANSPORT_PORT|" \
     -e "s|@@WORK_DIR@@|$WORK|g" \
     -e "s|@@PROTOBUF_CAP@@|$PROTOBUF_CAP|" \
+    -e "s|@@EXPANDED_CAP@@|$EXPANDED_CAP|" \
     -e "s|@@PRESSURE_LIMIT@@|$PRESSURE_LIMIT|" \
     -e "s|@@INDEX_BUFFER@@|$INDEX_BUFFER|" \
     -e "s|@@TS_TRUNCATION@@|$TS_TRUNCATION|" \
@@ -518,13 +527,13 @@ bench_run_true_cold_queries \
 OUT="$RESULTS_DIR/$MACHINE.json"
 python3 - "$LOAD_JSON" "$Q_JSON" "$OUT" "$DATA_BYTES" "$MACHINE" "$DATASET_DIR/manifest.json" "elasticsearch-$VERSION" "$BIN_URL" "$(bench_run_date_iso)" "$WORK/ds_stats.json" "$SETTLE_WAIT_S" "$SETTLE_SKIPPED" "$SETTLE_CAPPED" \
   "$WORK/host-before.json" "$WORK/host-after.json" "$WORK/es-before.json" "$WORK/es-after.json" "$WORK/index-snap.json" \
-  "$HEAP" "$PROTOBUF_CAP" "$CONNS" "$REQ_CHUNKS" "$DOCS_PER_SHARD" "$SHARDS_PER_CPU" "$MAX_SHARDS" "$SHARDS" "$HOST_CPUS" "$PDIR/telemetry.py" <<'PY'
+  "$HEAP" "$PROTOBUF_CAP" "$EXPANDED_CAP" "$CONNS" "$REQ_CHUNKS" "$DOCS_PER_SHARD" "$SHARDS_PER_CPU" "$MAX_SHARDS" "$SHARDS" "$HOST_CPUS" "$PDIR/telemetry.py" <<'PY'
 import json, sys, importlib.util
 (load_p, q_p, out_p, data_b, machine, manifest_p, version, bin_url, run_date,
  stats_p, settle_s, settle_skipped, settle_capped,
  host_b_p, host_a_p, es_b_p, es_a_p, index_p,
- heap, protobuf_cap, conns, req_chunks, docs_per_shard, shards_per_cpu,
- max_shards, shards, host_cpus, telem_py) = sys.argv[1:29]
+ heap, protobuf_cap, expanded_cap, conns, req_chunks, docs_per_shard, shards_per_cpu,
+ max_shards, shards, host_cpus, telem_py) = sys.argv[1:30]
 spec = importlib.util.spec_from_file_location("es_telem", telem_py)
 telem = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(telem)
@@ -577,6 +586,7 @@ res = {
     "elasticsearch_settings": {
         "query_heap": heap,
         "protobuf_cap": protobuf_cap,
+        "expanded_cap": expanded_cap,
         "connections": int(conns),
         "requests_per_frame": int(req_chunks),
         "target_docs_per_shard": int(docs_per_shard),
