@@ -30,7 +30,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
+      # The results branch is pushed and the pull request opened as
+      # robot-clickhouse (org-level classic PAT with write access here), not
+      # GITHUB_TOKEN: Validate results on a pull request triggered by
+      # github-actions[bot] waits for a maintainer's approval.
       - uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.ROBOT_CLICKHOUSE_COMMIT_TOKEN }}
 
       # Results are read out of the raw sink.data rows with
       # clickhouse-client (see tools/fetch-run-results.sh).
@@ -48,7 +54,7 @@ jobs:
 
       - name: Collect results
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.ROBOT_CLICKHOUSE_COMMIT_TOKEN }}
           SINCE_HOURS: ${{ inputs.since_hours || '24' }}
           DRY_RUN: ${{ inputs.dry_run && '1' || '' }}
         run: |
