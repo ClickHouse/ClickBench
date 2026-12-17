@@ -5,14 +5,15 @@
 # hits.parquet and runs the hook scripts from.
 CTRLB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-# ---- lake (docker) ----------------------------------------------------------
-# CtrlB runs as a Docker container (image pulled in ./install). The image serves
-# the HTTP API on 5080. We publish that to the host and mount THIS system
-# directory into the container at the SAME path, so the hits.parquet the harness
-# downloads to $PARQUET_PATH is visible inside the container at the identical
-# path and the CREATE EXTERNAL TABLE LOCATION resolves unchanged.
-CTRLB_IMAGE="${CTRLB_IMAGE:-ghcr.io/ctrlb-hq/ctrlb-public:ddce3b4}"
-CONTAINER_NAME="${CONTAINER_NAME:-ctrlb}"
+# ---- lake ------------------------------------------------------------------
+# CtrlB ships as a Docker image. ./install pulls it and copies the binary, its
+# .env and the image's environment into $CTRLB_BIN; ./start then runs that binary
+# directly on the host (no container), in a fresh $CTRLB_RUN directory each time.
+# It serves the HTTP API on 5080 and reads hits.parquet at $PARQUET_PATH.
+CTRLB_IMAGE="${CTRLB_IMAGE:-ghcr.io/ctrlb-hq/ctrlb-public:f993b56}"
+CTRLB_BIN="$CTRLB_DIR/lake/bin"
+CTRLB_RUN="$CTRLB_DIR/lake/run"
+CTRLB_PID="$CTRLB_DIR/lake/ctrlb.pid"
 LAKE_STARTUP="${LAKE_STARTUP:-30}"
 
 # ---- query endpoint --------------------------------------------------------
@@ -114,19 +115,32 @@ dkr() {
   fi
 }
 
-# Stop and remove the CtrlB container (idempotent; -f also kills a running one).
-stop_container() {
-  dkr rm -f "$CONTAINER_NAME" > /dev/null 2>&1 || true
+# Kill the CtrlB process (idempotent) and wait until it is gone.
+stop_lake() {
+  local pid
+  pid="$(cat "$CTRLB_PID" 2>/dev/null)" || true
+  if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+    kill -9 "$pid" 2>/dev/null || true
+    for _ in $(seq 1 1000); do
+      kill -0 "$pid" 2>/dev/null || break
+      sleep 0.01
+    done
+  fi
+  rm -f "$CTRLB_PID"
 }
 
-# Run the CtrlB container detached: use host networking so the lake's HTTP API on
-# 5080 is reachable no matter which interface it binds inside the container, and
-# mount this system dir read-only so the downloaded hits.parquet is readable
-# inside at the same $PARQUET_PATH. The image has the benchmark env vars baked in.
-# --rm so each restart begins from clean state.
-start_container() {
-  dkr run -d --rm --name "$CONTAINER_NAME" \
-    --network host \
-    -v "$CTRLB_DIR":"$CTRLB_DIR":ro \
-    "$CTRLB_IMAGE" > /dev/null
+# Start CtrlB detached from a fresh, empty $CTRLB_RUN (holding only its .env), so
+# each restart begins from clean state, with the environment the image sets.
+start_lake() {
+  rm -rf "$CTRLB_RUN"
+  mkdir -p "$CTRLB_RUN"
+  cp "$CTRLB_BIN/.env" "$CTRLB_RUN/.env"
+  (
+    cd "$CTRLB_RUN" || exit 1
+    while IFS= read -r kv; do
+      [ -n "$kv" ] && export "$kv"
+    done < "$CTRLB_BIN/image.env"
+    setsid nohup "$CTRLB_BIN/ctrlb" > "$CTRLB_RUN/lake.log" 2>&1 < /dev/null &
+    echo $! > "$CTRLB_PID"
+  )
 }
