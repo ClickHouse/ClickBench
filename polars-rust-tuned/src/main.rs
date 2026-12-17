@@ -517,7 +517,7 @@ fn run_query(q_id: usize, lf: LazyFrame) -> PolarsResult<String> {
                     .and(col("EventDate").gt_eq(d(2013, 7, 1)))
                     .and(col("EventDate").lt_eq(d(2013, 7, 31)))
                     .and(col("IsRefresh").eq(lit(0)))
-                    .and(col("TraficSourceID").is_in(lit(valid_sources).implode()))
+                    .and(col("TraficSourceID").is_in(lit(valid_sources)))
                     .and(col("RefererHash").eq(lit(3594120000172545465i64)))
             )
             .group_by([col("URLHash"), col("EventDate")])
