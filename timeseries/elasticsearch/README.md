@@ -33,6 +33,13 @@ budget while a request body streams in. It then lowers the reservation to the
 decoded size. One write-pool thread parses the protobuf, builds one CBOR
 document per sample, and dispatches one bulk.
 
+Since 9.6.0 the endpoint also caps the summed in-memory size of those
+per-sample documents with `http.max_protobuf_expanded_content_length`
+(default 100 MB). Each document copies its series labels, so a 15 MB request
+expands well past 100 MB and is rejected with 413. The config sets it to 1 TB,
+which turns the guard off as in 9.5. Heap is still bounded by request chunks
+and the indexing-pressure budget.
+
 `indexing_pressure.memory.limit` is 40% of heap (the ES default is 10%).
 Whole frames rejected at 10% even with a 64 MB cap, because concurrent bulk
 documents exceed that budget. `indices.memory.index_buffer_size` is 25%.
@@ -40,7 +47,8 @@ documents exceed that budget. `indices.memory.index_buffer_size` is 25%.
 ## Ingest tuning knobs
 
 All server and loader ingest knobs are env-overridable. Defaults are the
-committed values: `BENCH_ES_PROTOBUF_CAP` (64mb), `BENCH_ES_PRESSURE_LIMIT`
+committed values: `BENCH_ES_PROTOBUF_CAP` (64mb), `BENCH_ES_EXPANDED_CAP`
+(1tb), `BENCH_ES_PRESSURE_LIMIT`
 (40%), `BENCH_ES_INDEX_BUFFER` (25%), `BENCH_ES_TARGET_DOCS_PER_SHARD`
 (200000000; alias `BENCH_ES_DOCS_PER_SHARD`), `BENCH_ES_SHARDS_PER_CPU` (4),
 `BENCH_ES_MAX_SHARDS` (512), `BENCH_ES_FLUSH_THRESHOLD`,
@@ -158,6 +166,8 @@ remote-write endpoint. The dataset is the same as every other adapter.
 Modified ingest defaults and their scaling:
 
 - `http.max_protobuf_content_length`: 64 MB (override `BENCH_ES_PROTOBUF_CAP`).
+- `http.max_protobuf_expanded_content_length`: 1 TB, guard off as in 9.5
+  (override `BENCH_ES_EXPANDED_CAP`).
 - `indexing_pressure.memory.limit`: 40% of heap.
 - `indices.memory.index_buffer_size`: 25% of heap.
 - Load refresh disabled (`index.refresh_interval: -1`).

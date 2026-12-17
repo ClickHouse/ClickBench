@@ -30,6 +30,13 @@ xpack.security.enabled: false
 # loader sends at the chosen connections x requests-per-frame split.
 http.max_protobuf_content_length: @@PROTOBUF_CAP@@
 
+# Cap on the summed in-memory size of the documents one write request expands
+# into (added in 9.6.0, default 100mb; must be >= the cap above). Each sample
+# becomes a document with its own copy of the series labels, so benchmark
+# requests expand far past 100mb and get a 413. Set by benchmark.sh
+# (BENCH_ES_EXPANDED_CAP, default 1tb, effectively off as in 9.5).
+http.max_protobuf_expanded_content_length: @@EXPANDED_CAP@@
+
 # Coordinating-memory budget admitting concurrent write requests (default
 # 10% of heap). Must cover: in-flight request reservations (see cap above)
 # plus the bulk-side documents each request expands into. Bulk-load ingest-cap
