@@ -6,11 +6,11 @@
 CTRLB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # ---- lake ------------------------------------------------------------------
-# CtrlB ships as a Docker image. ./install pulls it and copies the binary, its
-# .env and the image's environment into $CTRLB_BIN; ./start then runs that binary
+# CtrlB ships as a Docker image. ./install pulls it and copies the binary into
+# $CTRLB_BIN; ./start then runs that binary, with its built-in defaults,
 # directly on the host (no container), in a fresh $CTRLB_RUN directory each time.
 # It serves the HTTP API on 5080 and reads hits.parquet at $PARQUET_PATH.
-CTRLB_IMAGE="${CTRLB_IMAGE:-ghcr.io/ctrlb-hq/ctrlb-public:f993b56}"
+CTRLB_IMAGE="${CTRLB_IMAGE:-ghcr.io/ctrlb-hq/ctrlb-public:5861561}"
 CTRLB_BIN="$CTRLB_DIR/lake/bin"
 CTRLB_RUN="$CTRLB_DIR/lake/run"
 CTRLB_PID="$CTRLB_DIR/lake/ctrlb.pid"
@@ -129,17 +129,13 @@ stop_lake() {
   rm -f "$CTRLB_PID"
 }
 
-# Start CtrlB detached from a fresh, empty $CTRLB_RUN (holding only its .env), so
-# each restart begins from clean state, with the environment the image sets.
+# Start CtrlB detached from a fresh, empty $CTRLB_RUN, so each restart begins
+# from clean state.
 start_lake() {
   rm -rf "$CTRLB_RUN"
   mkdir -p "$CTRLB_RUN"
-  cp "$CTRLB_BIN/.env" "$CTRLB_RUN/.env"
   (
     cd "$CTRLB_RUN" || exit 1
-    while IFS= read -r kv; do
-      [ -n "$kv" ] && export "$kv"
-    done < "$CTRLB_BIN/image.env"
     setsid nohup "$CTRLB_BIN/ctrlb" > "$CTRLB_RUN/lake.log" 2>&1 < /dev/null &
     echo $! > "$CTRLB_PID"
   )

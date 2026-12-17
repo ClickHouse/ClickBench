@@ -36,16 +36,12 @@ fi
 # 1) Pull the CtrlB image.
 dkr pull "$CTRLB_IMAGE"
 
-# 2) Copy the binary, its .env and the image's environment out of the image, so
-#    ./start runs it directly on the host.
+# 2) Copy the binary out of the image, so ./start runs it directly on the host.
 rm -rf "$CTRLB_BIN"
 mkdir -p "$CTRLB_BIN"
 cid="$(dkr create "$CTRLB_IMAGE")"
 dkr cp "$cid:/opt/ctrlb" - | tar -x --no-same-owner -C "$CTRLB_BIN"
-dkr cp "$cid:/opt/.env" - | tar -x --no-same-owner -C "$CTRLB_BIN"
 dkr rm "$cid" > /dev/null
-dkr image inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$CTRLB_IMAGE" \
-  | grep -v -e '^PATH=' -e '^$' > "$CTRLB_BIN/image.env"
 
 # 3) Right after the pull and before the lake is started (in ./start):
 #    flush dirty pages to disk (sync), then drop the page cache. The pull dirties
