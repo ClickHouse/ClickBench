@@ -74,6 +74,11 @@ in its own container — from `1.1.54xxx` (2018) to today — with no host insta
    possible `clickhouse-client INSERT … FORMAT Native`, then times every query in
    `queries/{mgbench,ssb,hits,tpch,tpcds,coffeeshop,taxi,...,jsonbench}.sql` (`TRIES` runs each,
    dropping the page cache between queries) and writes `results/<version>.json`.
+   A query gets `QUERY_TIMEOUT` seconds (default 100) and records `null` past that.
+   The client's timeout does not end the query on the server, so the runner then
+   takes it off: `KILL QUERY`, and if a query still runs `QUERY_KILL_TIMEOUT`
+   seconds later (default 60), or the version cannot list its queries, the server is
+   killed and started again. No query is timed next to one that was given up.
 
 5. **`run-all.sh`** — runs `run-version.sh` for every selected version.
 
