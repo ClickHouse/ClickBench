@@ -343,6 +343,8 @@ We also introduced the [Hardware Benchmark](https://benchmark.clickhouse.com/har
 
 In 2026, [JSONBench](https://benchmark.clickhouse.com/json/), the benchmark of data analytics on JSON documents, moved into this repository as the [`json`](json/) directory, with the same automation as ClickBench.
 
+Also in 2026, the [Time Series Benchmark](https://benchmark.clickhouse.com/timeseries/), comparing time-series ingest and PromQL across systems, moved into this repository as the [`timeseries`](timeseries/) directory.
+
 See the [changelog](CHANGELOG.md) for more details.
 
 ## Systems Included
@@ -407,6 +409,12 @@ Many alternative benchmarks are applicable to OLAP DBMS with their own advantage
 https://benchmark.clickhouse.com/json/, in the [`json`](json/) directory of this repository.
 
 A benchmark for data analytics on JSON.
+
+### Time Series Benchmark
+
+https://benchmark.clickhouse.com/timeseries/, in the [`timeseries`](timeseries/) directory of this repository.
+
+A benchmark for time-series ingest (Prometheus remote write) and PromQL queries.
 
 ### Brown University Mgbench
 
