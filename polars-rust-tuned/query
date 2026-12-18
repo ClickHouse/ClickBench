@@ -3,5 +3,7 @@ set -euo pipefail
 HOST="127.0.0.1"; PORT="8000"
 Q=$(cat)
 JSON_BODY=$(python3 -c 'import json, sys; print(json.dumps({"query": sys.stdin.read()}))' <<< "$Q")
-RUNTIME=$(curl -sS -X POST -H "Content-Type: application/json" -d "$JSON_BODY" -w "%header{X-Runtime}" "http://${HOST}:${PORT}/query" -o /dev/null)
+TMP_BODY=$(mktemp)
+trap 'rm -f "$TMP_BODY"' EXIT
+RUNTIME=$(curl -sS --fail-with-body -X POST -H "Content-Type: application/json" -d "$JSON_BODY" -w "%header{X-Runtime}" "http://${HOST}:${PORT}/query" -o "$TMP_BODY") || { cat "$TMP_BODY" >&2; exit 1; }
 echo "$RUNTIME" >&2
