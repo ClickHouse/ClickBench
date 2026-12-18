@@ -511,13 +511,16 @@ fn run_query(q_id: usize, lf: LazyFrame) -> PolarsResult<String> {
             Ok(df.to_string())
         }
         41 => {
-            let valid_sources = Series::new("s".into(), &[-1i16, 6i16]);
             let df = lf.filter(
                 col("CounterID").eq(lit(62))
                     .and(col("EventDate").gt_eq(d(2013, 7, 1)))
                     .and(col("EventDate").lt_eq(d(2013, 7, 31)))
                     .and(col("IsRefresh").eq(lit(0)))
-                    .and(col("TraficSourceID").is_in(lit(valid_sources)))
+                    .and(
+                        col("TraficSourceID")
+                            .eq(lit(-1))
+                            .or(col("TraficSourceID").eq(lit(6))),
+                    )
                     .and(col("RefererHash").eq(lit(3594120000172545465i64)))
             )
             .group_by([col("URLHash"), col("EventDate")])
@@ -527,6 +530,7 @@ fn run_query(q_id: usize, lf: LazyFrame) -> PolarsResult<String> {
             .collect()?;
             Ok(df.to_string())
         }
+
         42 => {
             let df = lf.filter(
                 col("CounterID").eq(lit(62))
