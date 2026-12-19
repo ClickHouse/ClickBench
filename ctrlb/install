@@ -36,7 +36,14 @@ fi
 # 1) Pull the CtrlB image.
 dkr pull "$CTRLB_IMAGE"
 
-# 2) Right after the pull and before the container is spun up (in ./start):
+# 2) Copy the binary out of the image, so ./start runs it directly on the host.
+rm -rf "$CTRLB_BIN"
+mkdir -p "$CTRLB_BIN"
+cid="$(dkr create "$CTRLB_IMAGE")"
+dkr cp "$cid:/opt/ctrlb" - | tar -x --no-same-owner -C "$CTRLB_BIN"
+dkr rm "$cid" > /dev/null
+
+# 3) Right after the pull and before the lake is started (in ./start):
 #    flush dirty pages to disk (sync), then drop the page cache. The pull dirties
 #    a large amount of memory; flushing here keeps ./load's own sync cheap so the
 #    load time stays honest instead of blowing up as writeback of the pull.

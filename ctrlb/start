@@ -12,12 +12,11 @@ set -u
 # shellcheck disable=SC1091
 source "$(dirname "$0")/config.sh"
 
-# Clean slate: remove any leftover container so we get a fresh session.
-stop_container
+# Clean slate: stop any leftover process so we get a fresh session.
+stop_lake
 
-# Run the CtrlB container (publishes 5080, mounts this dir so hits.parquet is
-# readable inside at the same path); discard its output.
-start_container
+# Run CtrlB on the host from a fresh run directory; its output goes to lake.log.
+start_lake
 
 if ! wait_for_health; then
   # Don't hard-fail: bench_check_loop (./check) is the authoritative readiness
@@ -27,9 +26,9 @@ fi
 
 # Session setup — the DDL comes from ./create.sql (single source of truth, same
 # as the other Parquet engines). Runs only once the parquet exists
-# (skipped on the initial pre-download start). hits.parquet is mounted into the
-# container at $PARQUET_PATH, so we rewrite create.sql's relative LOCATION to that
-# absolute path, strip comments, then POST each ';'-separated statement.
+# (skipped on the initial pre-download start). The lake runs in $CTRLB_RUN, so we
+# rewrite create.sql's relative LOCATION to the absolute $PARQUET_PATH, strip
+# comments, then POST each ';'-separated statement.
 if [ -f "$PARQUET_PATH" ]; then
   ddl="$(sed 's/--.*$//' "$(dirname "$0")/create.sql" \
          | sed "s#'hits.parquet'#'$PARQUET_PATH'#g" \
