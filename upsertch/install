@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -euo pipefail
+test -x "${UPSERTCH_BINARY:?}"
+test -r "${UPSERTCH_LICENSE:?}"
+mkdir -p "${UPSERTCH_RUN_DIR:?}/data" "$UPSERTCH_RUN_DIR/tmp" "$UPSERTCH_RUN_DIR/access"
+cat > "$UPSERTCH_RUN_DIR/config.xml" <<EOF
+<clickhouse>
+ <logger><level>warning</level><log>$UPSERTCH_RUN_DIR/server.log</log><errorlog>$UPSERTCH_RUN_DIR/server.err.log</errorlog></logger>
+ <path>$UPSERTCH_RUN_DIR/data/</path><tmp_path>$UPSERTCH_RUN_DIR/tmp/</tmp_path>
+ <listen_host>127.0.0.1</listen_host><tcp_port>19283</tcp_port>
+ <profiles><default><use_query_cache>0</use_query_cache></default></profiles>
+ <users><default><password></password><networks><ip>127.0.0.1</ip></networks><profile>default</profile><quota>default</quota></default></users>
+ <quotas><default/></quotas>
+</clickhouse>
+EOF
