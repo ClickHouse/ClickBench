@@ -10,21 +10,34 @@
 #      (tools/check-result-text.py),
 #   4. skip a ClickHouse result that a non-master binary produced
 #      (tools/check-board-provenance.py),
-#   5. raise each adapter's pin in benchmark.sh to the version its result
-#      recorded (tools/bump-adapter-pins.py),
-#   6. if new JSON files exist, commit to the branch auto-results/timeseries and open
-#      (or update) one rolling pull request. Merging is left to a maintainer.
+#   5. publish the ClickHouse results that passed step 4 on the branch
+#      auto-results/timeseries-clickhouse and merge that pull request,
+#   6. publish every other result on the branch auto-results/timeseries, in one
+#      rolling pull request that a maintainer merges, raising each adapter's
+#      pin in benchmark.sh to the version its result recorded
+#      (tools/bump-adapter-pins.py).
+#
+# Only ClickHouse results merge on their own. Nothing proves that a sink row
+# comes from a real run, and a forged result of another adapter would raise a
+# pin to a version that may not exist; a ClickHouse result raises no pin and
+# its binary has passed the provenance check.
+#
+# While a pull request is open, each run commits on top of its branch, so a
+# result stays in it until it is merged or closed, however old its sink row.
+# Without an open pull request the branch starts again from main.
 #
 #   CONNECTION_PARAMS='--user <user> --password *** --host play.clickhouse.com --secure' \
 #       tools/collect-new-results.sh
 #
-# DRY_RUN=1 does everything except pushing, opening and merging.
+# DRY_RUN=1 does everything except committing, pushing, opening, editing and
+# merging, and prints what each branch would get.
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
 SINCE_HOURS="${SINCE_HOURS:-24}"
 BRANCH="${BRANCH:-auto-results/timeseries}"
+TRUSTED_BRANCH="${TRUSTED_BRANCH:-auto-results/timeseries-clickhouse}"
 DRY_RUN="${DRY_RUN:-}"
 BOT_NAME="github-actions[bot]"
 BOT_EMAIL="41898282+github-actions[bot]@users.noreply.github.com"
@@ -34,6 +47,42 @@ note() {
     if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then echo "$@" >> "${GITHUB_STEP_SUMMARY}"; fi
 }
 
+# The URL of the open pull request from <branch> in this repository, if any. A
+# fork pull request may have a head branch of the same name; it does not count.
+open_pr() {
+    gh pr list --head "$1" --state open --json url,isCrossRepository \
+        --jq '[.[] | select(.isCrossRepository | not)][0].url // empty'
+}
+
+merge_pr() {
+    local attempt
+    if [ -n "${DRY_RUN}" ]; then
+        note "DRY_RUN: would merge $1"
+        return 0
+    fi
+    # Retry: GitHub may still be computing mergeability right after the push.
+    for attempt in 1 2 3; do
+        if gh pr merge "$1" --merge --delete-branch; then
+            note "Merged $1"
+            return 0
+        fi
+        sleep 10
+    done
+    note "Could not merge $1; it is left open, and the next run tries again."
+}
+
+# Every run that ends early still retries the merge of an open ClickHouse pull
+# request whose merge failed before.
+finish() {
+    local url
+    url="$(open_pr "${TRUSTED_BRANCH}")"
+    if [ -n "${url}" ]; then
+        note "${url} is still open."
+        merge_pr "${url}"
+    fi
+    exit 0
+}
+
 # --- fetch --------------------------------------------------------------------
 
 SINCE_HOURS="${SINCE_HOURS}" tools/fetch-run-results.sh
@@ -41,7 +90,7 @@ SINCE_HOURS="${SINCE_HOURS}" tools/fetch-run-results.sh
 mapfile -t changed < <(git ls-files --others --modified --exclude-standard -- '*/results/*.json' | sort -u)
 if [ "${#changed[@]}" -eq 0 ]; then
     note "No new results in the last ${SINCE_HOURS} hours."
-    exit 0
+    finish
 fi
 note "New result files:"
 for f in "${changed[@]}"; do note "- \`$f\`"; done
@@ -107,7 +156,7 @@ apply_verdicts "${verdicts[@]}"
 
 if [ "${#accepted[@]}" -eq 0 ]; then
     note "No result file is on a board for its size; nothing to publish."
-    exit 0
+    finish
 fi
 
 # --- check the text -----------------------------------------------------------
@@ -122,7 +171,7 @@ apply_verdicts "${verdicts[@]}"
 
 if [ "${#accepted[@]}" -eq 0 ]; then
     note "No result file passed the text check; nothing to publish."
-    exit 0
+    finish
 fi
 
 # --- filter by binary provenance ----------------------------------------------
@@ -133,9 +182,10 @@ fi
 # it stops tools/plan-comp-promql-benchmarks.py, which needs the commit range
 # between the board hash and the current master binary.
 #
-# The check fails closed, so a GitHub outage rejects rather than publishes. A
-# sink row lives for 24 hours and the collector runs hourly, so a rejection on
-# a transient failure retries on its own.
+# The check fails closed, so a GitHub outage rejects rather than publishes.
+# The sink keeps its rows and the collector runs hourly, so a row rejected on
+# a transient failure is checked again on every run while it is within
+# SINCE_HOURS.
 #
 # The assignment carries the exit status, so -e aborts on a checker failure
 # rather than publishing results nothing vouched for.
@@ -145,69 +195,166 @@ apply_verdicts "${verdicts[@]}"
 
 if [ "${#accepted[@]}" -eq 0 ]; then
     note "No result file passed the binary provenance check; nothing to publish."
-    exit 0
+    finish
 fi
 
-# --- raise the adapter pins ---------------------------------------------------
+# --- split --------------------------------------------------------------------
 
-# A scheduled run can measure a release newer than the pin in benchmark.sh,
-# because the scheduler dispatches max(pin, latest release).
-# The assignment carries the exit status, so -e aborts on a bumper failure
-# rather than publishing results whose pin did not move.
-bump_out="$(python3 tools/bump-adapter-pins.py --root . ${DRY_RUN:+--dry-run} "${accepted[@]}")"
-mapfile -t bumped < <(printf '%s' "${bump_out}")
-if [ "${#bumped[@]}" -gt 0 ]; then
-    note "Raised adapter pins:"
-    for f in "${bumped[@]}"; do note "- \`$f\`"; done
-fi
+# A ClickHouse result has passed the provenance check and raises no pin, so it
+# can merge without a review. Every other result waits for a maintainer.
+trusted=()
+review=()
+for f in "${accepted[@]}"; do
+    case "${f}" in
+        clickhouse/results/*) trusted+=("${f}") ;;
+        *) review+=("${f}") ;;
+    esac
+done
 
 # --- publish ------------------------------------------------------------------
 
-git add -- "${accepted[@]}"
-if [ -z "${DRY_RUN}" ] && [ "${#bumped[@]}" -gt 0 ]; then
-    git add -- "${bumped[@]}"
-fi
-if git diff --cached --quiet; then
-    note "JSON files unchanged; nothing to publish."
-    exit 0
-fi
+PREFIX="$(git rev-parse --show-prefix)"   # "timeseries/"
+MAIN_SHA="$(git rev-parse HEAD)"
 
-if [ -n "${DRY_RUN}" ]; then
-    note "DRY_RUN: would commit and publish the changes above."
-    git diff --cached --stat
-    exit 0
-fi
+worktrees=()
+cleanup() {
+    local w
+    for w in "${worktrees[@]}"; do
+        git worktree remove --force "${w}" 2>/dev/null || rm -rf "${w}"
+    done
+}
+trap cleanup EXIT
 
-# Same title and body as the other shell collectors (json/, hardware/).
-runs=$(git diff --cached --name-only --relative -- '*/results/*.json' \
-    | awk -F/ '{sub(/\.json$/, "", $5); print $1 "/" $3 "/" $5}' | sort -u | tr '\n' ' ' | xargs)
-count=$(wc -w <<<"${runs}")
-if [ "${count}" -le 4 ]; then
-    title="timeseries: results for ${runs// /, }"
-else
-    title="timeseries: results for ${count} runs"
-fi
-body="Collected from the sink by \`timeseries/tools/collect-new-results.sh\`.
+# "<system>/<size>/<machine> ..." for the result files the tree at $1 adds or
+# changes against main.
+runs_of() {
+    git -C "$1/${PREFIX}" diff --name-only --no-renames --relative --diff-filter=AM "${MAIN_SHA}" HEAD -- '*/results/*.json' \
+        | awk -F/ '{sub(/\.json$/, "", $5); print $1 "/" $3 "/" $5}' | sort -u | tr '\n' ' ' | xargs
+}
+
+title_of() {
+    local count
+    count=$(wc -w <<<"$1")
+    if [ "${count}" -le 4 ]; then
+        echo "timeseries: results for ${1// /, }"
+    else
+        echo "timeseries: results for ${count} runs"
+    fi
+}
+
+# publish <branch> <merge: 1 or empty> <file>...
+#
+# Commits the files on top of the branch's open pull request, or on main when
+# none is open, pushes, opens or updates the pull request, and merges it when
+# asked. Nothing new means no commit and no push.
+publish() {
+    local branch="$1" merge="$2"
+    shift 2
+    local files=("$@")
+    local url base wt bumped=() runs title body f
+
+    url="$(open_pr "${branch}")"
+
+    if [ "${#files[@]}" -eq 0 ]; then
+        if [ -n "${url}" ] && [ -n "${merge}" ]; then
+            note "Nothing new for ${branch}; ${url} is still open."
+            merge_pr "${url}"
+        fi
+        return 0
+    fi
+
+    if [ -n "${url}" ]; then
+        git fetch -q --depth=1 origin "refs/heads/${branch}"
+        base="FETCH_HEAD"
+        note "Building on ${url}."
+    else
+        # A merged or closed pull request leaves a stale branch: never build on it.
+        base="${MAIN_SHA}"
+    fi
+    wt="$(mktemp -d)"
+    worktrees+=("${wt}")
+    git worktree add -q --detach "${wt}" "${base}"
+
+    for f in "${files[@]}"; do
+        mkdir -p "${wt}/${PREFIX}$(dirname "${f}")"
+        cp -- "${f}" "${wt}/${PREFIX}${f}"
+    done
+
+    if [ -z "${merge}" ]; then
+        # A scheduled run can measure a release newer than the pin in
+        # benchmark.sh, because the scheduler dispatches max(pin, latest
+        # release). A pin only moves up, so the files already on the branch
+        # need no second pass. The assignment carries the exit status, so -e
+        # aborts on a bumper failure rather than publishing results whose pin
+        # did not move.
+        local bump_out
+        bump_out="$(python3 tools/bump-adapter-pins.py --root "${wt}/${PREFIX}" "${files[@]}")"
+        mapfile -t bumped < <(printf '%s' "${bump_out}")
+        if [ "${#bumped[@]}" -gt 0 ]; then
+            note "Raised adapter pins:"
+            for f in "${bumped[@]}"; do note "- \`$f\`"; done
+        fi
+    fi
+
+    git -C "${wt}/${PREFIX}" add -- "${files[@]}" "${bumped[@]}"
+    if git -C "${wt}" diff --cached --quiet; then
+        note "Nothing new for ${branch}."
+        if [ -n "${url}" ] && [ -n "${merge}" ]; then merge_pr "${url}"; fi
+        return 0
+    fi
+
+    if [ -n "${DRY_RUN}" ]; then
+        note "DRY_RUN: would commit to ${branch} on ${url:-main}${merge:+ and merge it}:"
+        git -C "${wt}" diff --cached --stat
+        return 0
+    fi
+
+    git -C "${wt}" -c user.name="${BOT_NAME}" -c user.email="${BOT_EMAIL}" \
+        commit -q -m "$(title_of "$(printf '%s\n' "${files[@]}" \
+            | awk -F/ '{sub(/\.json$/, "", $5); print $1 "/" $3 "/" $5}' | sort -u | xargs)")"
+
+    # The title and body name every result of the pull request, not only the
+    # ones of this run.
+    runs="$(runs_of "${wt}")"
+    title="$(title_of "${runs}")"
+    body="Collected from the sink by \`timeseries/tools/collect-new-results.sh\`.
 
 Runs: ${runs// /, }.
 
 The result files are generated from \`sink.data\` (rows with \`kind: timeseries-benchmark\`,
 sent by the machines launched by \`timeseries/run-benchmark.sh\`)."
-if [ "${#bumped[@]}" -gt 0 ]; then
-    body="${body}
+    if [ -n "${merge}" ]; then
+        body="${body}
+
+These are ClickHouse results whose binary passed \`tools/check-board-provenance.py\`, so this pull request is merged by the collector."
+    else
+        local pins
+        pins=$(git -C "${wt}/${PREFIX}" diff --name-only --no-renames --relative --diff-filter=M "${MAIN_SHA}" HEAD -- '*/benchmark.sh')
+        if [ -n "${pins}" ]; then
+            body="${body}
 
 Raise the adapter pins to the versions these results measured:
-$(printf -- '- %s\n' "${bumped[@]}")"
-fi
+$(printf -- '- %s\n' ${pins})"
+        fi
+        body="${body}
 
-git -c user.name="${BOT_NAME}" -c user.email="${BOT_EMAIL}" \
-    commit -q -m "${title}" -m "${body}"
-git push -q -f origin "HEAD:refs/heads/${BRANCH}"
+Nothing proves that a sink row comes from a real run, so a maintainer merges this pull request. Later runs add their results on top of it."
+    fi
 
-url=$(gh pr list --head "${BRANCH}" --state open --json url --jq '.[0].url')
-if [ -z "${url}" ]; then
-    url=$(gh pr create --head "${BRANCH}" --base main --title "${title}" --body "${body}")
-    note "Opened ${url}"
-else
-    note "Updated ${url}"
-fi
+    if [ -n "${url}" ]; then
+        # On top of the open branch: no force, so a maintainer's commit survives,
+        # and a push that races one fails and is retried next hour.
+        git -C "${wt}" push -q origin "HEAD:refs/heads/${branch}"
+        gh pr edit "${url}" --title "${title}" --body "${body}" >/dev/null
+        note "Updated ${url}"
+    else
+        git -C "${wt}" push -q -f origin "HEAD:refs/heads/${branch}"
+        url=$(gh pr create --head "${branch}" --base main --title "${title}" --body "${body}")
+        note "Opened ${url}"
+    fi
+
+    if [ -n "${merge}" ]; then merge_pr "${url}"; fi
+}
+
+publish "${TRUSTED_BRANCH}" 1 "${trusted[@]}"
+publish "${BRANCH}" "" "${review[@]}"

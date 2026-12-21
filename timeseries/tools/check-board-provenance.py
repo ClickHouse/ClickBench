@@ -18,8 +18,9 @@ from a pull request.
 
 The check fails closed. An unreadable file, an unparsable version, a
 diverged hash and a GitHub API failure all reject, because none of them
-prove the binary was master. The collector runs hourly and a sink row
-lives for 24 hours, so a transient API failure retries on its own.
+prove the binary was master. The sink keeps its rows and the collector
+runs hourly, so a row rejected on a transient API failure is checked again
+on every run while it is within SINCE_HOURS.
 
     tools/check-board-provenance.py <result.json> [...]
 

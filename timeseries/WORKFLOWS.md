@@ -30,11 +30,19 @@ moves up, an incomplete result never moves one, and a version with anything
 but letters, digits, `.`, `_` and `-` is skipped, since the sink accepts rows
 from anyone. A file with a string that `validate-results.py` would refuse is skipped
 (`tools/check-result-text.py`): that workflow does not run on a pull request
-opened with `GITHUB_TOKEN`. If any matching files changed, the job commits to
-the branch `auto-results/timeseries` and opens one rolling pull request.
-Merging is left to a maintainer: nothing proves that a row of the sink comes
-from a real run, so a forged but well-formed result, or a pin raised to a
-version that does not exist, is caught only by the review. It reads the sink with the public
+opened with `GITHUB_TOKEN`.
+
+The accepted files are published in two pull requests. ClickHouse results,
+which passed the binary provenance check and raise no pin, go to the branch
+`auto-results/timeseries-clickhouse`, and the collector merges that pull
+request right away. All other results, with their pin bumps, go to the branch
+`auto-results/timeseries` in one rolling pull request that a maintainer merges
+or closes: nothing proves that a row of the sink comes from a real run, so a
+forged but well-formed result, or a pin raised to a version that does not
+exist, is caught only by the review. While that pull request is open, each run
+commits its new results on top of the branch, so nothing drops out of it as
+its sink rows age; once it is merged or closed, the next one starts from
+`main`. A run with nothing new pushes nothing. It reads the sink with the public
 passwordless `sink` user, which has SELECT on `sink.data`. No secrets are
 needed.
 
