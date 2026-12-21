@@ -225,10 +225,22 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# "<system>/<size>/<machine> ..." for the result files the tree at $1 adds or
-# changes against main.
+# The files of the pull request at <url> (empty for a new one) plus those of
+# the commit at HEAD of the worktree <wt>, one repo-relative path per line.
+# A diff against main would also list what main changed after the branch was
+# made; the pull request's own list does not, and the commit just pushed is
+# added in case GitHub has not caught up with it yet.
+pr_files() {
+    local wt="$1" url="$2"
+    git -C "${wt}" diff-tree --no-commit-id --name-only --no-renames -r HEAD
+    if [ -n "${url}" ]; then
+        gh api --paginate "repos/{owner}/{repo}/pulls/${url##*/}/files" --jq '.[].filename'
+    fi
+}
+
+# "<system>/<size>/<machine> ..." for the result files among the paths on stdin.
 runs_of() {
-    git -C "$1/${PREFIX}" diff --name-only --no-renames --relative --diff-filter=AM "${MAIN_SHA}" HEAD -- '*/results/*.json' \
+    sed -n "s|^${PREFIX}\([^/]*/results/.*\.json\)\$|\1|p" \
         | awk -F/ '{sub(/\.json$/, "", $5); print $1 "/" $3 "/" $5}' | sort -u | tr '\n' ' ' | xargs
 }
 
@@ -310,12 +322,14 @@ publish() {
     fi
 
     git -C "${wt}" -c user.name="${BOT_NAME}" -c user.email="${BOT_EMAIL}" \
-        commit -q -m "$(title_of "$(printf '%s\n' "${files[@]}" \
-            | awk -F/ '{sub(/\.json$/, "", $5); print $1 "/" $3 "/" $5}' | sort -u | xargs)")"
+        commit -q -m "$(title_of "$(printf "${PREFIX}%s\n" "${files[@]}" | runs_of)")"
 
     # The title and body name every result of the pull request, not only the
-    # ones of this run.
-    runs="$(runs_of "${wt}")"
+    # ones of this run. The assignment carries the exit status, so -e aborts
+    # before pushing when the list of the pull request cannot be read.
+    local all
+    all="$(pr_files "${wt}" "${url}")"
+    runs="$(runs_of <<<"${all}")"
     title="$(title_of "${runs}")"
     body="Collected from the sink by \`timeseries/tools/collect-new-results.sh\`.
 
@@ -329,7 +343,7 @@ sent by the machines launched by \`timeseries/run-benchmark.sh\`)."
 These are ClickHouse results whose binary passed \`tools/check-board-provenance.py\`, so this pull request is merged by the collector."
     else
         local pins
-        pins=$(git -C "${wt}/${PREFIX}" diff --name-only --no-renames --relative --diff-filter=M "${MAIN_SHA}" HEAD -- '*/benchmark.sh')
+        pins=$(sed -n "s|^${PREFIX}\([^/]*/benchmark\.sh\)\$|\1|p" <<<"${all}" | sort -u)
         if [ -n "${pins}" ]; then
             body="${body}
 
