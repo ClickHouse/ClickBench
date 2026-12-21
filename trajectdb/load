@@ -1,0 +1,31 @@
+#!/bin/bash
+set -e
+
+./stop || true
+rm -rf ./trajectdb_data
+
+CPUS=$(nproc)
+MEM_GB=$(free -g | awk '/^Mem:/{print $2}')
+WORKERS=$(( CPUS / 2 ))
+[ "$WORKERS" -lt 1 ] && WORKERS=1
+[ "$WORKERS" -gt 16 ] && WORKERS=16
+if [ "$MEM_GB" -lt 16 ] && [ "$WORKERS" -gt 2 ]; then
+    WORKERS=2
+fi
+
+./trajectdb-src/target/release/examples/clickbench_100m \
+    --parquet-dir ./hits.parquet \
+    --data-dir ./trajectdb_data \
+    --workers "$WORKERS" \
+    --load-only
+
+rm -f ./hits.parquet
+./start
+for _ in $(seq 1 120); do
+    if ./check >/dev/null 2>&1; then
+        break
+    fi
+    sleep 0.5
+done
+./check
+sync

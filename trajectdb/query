@@ -1,0 +1,34 @@
+#!/bin/bash
+# Reads a SQL query from stdin, executes it against the local TrajectDB server.
+# Stdout: JSON query result.
+# Stderr: query runtime in fractional seconds on the last line.
+# Exit non-zero on error.
+set -e
+
+sql=$(cat)
+payload=$(jq -nc --arg q "$sql" '{query: $q}')
+
+tmp=$(mktemp /tmp/trajectdb_q.XXXXXX)
+trap 'rm -f "$tmp"' EXIT
+
+meta=$(curl -sS --max-time 360 -o "$tmp" -w '%{http_code} %{time_total}' \
+    -X POST http://127.0.0.1:8080/api/v1/query \
+    -H "Content-Type: application/json" \
+    --data-binary "$payload")
+
+http_code="${meta%% *}"
+elapsed="${meta#* }"
+
+if [ "$http_code" != "200" ]; then
+    cat "$tmp" >&2
+    exit 1
+fi
+
+if ! jq -e 'has("rows") and (has("error") | not)' "$tmp" >/dev/null 2>&1; then
+    cat "$tmp" >&2
+    exit 1
+fi
+
+cat "$tmp"
+printf '\n'
+printf '%s\n' "$elapsed" >&2

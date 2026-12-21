@@ -1,0 +1,22 @@
+#!/bin/bash
+set -e
+
+if [ -f trajectdb.pid ] && kill -0 "$(cat trajectdb.pid)" 2>/dev/null; then
+    exit 0
+fi
+
+MEM_MB=$(free -m | awk '/^Mem:/{print $2}')
+BLOCK_CACHE_MB=$(( MEM_MB / 4 ))
+[ "$BLOCK_CACHE_MB" -lt 256 ] && BLOCK_CACHE_MB=256
+MAX_QUERY_MEM_MB=$(( MEM_MB / 2 ))
+[ "$MAX_QUERY_MEM_MB" -lt 1024 ] && MAX_QUERY_MEM_MB=1024
+
+nohup ./trajectdb-src/target/release/trajectdb serve \
+    --data ./trajectdb_data \
+    --bind 127.0.0.1:8080 \
+    --disable-query-cache \
+    --block-cache-mb "$BLOCK_CACHE_MB" \
+    --max-query-memory-mb "$MAX_QUERY_MEM_MB" \
+    --max-query-ms 300000 \
+    </dev/null >trajectdb.log 2>&1 &
+echo $! > trajectdb.pid
