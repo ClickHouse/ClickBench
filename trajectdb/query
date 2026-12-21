@@ -5,13 +5,14 @@
 # Exit non-zero on error.
 set -e
 
+QUERY_TIMEOUT_SEC="${QUERY_TIMEOUT_SEC:-360}"
 sql=$(cat)
 payload=$(jq -nc --arg q "$sql" '{query: $q}')
 
 tmp=$(mktemp /tmp/trajectdb_q.XXXXXX)
 trap 'rm -f "$tmp"' EXIT
 
-meta=$(curl -sS --max-time 360 -o "$tmp" -w '%{http_code} %{time_total}' \
+meta=$(curl -sS --max-time "$QUERY_TIMEOUT_SEC" -o "$tmp" -w '%{http_code} %{time_total}' \
     -X POST http://127.0.0.1:8080/api/v1/query \
     -H "Content-Type: application/json" \
     --data-binary "$payload")
