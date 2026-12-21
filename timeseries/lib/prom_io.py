@@ -109,10 +109,20 @@ def send_protobuf_to_remote_write(host, port, path, write_request_proto):
 # ---------------------------------------------------------------------------
 # HTTP query API (/api/v1/query and /api/v1/query_range)
 # ---------------------------------------------------------------------------
+# Ask for an uncompressed response. requests offers "gzip, deflate" by default and
+# every system here compresses its answer when asked. The client and the server run
+# on the same host, so compression only adds CPU on both sides of the timed request.
+# Worse, Ubuntu 24.04's python3-urllib3 (2.0.7-1ubuntu0.8, the CVE-2025-66471 backport
+# without the follow-up upstream fix urllib3/urllib3#3736) decodes a chunked gzip body
+# in time quadratic in its size: a 331 MB s14 response at L takes 10-46 s to decode
+# instead of ~1 s, for every system.
+QUERY_HEADERS = {"Accept-Encoding": "identity"}
+
+
 def get_response_to_http_api(url, auth=None):
     if auth is None:
         auth = http_auth()
-    return requests.get(url, auth=auth)
+    return requests.get(url, auth=auth, headers=QUERY_HEADERS)
 
 
 def get_response_to_http_api_query(url_base, query, timestamp=None, params=None, auth=None):

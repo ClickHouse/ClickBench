@@ -75,6 +75,9 @@ expression.
 
 All systems receive the same instant evaluation times, range boundaries, and
 steps. Query requests use only `/api/v1/query` and `/api/v1/query_range`.
+They send `Accept-Encoding: identity`, so every system returns an uncompressed
+response: the client runs on the same host, and the timed latency should not
+include compressing and decompressing the result.
 
 ## Horizon reporting
 
