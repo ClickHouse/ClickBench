@@ -1,5 +1,7 @@
 # ClickBench timeseries
 
+https://benchmark.clickhouse.com/timeseries/
+
 The timeseries benchmark compares time-series ingest and PromQL across
 systems.
 
