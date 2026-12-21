@@ -31,19 +31,21 @@ re-emits the harness contract (`Load time:`, `Data size:`, 43 lines of
 
 ## Usage
 
-```powershell
-# 1. fetch the dataset (single parquet, 13.8 GB)
-./install.ps1 -DataDir D:\clickbench\data
+Step 1, fetch the dataset (single parquet, 13.8 GB):
 
-# 2. build the database
-./load.ps1 -DataDir D:\clickbench\data -Db D:\clickbench\hits.db
+    install.ps1 -DataDir D:\clickbench\data
 
-# 3. sanity check (engine reachable, 43 statements, db readable)
-./check.ps1 -Db D:\clickbench\hits.db
+Step 2, build the database:
 
-# 4. run all 43 queries, 3 runs each, emit the result JSON
-./benchmark.ps1 -Db D:\clickbench\hits.db -Out results/20261221/i9-10885H-windows.json
-```
+    load.ps1 -DataDir D:\clickbench\data -Db D:\clickbench\hits.db
+
+Step 3, sanity check (engine reachable, 43 statements, db readable):
+
+    check.ps1 -Db D:\clickbench\hits.db
+
+Step 4, run all 43 queries, 3 runs each, emit the result JSON:
+
+    benchmark.ps1 -Db D:\clickbench\hits.db -Out results/20261221/i9-10885H-windows.json
 
 ## Deviation from the POSIX protocol (documented, not hidden)
 
