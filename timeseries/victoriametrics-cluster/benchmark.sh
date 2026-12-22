@@ -4,7 +4,7 @@
 # Single-host 1+1+1, replication factor 1.
 #
 # Env knobs:
-#   BENCH_VM_VERSION          default 1.158.0 (same pin family as single-node)
+#   BENCH_VM_VERSION          default 1.159.0 (same pin family as single-node)
 #   BENCH_REMOTE_WRITE_VERSION  1 or 2 (default 1; VictoriaMetrics advertises v1 only)
 #   BENCH_VMINSERT_PORT       local vminsert HTTP (default 18480)
 #   BENCH_VMSELECT_PORT       local vmselect HTTP (default 18481)
@@ -28,7 +28,7 @@ source "$ROOT/lib/bench_common.sh"
 SYSTEM="victoriametrics-cluster"
 DATASET_DIR="${BENCH_DATASET_DIR:-$ROOT/dataset}"
 RESULTS_DIR="$(bench_results_dir "$SYSTEM")"
-VERSION="${BENCH_VM_VERSION:-1.158.0}"
+VERSION="${BENCH_VM_VERSION:-1.159.0}"
 INSERT_PORT="${BENCH_VMINSERT_PORT:-18480}"
 SELECT_PORT="${BENCH_VMSELECT_PORT:-18481}"
 STORAGE_PORT="${BENCH_VMSTORAGE_PORT:-18482}"
