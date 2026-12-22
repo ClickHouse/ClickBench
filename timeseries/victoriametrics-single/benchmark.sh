@@ -2,7 +2,7 @@
 # VictoriaMetrics single-node adapter (pinned native release binary).
 #
 # Env knobs:
-#   BENCH_VM_VERSION     default 1.158.0
+#   BENCH_VM_VERSION     default 1.159.0
 #   BENCH_REMOTE_WRITE_VERSION  1 or 2 (default 1; VictoriaMetrics advertises v1 only)
 #   BENCH_VM_PORT        listen port (default 18428)
 #   BENCH_TIME_SHIFT_S   shared shift
@@ -25,7 +25,7 @@ source "$ROOT/lib/bench_common.sh"
 
 DATASET_DIR="${BENCH_DATASET_DIR:-$ROOT/dataset}"
 RESULTS_DIR="$(bench_results_dir victoriametrics-single)"
-VERSION="${BENCH_VM_VERSION:-1.158.0}"
+VERSION="${BENCH_VM_VERSION:-1.159.0}"
 PORT="${BENCH_VM_PORT:-18428}"
 # Full host cores: VictoriaMetrics ingests fastest at high concurrency and its
 # memory use stays flat during backfill (it merges to disk continuously).

@@ -6,7 +6,7 @@
 # runs the SAME fixed PromQL query set via the native /api/v1/query[_range].
 #
 # Env knobs:
-#   BENCH_PROM_VERSION     pinned release (default 3.16.0)
+#   BENCH_PROM_VERSION     pinned release (default 3.17.0)
 #   BENCH_REMOTE_WRITE_VERSION  1 or 2 (default 2)
 #   BENCH_TIME_SHIFT_S     seconds added to sample + query times (default 0)
 #   BENCH_PROM_PORT        listen port (default 19090)
@@ -36,7 +36,7 @@ source "$ROOT/lib/bench_common.sh"
 DATASET_DIR="${BENCH_DATASET_DIR:-$ROOT/dataset}"
 RESULTS_DIR="$(bench_results_dir prometheus)"
 
-VERSION="${BENCH_PROM_VERSION:-3.16.0}"
+VERSION="${BENCH_PROM_VERSION:-3.17.0}"
 PORT="${BENCH_PROM_PORT:-19090}"
 SIZE_LETTER="$(bench_size_letter "$DATASET_DIR")"
 # Quarter of the host cores: ingest is head-append bound well below this
