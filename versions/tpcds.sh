@@ -9,12 +9,6 @@ TPCDS_TABLES=(
     web_page web_returns web_sales web_site
 )
 
-# Keep published releases through 26.12 on the historical TPC-DS schema.
-# Bare build numbers and monthly reconstructions also predate this switch.
-tpcds_modern() {
-    [[ $1 == master ]] || { [[ $1 =~ ^[0-9]{2}\. ]] && (( ${1%%.*} >= 27 )); }
-}
-
 # The Native files match the historical schema, including the partition date.
 tpcds_native_columns() {
     echo 'synth_date Date,'

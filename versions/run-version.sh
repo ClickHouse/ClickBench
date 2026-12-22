@@ -56,6 +56,7 @@ mkdir -p "${HERE}/logs"
 # Datasets => "table:file" pairs to create+load. A file is a path under DATA, or a glob
 # of several files that are concatenated into one INSERT (see data_files). Files named
 # *.native.zst hold Native data; *.json.gz hold JSON documents, one per line.
+source "${HERE}/compatibility.sh"
 source "${HERE}/tpcds.sh"
 declare -A TABLES=(
     [hits]="hits:hits.native.zst"
@@ -319,8 +320,14 @@ dataset_ddl_flags() {
 insert_files() {
     local ds="$1" table="$2" fmt="$3" flags="$4" decompress="$5" f i=0 n reader
     local insert="INSERT INTO ${table}"
-    if [[ $ds == tpcds ]] && tpcds_modern "$VERSION"; then
-        insert+=" $(tpcds_select "$table")"
+    if uses_sql_nulls "$VERSION"; then
+        if [[ $ds == tpcds ]]; then
+            insert+=" $(tpcds_select "$table")"
+        elif [[ $ds == job ]] && job_has_note "$table"; then
+            local columns
+            columns=$(cat "${HERE}/create/schema/${table}.columns")
+            insert+=" SELECT * REPLACE (nullIf(note, '') AS note) FROM input('${columns}')"
+        fi
     fi
     shift 5
     n=$#
@@ -843,9 +850,12 @@ run_benchmark() {
         echo '    ['
         for ds in ${QUERY_ORDER}; do
             query_flags=()
-            if [[ $ds == tpcds ]] && tpcds_modern "$VERSION"; then
-                query_flags=(--join_use_nulls=1 --group_by_use_nulls=1 --data_type_default_nullable=1
-                             --joined_subquery_requires_alias=0 --union_default_mode=DISTINCT --intersect_default_mode=DISTINCT)
+            if uses_sql_nulls "$VERSION"; then
+                case "$ds" in
+                    tpch) query_flags=(--join_use_nulls=1) ;;  # Q13 counts orders after a LEFT JOIN.
+                    tpcds) query_flags=(--join_use_nulls=1 --group_by_use_nulls=1 --data_type_default_nullable=1
+                                        --joined_subquery_requires_alias=0 --union_default_mode=DISTINCT --intersect_default_mode=DISTINCT) ;;
+                esac
             fi
             QDB="${ds}"   # run this dataset's queries with its database as default
             # Skip a dataset that did not fully load: all its queries record null.
@@ -864,8 +874,11 @@ run_benchmark() {
                 [ -z "${query}" ] && continue
                 query="${query%;}"                       # strip trailing semicolon
                 # Use integer zeros in Q5 on the historical Float64 tables.
-                if [[ $ds == tpcds ]] && ! tpcds_modern "$VERSION"; then
+                if [[ $ds == tpcds ]] && ! uses_sql_nulls "$VERSION"; then
                     query=${query//"CAST(0, 'decimal(7, 2)')"/0}
+                elif [[ $ds == coffeeshop ]] && uses_sql_nulls "$VERSION"; then
+                    # Q15 has no previous profit in the first quarter of each partition.
+                    query=${query/"lagInFrame(profit)"/"lagInFrame(profit, 1, NULL)"}
                 fi
                 qnum=$((qnum + 1))
                 mv="${MINVERS[lidx]:-0}"; lidx=$((lidx + 1))

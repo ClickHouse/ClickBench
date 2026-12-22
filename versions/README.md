@@ -84,6 +84,19 @@ in its own container — from `1.1.54xxx` (2018) to today — with no host insta
 
 6. **`generate-results.sh`** — folds `results/*.json` into `index.html`.
 
+## NULL handling in JOB, TPC-H and Coffee Shop
+
+Through 26.12, these datasets keep their historical schemas and queries.
+From 27.1 and on `master`, the runner uses the same Native files with these changes.
+
+- JOB loads empty `note` strings as NULL in all six tables with that column.
+  The files cannot distinguish missing notes from genuinely empty strings.
+  Previously, nine `IS NULL` queries could finish without reading any rows.
+- TPC-H uses `join_use_nulls=1` so Q13 counts zero qualifying orders for
+  customers without a match in the left join.
+- Coffee Shop Q15 passes NULL as the default to `lagInFrame` so the first
+  quarter in each partition has no previous profit.
+
 ## TPC-DS schema change
 
 All versions read the same Native files. Through 26.12, the runner uses the
