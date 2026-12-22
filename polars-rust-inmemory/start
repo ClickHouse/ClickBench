@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+HOST="127.0.0.1"
+PORT="8000"
+CORES=$(nproc)
+export POLARS_MAX_THREADS="$CORES"
+export RAYON_NUM_THREADS="$CORES"
+
+nohup ./target/release/polars-rust-inmemory > server.log 2>&1 &
+echo $! > server.pid
+
+for i in $(seq 1 30); do
+    if curl -s "http://${HOST}:${PORT}/health" > /dev/null; then
+        exit 0
+    fi
+    sleep 1
+done
+
+cat server.log >&2
+exit 1
