@@ -21,7 +21,7 @@ in its own container — from `1.1.54xxx` (2018) to today — with no host insta
    `clickhouse/clickhouse-server`. A version with no image falls back to
    installing the `.deb`/`.tgz` from packages.clickhouse.com into Ubuntu.
 
-2. **`prepare-data/prepare.sh`** — builds the canonical data files once, in the
+2. **`prepare-data/prepare.sh`** — prepares the canonical data files once, in the
    **Native** format, using only the oldest-compatible types so a single set of
    files loads into *every* version (validated against `1.1.54378`):
    - `hits.native` — ClickBench `hits` (100M rows, 105 columns).
@@ -29,7 +29,7 @@ in its own container — from `1.1.54xxx` (2018) to today — with no host insta
    - `mgbench{1,2,3}.native` — Brown benchmark `logs1`/`logs2`/`logs3`.
    - `tpch_*.native` — TPC-H, 8 tables from the `dbgen` generator at scale
      factor 40 (~10 GB compressed).
-   - `tpcds_*.native` — TPC-DS, 24 tables from the `dsdgen` generator at scale
+   - `tpcds_*.native` — TPC-DS, downloads the 24 published Native files at scale
      factor 32 (~10 GB compressed).
    - `coffeeshop_*.native` — Coffee Shop benchmark (`fact_sales` + `dim_locations`
      + `dim_products`), from the published Iceberg tables; the smallest fact
@@ -83,6 +83,21 @@ in its own container — from `1.1.54xxx` (2018) to today — with no host insta
 5. **`run-all.sh`** — runs `run-version.sh` for every selected version.
 
 6. **`generate-results.sh`** — folds `results/*.json` into `index.html`.
+
+## TPC-DS schema change
+
+All versions read the same Native files. Through 26.12, the runner uses the
+historical `Float64` schema and substitutes integer zeros for Q5's decimal
+zeros so the `UNION ALL` has a common numeric type.
+
+From 27.1 and on `master`, the tables follow [ClickHouse's TPC-DS schema](https://github.com/ClickHouse/ClickHouse/blob/master/tests/benchmarks/tpc-ds/init.sql)
+with `Date32` for dates. During `INSERT ... FORMAT Native`, ClickHouse skips
+`synth_date` and rounds amounts to cents before storing them as decimals.
+The input files already replaced NULLs with defaults and narrowed dates to
+`Date`. The new schema cannot recover those original values. Queries use the
+[TPC-DS settings](https://github.com/ClickHouse/ClickHouse/blob/master/tests/benchmarks/tpc-ds/settings.json)
+and Q5 runs unchanged. Load times, sizes and query timings across this boundary
+also reflect the schema change.
 
 ## Usage
 

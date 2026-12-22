@@ -71,6 +71,7 @@ BUCKET="https://${DATASET_HOST}/versions-benchmark"
 # Download the files for the datasets we will load, in parallel. A missing file
 # (e.g. ssb/taxi not uploaded yet) just fails its own wget and is skipped, so
 # run-version.sh reports that dataset's queries as null rather than failing.
+source ./tpcds.sh
 FILES=""
 for ds in ${DATASETS}; do
     case "${ds}" in
@@ -78,7 +79,7 @@ for ds in ${DATASETS}; do
         ssb)     FILES="${FILES} ssb.native.zst" ;;
         mgbench) FILES="${FILES} mgbench1.native.zst mgbench2.native.zst mgbench3.native.zst" ;;
         tpch)    FILES="${FILES} tpch_nation.native.zst tpch_region.native.zst tpch_part.native.zst tpch_supplier.native.zst tpch_partsupp.native.zst tpch_customer.native.zst tpch_orders.native.zst tpch_lineitem.native.zst" ;;
-        tpcds)   FILES="${FILES} tpcds_call_center.native.zst tpcds_catalog_page.native.zst tpcds_catalog_returns.native.zst tpcds_catalog_sales.native.zst tpcds_customer_address.native.zst tpcds_customer_demographics.native.zst tpcds_customer.native.zst tpcds_date_dim.native.zst tpcds_household_demographics.native.zst tpcds_income_band.native.zst tpcds_inventory.native.zst tpcds_item.native.zst tpcds_promotion.native.zst tpcds_reason.native.zst tpcds_ship_mode.native.zst tpcds_store_returns.native.zst tpcds_store_sales.native.zst tpcds_store.native.zst tpcds_time_dim.native.zst tpcds_warehouse.native.zst tpcds_web_page.native.zst tpcds_web_returns.native.zst tpcds_web_sales.native.zst tpcds_web_site.native.zst" ;;
+        tpcds)   for table in "${TPCDS_TABLES[@]}"; do FILES+=" tpcds_${table}.native.zst"; done ;;
         coffeeshop) FILES="${FILES} coffeeshop_fact_sales.native.zst coffeeshop_dim_locations.native.zst coffeeshop_dim_products.native.zst" ;;
         ontime)  FILES="${FILES} ontime.native.zst" ;;
         uk)      FILES="${FILES} uk_price_paid.native.zst" ;;

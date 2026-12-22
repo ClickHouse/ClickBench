@@ -9,14 +9,13 @@
 # `customer`) never collide. The statement here is unqualified; the runner
 # creates it with `--database <dataset>`.
 #
-# The same Native data files load into every version, so only the *engine*
-# clause changes with the version:
+# All versions share Native files. TPC-DS varies its columns by version.
 #   * Modern releases use custom-partitioning syntax:
 #         ENGINE = MergeTree PARTITION BY toYYYYMM(<date>) ORDER BY (<key>)
 #   * The earliest 1.1.x releases (before custom partitioning landed) only
 #     understand the legacy positional syntax, which needs a Date column:
 #         ENGINE = MergeTree(<date>, (<key>), 8192)
-# Every table therefore carries a Date column (a natural one where it exists,
+# Each legacy table carries a Date column (a natural one where it exists,
 # else a synthesised constant synth_date) usable by the legacy engine.
 
 set -euo pipefail
@@ -115,9 +114,7 @@ case "$TABLE" in
     partsupp)       DATE_COL=synth_date;  ORDER_KEY="ps_partkey, ps_suppkey" ;;
     orders)         DATE_COL=o_orderdate; ORDER_KEY="o_orderkey" ;;
     lineitem)       DATE_COL=l_shipdate;  ORDER_KEY="l_orderkey, l_linenumber" ;;
-    # TPC-DS. Only Decimal was downgraded (-> Float64); all 24 tables carry a
-    # constant synth_date for the legacy engine, with the spec primary key as
-    # the sort key.
+    # TPC-DS uses the same primary key on both schemas.
     call_center)            DATE_COL=synth_date; ORDER_KEY="cc_call_center_sk" ;;
     catalog_page)           DATE_COL=synth_date; ORDER_KEY="cp_catalog_page_sk" ;;
     catalog_returns)        DATE_COL=synth_date; ORDER_KEY="cr_item_sk, cr_order_number" ;;
@@ -161,6 +158,14 @@ COLUMNS_FILE="${HERE}/schema/${DATASET}_${TABLE}.columns"
 COLUMNS="$(cat "${COLUMNS_FILE}")"
 
 echo "DROP TABLE IF EXISTS ${TABLE};"
+if [ "$DATASET" = tpcds ]; then
+    source "${HERE}/../tpcds.sh"
+    if tpcds_modern "$VERSION"; then
+        echo "CREATE TABLE ${TABLE} (${COLUMNS}) ENGINE = MergeTree ORDER BY (${ORDER_KEY});"
+        exit 0
+    fi
+    COLUMNS="$(tpcds_native_columns "$COLUMNS_FILE")"
+fi
 TIER="$(prehistoric_tier)"
 if [ "${TIER}" = "log" ]; then
     # MergeTree not usable this early: Log has no primary key / no parts (so no data_size

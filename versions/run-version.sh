@@ -56,13 +56,13 @@ mkdir -p "${HERE}/logs"
 # Datasets => "table:file" pairs to create+load. A file is a path under DATA, or a glob
 # of several files that are concatenated into one INSERT (see data_files). Files named
 # *.native.zst hold Native data; *.json.gz hold JSON documents, one per line.
+source "${HERE}/tpcds.sh"
 declare -A TABLES=(
     [hits]="hits:hits.native.zst"
     [ssb]="lineorder_flat:ssb.native.zst"
     [mgbench]="logs1:mgbench1.native.zst logs2:mgbench2.native.zst logs3:mgbench3.native.zst"
     [taxi]="trips:taxi.native.zst"
     [tpch]="nation:tpch_nation.native.zst region:tpch_region.native.zst part:tpch_part.native.zst supplier:tpch_supplier.native.zst partsupp:tpch_partsupp.native.zst customer:tpch_customer.native.zst orders:tpch_orders.native.zst lineitem:tpch_lineitem.native.zst"
-    [tpcds]="call_center:tpcds_call_center.native.zst catalog_page:tpcds_catalog_page.native.zst catalog_returns:tpcds_catalog_returns.native.zst catalog_sales:tpcds_catalog_sales.native.zst customer_address:tpcds_customer_address.native.zst customer_demographics:tpcds_customer_demographics.native.zst customer:tpcds_customer.native.zst date_dim:tpcds_date_dim.native.zst household_demographics:tpcds_household_demographics.native.zst income_band:tpcds_income_band.native.zst inventory:tpcds_inventory.native.zst item:tpcds_item.native.zst promotion:tpcds_promotion.native.zst reason:tpcds_reason.native.zst ship_mode:tpcds_ship_mode.native.zst store_returns:tpcds_store_returns.native.zst store_sales:tpcds_store_sales.native.zst store:tpcds_store.native.zst time_dim:tpcds_time_dim.native.zst warehouse:tpcds_warehouse.native.zst web_page:tpcds_web_page.native.zst web_returns:tpcds_web_returns.native.zst web_sales:tpcds_web_sales.native.zst web_site:tpcds_web_site.native.zst"
     [coffeeshop]="fact_sales:coffeeshop_fact_sales.native.zst dim_locations:coffeeshop_dim_locations.native.zst dim_products:coffeeshop_dim_products.native.zst"
     [ontime]="ontime:ontime.native.zst"
     [uk]="uk_price_paid:uk_price_paid.native.zst"
@@ -71,6 +71,10 @@ declare -A TABLES=(
     [jsonbench]="bluesky:bluesky/file_*.json.gz"
     [job]="aka_name:job_aka_name.native.zst aka_title:job_aka_title.native.zst cast_info:job_cast_info.native.zst char_name:job_char_name.native.zst comp_cast_type:job_comp_cast_type.native.zst company_name:job_company_name.native.zst company_type:job_company_type.native.zst complete_cast:job_complete_cast.native.zst info_type:job_info_type.native.zst keyword:job_keyword.native.zst kind_type:job_kind_type.native.zst link_type:job_link_type.native.zst movie_companies:job_movie_companies.native.zst movie_info:job_movie_info.native.zst movie_info_idx:job_movie_info_idx.native.zst movie_keyword:job_movie_keyword.native.zst movie_link:job_movie_link.native.zst name:job_name.native.zst person_info:job_person_info.native.zst role_type:job_role_type.native.zst title:job_title.native.zst"
 )
+TABLES[tpcds]=""
+for table in "${TPCDS_TABLES[@]}"; do
+    TABLES[tpcds]+=" ${table}:tpcds_${table}.native.zst"
+done
 # Query files are run (and reported) in this fixed order. Each dataset loads
 # into its own database (named after the dataset) so same-named tables (TPC-H
 # and TPC-DS both have `customer`) don't collide.
@@ -314,6 +318,10 @@ dataset_ddl_flags() {
 #   insert_files <ds> <table> <format> <client flags> <decompress command> <file>...
 insert_files() {
     local ds="$1" table="$2" fmt="$3" flags="$4" decompress="$5" f i=0 n reader
+    local insert="INSERT INTO ${table}"
+    if [[ $ds == tpcds ]] && tpcds_modern "$VERSION"; then
+        insert+=" $(tpcds_select "$table")"
+    fi
     shift 5
     n=$#
     for f in "$@"; do
@@ -324,7 +332,7 @@ insert_files() {
             reader=(cat -- "${f}")
         fi
         # shellcheck disable=SC2086 # flags is a list of options, decompress a command line
-        "${reader[@]}" | ${decompress} | client --database "${ds}" ${flags} --query "INSERT INTO ${table} FORMAT ${fmt}" \
+        "${reader[@]}" | ${decompress} | client --database "${ds}" ${flags} --query "${insert} FORMAT ${fmt}" \
             || { echo "INSERT of ${f} into ${ds}.${table} failed" >&2; return 1; }
     done
 }
@@ -686,7 +694,7 @@ run_query() {
                 e=$(date +%s.%N)
                 [ "${rc}" = 0 ] && res=$(awk "BEGIN{printf \"%.3f\", ${e}-${s}}")
             else
-                res=$(printf '%s' "${query}" | client --database "${QDB:-default}" --time ${MEM_FLAG} --format=Null 2>&1)
+                res=$(printf '%s' "${query}" | client --database "${QDB:-default}" --time ${MEM_FLAG} "${query_flags[@]}" --format=Null 2>&1)
                 rc=$?
             fi
             CH_TIMEOUT=""
@@ -795,7 +803,7 @@ server_version() {
 
 # Time every query and write results/<version>.json.
 run_benchmark() {
-    local ACTUAL RELEASE ds query FIRST=1 qnum=0 row QDB MINVERS mv lidx ds_loaded FULLY_LOADED=""
+    local ACTUAL RELEASE ds query FIRST=1 qnum=0 row QDB query_flags MINVERS mv lidx ds_loaded FULLY_LOADED=""
     # Detect whether this version's client understands --time (and thus --format /
     # --max_memory_usage). The oldest reconstructed clients support only basic options, so
     # run_query times them externally instead.
@@ -834,6 +842,11 @@ run_benchmark() {
         echo '    "result":'
         echo '    ['
         for ds in ${QUERY_ORDER}; do
+            query_flags=()
+            if [[ $ds == tpcds ]] && tpcds_modern "$VERSION"; then
+                query_flags=(--join_use_nulls=1 --group_by_use_nulls=1 --data_type_default_nullable=1
+                             --joined_subquery_requires_alias=0 --union_default_mode=DISTINCT --intersect_default_mode=DISTINCT)
+            fi
             QDB="${ds}"   # run this dataset's queries with its database as default
             # Skip a dataset that did not fully load: all its queries record null.
             case " ${FULLY_LOADED} " in *" ${ds} "*) ds_loaded=1 ;; *) ds_loaded=0 ;; esac
@@ -850,6 +863,10 @@ run_benchmark() {
             while IFS= read -r query <&3; do
                 [ -z "${query}" ] && continue
                 query="${query%;}"                       # strip trailing semicolon
+                # Use integer zeros in Q5 on the historical Float64 tables.
+                if [[ $ds == tpcds ]] && ! tpcds_modern "$VERSION"; then
+                    query=${query//"CAST(0, 'decimal(7, 2)')"/0}
+                fi
                 qnum=$((qnum + 1))
                 mv="${MINVERS[lidx]:-0}"; lidx=$((lidx + 1))
                 if [ "${ds_loaded}" = 0 ]; then
