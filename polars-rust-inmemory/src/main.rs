@@ -79,7 +79,7 @@ fn build_inmemory_df(path: &PathBuf) -> PolarsResult<DataFrame> {
             (col("EventTime") * lit(1_000_000i64))
                 .cast(DataType::Datetime(TimeUnit::Microseconds, None)),
             col("EventDate").cast(DataType::Date),
-            col("SearchPhrase").cast(DataType::Categorical(None, CategoricalOrdering::Physical)),
+            col("SearchPhrase").cast(DataType::Categorical(None, CategoricalOrdering::Lexical)),
         ])
         .sort(
             ["CounterID", "EventDate"],
