@@ -9,7 +9,7 @@
 # `customer`) never collide. The statement here is unqualified; the runner
 # creates it with `--database <dataset>`.
 #
-# All versions share Native files. TPC-DS varies its columns by version.
+# All versions share Native files. TPC-DS and JOB vary their columns by version.
 #   * Modern releases use custom-partitioning syntax:
 #         ENGINE = MergeTree PARTITION BY toYYYYMM(<date>) ORDER BY (<key>)
 #   * The earliest 1.1.x releases (before custom partitioning landed) only
@@ -157,14 +157,17 @@ COLUMNS_FILE="${HERE}/schema/${DATASET}_${TABLE}.columns"
 [ -f "${COLUMNS_FILE}" ] || COLUMNS_FILE="${HERE}/schema/${TABLE}.columns"
 COLUMNS="$(cat "${COLUMNS_FILE}")"
 
+source "${HERE}/../compatibility.sh"
 echo "DROP TABLE IF EXISTS ${TABLE};"
 if [ "$DATASET" = tpcds ]; then
     source "${HERE}/../tpcds.sh"
-    if tpcds_modern "$VERSION"; then
+    if uses_sql_nulls "$VERSION"; then
         echo "CREATE TABLE ${TABLE} (${COLUMNS}) ENGINE = MergeTree ORDER BY (${ORDER_KEY});"
         exit 0
     fi
     COLUMNS="$(tpcds_native_columns "$COLUMNS_FILE")"
+elif [[ $DATASET == job ]] && uses_sql_nulls "$VERSION" && job_has_note "$TABLE"; then
+    COLUMNS=${COLUMNS/"note String"/"note Nullable(String)"}
 fi
 TIER="$(prehistoric_tier)"
 if [ "${TIER}" = "log" ]; then
