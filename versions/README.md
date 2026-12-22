@@ -1,8 +1,8 @@
 # ClickHouse Versions Benchmark
 
-This benchmark tracks performance across ClickHouse versions. The TPC-DS
-schema changes at 27.1, as described below. The benchmark is published at
-https://benchmark.clickhouse.com/versions/
+This benchmark runs the **same** workload on the **same** data across every
+historical and current ClickHouse version, to show how performance has evolved
+over the years. It is published at https://benchmark.clickhouse.com/versions/
 and described in the blog post
 [ClickHouse Over the Years with Benchmarks](https://clickhouse.com/blog/clickhouse-over-the-years-with-benchmarks).
 
@@ -21,14 +21,15 @@ in its own container — from `1.1.54xxx` (2018) to today — with no host insta
    `clickhouse/clickhouse-server`. A version with no image falls back to
    installing the `.deb`/`.tgz` from packages.clickhouse.com into Ubuntu.
 
-2. **`prepare-data/prepare.sh`** — builds the data files. Most datasets use
-   **Native** files compatible with the oldest versions.
+2. **`prepare-data/prepare.sh`** — prepares the canonical data files once, in the
+   **Native** format, using only the oldest-compatible types so a single set of
+   files loads into *every* version (validated against `1.1.54378`):
    - `hits.native` — ClickBench `hits` (100M rows, 105 columns).
    - `ssb.native` — Star Schema Benchmark `lineorder_flat` (scale factor 100).
    - `mgbench{1,2,3}.native` — Brown benchmark `logs1`/`logs2`/`logs3`.
    - `tpch_*.native` — TPC-H, 8 tables from the `dbgen` generator at scale
      factor 40 (~10 GB compressed).
-   - `tpcds_*.native` and `tpcds/*.parquet` — TPC-DS, 24 tables from the `dsdgen` generator at scale
+   - `tpcds_*.native` — TPC-DS, downloads the 24 published Native files at scale
      factor 32 (~10 GB compressed).
    - `coffeeshop_*.native` — Coffee Shop benchmark (`fact_sales` + `dim_locations`
      + `dim_products`), from the published Iceberg tables; the smallest fact
@@ -49,10 +50,10 @@ in its own container — from `1.1.54xxx` (2018) to today — with no host insta
      on 26.8 and 26.9 (memory accumulates over one long INSERT there).
 
    Type downgrades: `LowCardinality`→`String`, `IPv4`→`String`,
-   `DateTime64`→`DateTime`, enums→`String`, TPC-H and legacy TPC-DS `Decimal`→`Float64`
-   (TPC-H `CHAR(N)`→`FixedString(N)`; legacy TPC-DS NULLs → type defaults so its
-   non-Nullable columns load). The historical Native files preserve NULLs
-   for mgbench `logs1`. Tables without a natural date carry a synthesised
+   `DateTime64`→`DateTime`, enums→`String`, TPC-H/TPC-DS `Decimal`→`Float64`
+   (TPC-H `CHAR(N)`→`FixedString(N)`; TPC-DS NULLs → type defaults so its
+   non-Nullable columns load); `Nullable` is kept only where the query set needs
+   `IS NULL` (mgbench `logs1`). Tables without a natural date carry a synthesised
    `Date` column (`log_date` / TPC-H dimensions' constant `synth_date`) so the
    legacy `MergeTree` engine works.
 
@@ -85,18 +86,18 @@ in its own container — from `1.1.54xxx` (2018) to today — with no host insta
 
 ## TPC-DS schema change
 
-Through 26.12, the runner loads the historical Native files, replacing the
-`Decimal` zeros in Q5 with integer zeros to match the `Float64` amounts.
-From 27.1 and on `master`, it loads the generator's Parquet output directly.
-The columns follow [ClickHouse's TPC-DS schema](https://github.com/ClickHouse/ClickHouse/blob/master/tests/benchmarks/tpc-ds/init.sql)
-with `Date32` to cover the full date dimension (1900–2100). Monetary values
-keep their decimal precision and optional columns retain SQL NULLs. Queries use the [TPC-DS settings](https://github.com/ClickHouse/ClickHouse/blob/master/tests/benchmarks/tpc-ds/settings.json)
-and Q5 runs unchanged. Load times, sizes and timings across this boundary
-reflect the schema and input format change as well as the server version.
+All versions read the same Native files. Through 26.12, the runner uses the
+historical `Float64` schema and substitutes integer zeros for Q5's decimal
+zeros so the `UNION ALL` has a common numeric type.
 
-Run `GEN=duckdb ./prepare-data/tpcds.sh` to build both formats in one pass.
-Cloud VMs generate only the Parquet files for modern runs with the pinned
-DuckDB Docker image. Generation precedes the timed load.
+From 27.1 and on `master`, the tables follow [ClickHouse's TPC-DS schema](https://github.com/ClickHouse/ClickHouse/blob/master/tests/benchmarks/tpc-ds/init.sql)
+with `Date32` for dates. During `INSERT ... FORMAT Native`, ClickHouse skips
+`synth_date` and rounds amounts to cents before storing them as decimals.
+The input files already replaced NULLs with defaults and narrowed dates to
+`Date`. The new schema cannot recover those original values. Queries use the
+[TPC-DS settings](https://github.com/ClickHouse/ClickHouse/blob/master/tests/benchmarks/tpc-ds/settings.json)
+and Q5 runs unchanged. Load times, sizes and query timings across this boundary
+also reflect the schema change.
 
 ## Usage
 

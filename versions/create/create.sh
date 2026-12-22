@@ -9,7 +9,7 @@
 # `customer`) never collide. The statement here is unqualified; the runner
 # creates it with `--database <dataset>`.
 #
-# Most datasets share Native files across versions. TPC-DS also varies its columns.
+# All versions share Native files. TPC-DS varies its columns by version.
 #   * Modern releases use custom-partitioning syntax:
 #         ENGINE = MergeTree PARTITION BY toYYYYMM(<date>) ORDER BY (<key>)
 #   * The earliest 1.1.x releases (before custom partitioning landed) only
@@ -164,9 +164,7 @@ if [ "$DATASET" = tpcds ]; then
         echo "CREATE TABLE ${TABLE} (${COLUMNS}) ENGINE = MergeTree ORDER BY (${ORDER_KEY});"
         exit 0
     fi
-    # Match the original Native files, including their constant partition date.
-    COLUMNS="synth_date Date,
-$(sed -E 's/Nullable\((.*)\)/\1/; s/Decimal\([0-9]+,2\)/Float64/; s/Date32/Date/' "$COLUMNS_FILE")"
+    COLUMNS="$(tpcds_native_columns "$COLUMNS_FILE")"
 fi
 TIER="$(prehistoric_tier)"
 if [ "${TIER}" = "log" ]; then

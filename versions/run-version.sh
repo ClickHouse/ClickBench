@@ -3,8 +3,9 @@
 #
 #   ./run-version.sh <version> [image_ref] [phase]
 #
-# Spins up the server, creates the tables with version-appropriate DDL
-# (create/create.sh), loads the prepared files, then times every query in
+# Spins up the server, creates the six tables with version-appropriate DDL
+# (create/create.sh), loads the prepared Native files with a plain
+# `clickhouse-client INSERT ... FORMAT Native`, then times every query in
 # queries/{mgbench,ssb,hits,tpch,tpcds,coffeeshop,ontime,uk,job,taxi,jsonbench}.sql (TRIES runs each, dropping the page
 # cache between queries) and writes results/<version>.json.
 #
@@ -72,11 +73,7 @@ declare -A TABLES=(
 )
 TABLES[tpcds]=""
 for table in "${TPCDS_TABLES[@]}"; do
-    if tpcds_modern "$VERSION"; then
-        TABLES[tpcds]+=" ${table}:tpcds/${table}.parquet"
-    else
-        TABLES[tpcds]+=" ${table}:tpcds_${table}.native.zst"
-    fi
+    TABLES[tpcds]+=" ${table}:tpcds_${table}.native.zst"
 done
 # Query files are run (and reported) in this fixed order. Each dataset loads
 # into its own database (named after the dataset) so same-named tables (TPC-H
@@ -321,6 +318,10 @@ dataset_ddl_flags() {
 #   insert_files <ds> <table> <format> <client flags> <decompress command> <file>...
 insert_files() {
     local ds="$1" table="$2" fmt="$3" flags="$4" decompress="$5" f i=0 n reader
+    local insert="INSERT INTO ${table}"
+    if [[ $ds == tpcds ]] && tpcds_modern "$VERSION"; then
+        insert+=" $(tpcds_select "$table")"
+    fi
     shift 5
     n=$#
     for f in "$@"; do
@@ -331,7 +332,7 @@ insert_files() {
             reader=(cat -- "${f}")
         fi
         # shellcheck disable=SC2086 # flags is a list of options, decompress a command line
-        "${reader[@]}" | ${decompress} | client --database "${ds}" ${flags} --query "INSERT INTO ${table} FORMAT ${fmt}" \
+        "${reader[@]}" | ${decompress} | client --database "${ds}" ${flags} --query "${insert} FORMAT ${fmt}" \
             || { echo "INSERT of ${f} into ${ds}.${table} failed" >&2; return 1; }
     done
 }
@@ -366,7 +367,6 @@ load_one_dataset() {
         # Bluesky dataset are not valid JSON, so the parse errors are skipped.
         flags="${ddl_flags}"
         case "${file}" in
-            *.parquet) fmt=Parquet; decompress=(cat) ;;
             *.json.gz) fmt=JSONAsObject; decompress=(gzip -dc)
                        flags+=" --input_format_allow_errors_num=1000000000 --input_format_allow_errors_ratio=1"
                        flags+=" --min_insert_block_size_rows=1000000 --min_insert_block_size_bytes=0" ;;

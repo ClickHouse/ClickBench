@@ -1,13 +1,12 @@
 #!/usr/bin/env bash
-# Prepare the data files used by the Versions Benchmark.
+# Prepare all Native data files used by the Versions Benchmark.
 #
 # Produces, under prepare-data/data/ (zstd-compressed Native, level 6):
 #   hits.native.zst  ssb.native.zst  mgbench{1,2,3}.native.zst
 #   tpch_{nation,region,part,supplier,partsupp,customer,orders,lineitem}.native.zst  taxi.native.zst
-#   tpcds_*.native.zst (through 26.12) and tpcds/*.parquet (27.1 and master)
 #   bluesky/file_*.json.gz (JSONBench: downloaded as is, see jsonbench.sh)
 #
-# The Native files use only the oldest-compatible ClickHouse types and load into
+# These files use only the oldest-compatible ClickHouse types and load into
 # every version (including 1.1.x): the runner streams `zstd -dc file | INSERT`,
 # so the legacy clickhouse-client only ever sees plain Native.
 #
