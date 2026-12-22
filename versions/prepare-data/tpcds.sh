@@ -1,17 +1,6 @@
 #!/usr/bin/env bash
-# Prepare the TPC-DS dataset as oldest-ClickHouse-compatible Native files.
-#
-# TPC-DS is produced by the standard `dsdgen` data generator at scale
-# TPCDS_SCALE (default 32, ~10 GB compressed); GEN points at a generator that
-# understands `INSTALL tpcds; CALL dsdgen(sf=N)` SQL. The schema (24 tables) is
-# taken from the ClickHouse repository (tests/benchmarks/tpc-ds/init.sql); the
-# only type the earliest
-# ClickHouse cannot handle is Decimal, which is downgraded to Float64. Every
-# table also gets a constant synth_date so the legacy positional MergeTree
-# engine works (see create/create.sh); NULLs (TPC-DS has many optional foreign
-# keys) are replaced with type defaults so the non-Nullable columns load.
-# Column order and names match create/schema/<table>.columns exactly.
-
+# Keep the original Parquet tables for modern releases. Also prepare the
+# historical Native files unless only Parquet was requested by cloud-init.
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CLICKHOUSE="${CLICKHOUSE:-$HOME/clickhouse}"
@@ -21,28 +10,30 @@ WORK="${HERE}/data/tpcds-work"
 mkdir -p "${WORK}"
 
 command -v "${CLICKHOUSE}" >/dev/null 2>&1 || CLICKHOUSE=clickhouse
-[ -x "${GEN}" ] || command -v "${GEN}" >/dev/null 2>&1 || {
-    echo "generator '${GEN}' not found; set GEN to a data generator" >&2; exit 1; }
-
 echo "tpcds: generating scale factor ${SCALE}"
 rm -f "${WORK}/tpcds.db"
-"${GEN}" "${WORK}/tpcds.db" <<SQL
+if [ "$GEN" = docker ]; then
+    generator=(docker run --rm -i --user "$(id -u):$(id -g)" -e HOME=/tmp
+               -v "${WORK}:${WORK}" duckdb/duckdb:1.5.2 duckdb)
+else
+    generator=("$GEN")
+fi
+"${generator[@]}" "${WORK}/tpcds.db" <<SQL
 INSTALL tpcds; LOAD tpcds;
 CALL dsdgen(sf=${SCALE});
+EXPORT DATABASE '${WORK}/tpcds' (FORMAT PARQUET);
 SQL
-
-TABLES="call_center catalog_page catalog_returns catalog_sales customer_address customer_demographics customer date_dim household_demographics income_band inventory item promotion reason ship_mode store_returns store_sales store time_dim warehouse web_page web_returns web_sales web_site"
-for t in ${TABLES}; do
-    "${GEN}" "${WORK}/tpcds.db" \
-        "COPY (SELECT * FROM ${t}) TO '${WORK}/${t}.parquet' (FORMAT parquet);"
-done
+mkdir -p "${HERE}/data/tpcds"
+mv "${WORK}/tpcds"/*.parquet "${HERE}/data/tpcds/"
+rm -rf "${WORK}"
+[ "${1:-}" != parquet ] || exit 0
 
 # Re-emit each parquet table as oldest-compatible Native, columns in the order
 # of create/schema/<table>.columns (Decimal -> Float64, NULL -> type default).
 conv() {
     local t="$1" sel="$2"
     "${CLICKHOUSE}" local --max_memory_usage 0 \
-        --query "SELECT ${sel} FROM file('${WORK}/${t}.parquet','Parquet') FORMAT Native" \
+        --query "SELECT ${sel} FROM file('${HERE}/data/tpcds/${t}.parquet','Parquet') FORMAT Native" \
         | zstd -q -6 -T0 -c > "${HERE}/data/tpcds_${t}.native.zst"
     echo "  tpcds_${t}.native.zst: $(du -h "${HERE}/data/tpcds_${t}.native.zst" | cut -f1)"
 }
@@ -71,5 +62,4 @@ conv web_page "CAST('2000-01-01' AS Date) AS synth_date, CAST(ifNull(wp_web_page
 conv web_returns "CAST('2000-01-01' AS Date) AS synth_date, CAST(ifNull(wr_returned_date_sk, 0) AS UInt32) AS wr_returned_date_sk, CAST(ifNull(wr_returned_time_sk, 0) AS UInt32) AS wr_returned_time_sk, CAST(ifNull(wr_item_sk, 0) AS Int64) AS wr_item_sk, CAST(ifNull(wr_refunded_customer_sk, 0) AS Int64) AS wr_refunded_customer_sk, CAST(ifNull(wr_refunded_cdemo_sk, 0) AS Int64) AS wr_refunded_cdemo_sk, CAST(ifNull(wr_refunded_hdemo_sk, 0) AS Int64) AS wr_refunded_hdemo_sk, CAST(ifNull(wr_refunded_addr_sk, 0) AS Int64) AS wr_refunded_addr_sk, CAST(ifNull(wr_returning_customer_sk, 0) AS Int64) AS wr_returning_customer_sk, CAST(ifNull(wr_returning_cdemo_sk, 0) AS Int64) AS wr_returning_cdemo_sk, CAST(ifNull(wr_returning_hdemo_sk, 0) AS Int64) AS wr_returning_hdemo_sk, CAST(ifNull(wr_returning_addr_sk, 0) AS Int64) AS wr_returning_addr_sk, CAST(ifNull(wr_web_page_sk, 0) AS Int64) AS wr_web_page_sk, CAST(ifNull(wr_reason_sk, 0) AS Int64) AS wr_reason_sk, CAST(ifNull(wr_order_number, 0) AS Int64) AS wr_order_number, CAST(ifNull(wr_return_quantity, 0) AS Int64) AS wr_return_quantity, CAST(ifNull(wr_return_amt, 0) AS Float64) AS wr_return_amt, CAST(ifNull(wr_return_tax, 0) AS Float64) AS wr_return_tax, CAST(ifNull(wr_return_amt_inc_tax, 0) AS Float64) AS wr_return_amt_inc_tax, CAST(ifNull(wr_fee, 0) AS Float64) AS wr_fee, CAST(ifNull(wr_return_ship_cost, 0) AS Float64) AS wr_return_ship_cost, CAST(ifNull(wr_refunded_cash, 0) AS Float64) AS wr_refunded_cash, CAST(ifNull(wr_reversed_charge, 0) AS Float64) AS wr_reversed_charge, CAST(ifNull(wr_account_credit, 0) AS Float64) AS wr_account_credit, CAST(ifNull(wr_net_loss, 0) AS Float64) AS wr_net_loss"
 conv web_sales "CAST('2000-01-01' AS Date) AS synth_date, CAST(ifNull(ws_sold_date_sk, 0) AS UInt32) AS ws_sold_date_sk, CAST(ifNull(ws_sold_time_sk, 0) AS UInt32) AS ws_sold_time_sk, CAST(ifNull(ws_ship_date_sk, 0) AS UInt32) AS ws_ship_date_sk, CAST(ifNull(ws_item_sk, 0) AS Int64) AS ws_item_sk, CAST(ifNull(ws_bill_customer_sk, 0) AS Int64) AS ws_bill_customer_sk, CAST(ifNull(ws_bill_cdemo_sk, 0) AS Int64) AS ws_bill_cdemo_sk, CAST(ifNull(ws_bill_hdemo_sk, 0) AS Int64) AS ws_bill_hdemo_sk, CAST(ifNull(ws_bill_addr_sk, 0) AS Int64) AS ws_bill_addr_sk, CAST(ifNull(ws_ship_customer_sk, 0) AS Int64) AS ws_ship_customer_sk, CAST(ifNull(ws_ship_cdemo_sk, 0) AS Int64) AS ws_ship_cdemo_sk, CAST(ifNull(ws_ship_hdemo_sk, 0) AS Int64) AS ws_ship_hdemo_sk, CAST(ifNull(ws_ship_addr_sk, 0) AS Int64) AS ws_ship_addr_sk, CAST(ifNull(ws_web_page_sk, 0) AS Int64) AS ws_web_page_sk, CAST(ifNull(ws_web_site_sk, 0) AS Int64) AS ws_web_site_sk, CAST(ifNull(ws_ship_mode_sk, 0) AS Int64) AS ws_ship_mode_sk, CAST(ifNull(ws_warehouse_sk, 0) AS Int64) AS ws_warehouse_sk, CAST(ifNull(ws_promo_sk, 0) AS Int64) AS ws_promo_sk, CAST(ifNull(ws_order_number, 0) AS Int64) AS ws_order_number, CAST(ifNull(ws_quantity, 0) AS Int64) AS ws_quantity, CAST(ifNull(ws_wholesale_cost, 0) AS Float64) AS ws_wholesale_cost, CAST(ifNull(ws_list_price, 0) AS Float64) AS ws_list_price, CAST(ifNull(ws_sales_price, 0) AS Float64) AS ws_sales_price, CAST(ifNull(ws_ext_discount_amt, 0) AS Float64) AS ws_ext_discount_amt, CAST(ifNull(ws_ext_sales_price, 0) AS Float64) AS ws_ext_sales_price, CAST(ifNull(ws_ext_wholesale_cost, 0) AS Float64) AS ws_ext_wholesale_cost, CAST(ifNull(ws_ext_list_price, 0) AS Float64) AS ws_ext_list_price, CAST(ifNull(ws_ext_tax, 0) AS Float64) AS ws_ext_tax, CAST(ifNull(ws_coupon_amt, 0) AS Float64) AS ws_coupon_amt, CAST(ifNull(ws_ext_ship_cost, 0) AS Float64) AS ws_ext_ship_cost, CAST(ifNull(ws_net_paid, 0) AS Float64) AS ws_net_paid, CAST(ifNull(ws_net_paid_inc_tax, 0) AS Float64) AS ws_net_paid_inc_tax, CAST(ifNull(ws_net_paid_inc_ship, 0) AS Float64) AS ws_net_paid_inc_ship, CAST(ifNull(ws_net_paid_inc_ship_tax, 0) AS Float64) AS ws_net_paid_inc_ship_tax, CAST(ifNull(ws_net_profit, 0) AS Float64) AS ws_net_profit"
 conv web_site "CAST('2000-01-01' AS Date) AS synth_date, CAST(ifNull(web_site_sk, 0) AS Int64) AS web_site_sk, CAST(ifNull(web_site_id, '') AS FixedString(16)) AS web_site_id, CAST(ifNull(web_rec_start_date, toDate(0)) AS Date) AS web_rec_start_date, CAST(ifNull(web_rec_end_date, toDate(0)) AS Date) AS web_rec_end_date, CAST(ifNull(web_name, '') AS String) AS web_name, CAST(ifNull(web_open_date_sk, 0) AS UInt32) AS web_open_date_sk, CAST(ifNull(web_close_date_sk, 0) AS UInt32) AS web_close_date_sk, CAST(ifNull(web_class, '') AS String) AS web_class, CAST(ifNull(web_manager, '') AS String) AS web_manager, CAST(ifNull(web_mkt_id, 0) AS Int64) AS web_mkt_id, CAST(ifNull(web_mkt_class, '') AS String) AS web_mkt_class, CAST(ifNull(web_mkt_desc, '') AS String) AS web_mkt_desc, CAST(ifNull(web_market_manager, '') AS String) AS web_market_manager, CAST(ifNull(web_company_id, 0) AS Int64) AS web_company_id, CAST(ifNull(web_company_name, '') AS FixedString(50)) AS web_company_name, CAST(ifNull(web_street_number, '') AS FixedString(10)) AS web_street_number, CAST(ifNull(web_street_name, '') AS String) AS web_street_name, CAST(ifNull(web_street_type, '') AS FixedString(15)) AS web_street_type, CAST(ifNull(web_suite_number, '') AS FixedString(10)) AS web_suite_number, CAST(ifNull(web_city, '') AS String) AS web_city, CAST(ifNull(web_county, '') AS String) AS web_county, CAST(ifNull(web_state, '') AS FixedString(2)) AS web_state, CAST(ifNull(web_zip, '') AS FixedString(10)) AS web_zip, CAST(ifNull(web_country, '') AS String) AS web_country, CAST(ifNull(web_gmt_offset, 0) AS Float64) AS web_gmt_offset, CAST(ifNull(web_tax_percentage, 0) AS Float64) AS web_tax_percentage"
-rm -rf "${WORK}"
 echo "tpcds: done"
