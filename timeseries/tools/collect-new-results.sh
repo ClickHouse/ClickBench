@@ -359,7 +359,10 @@ Nothing proves that a sink row comes from a real run, so a maintainer merges thi
         # On top of the open branch: no force, so a maintainer's commit survives,
         # and a push that races one fails and is retried next hour.
         git -C "${wt}" push -q origin "HEAD:refs/heads/${branch}"
-        gh pr edit "${url}" --title "${title}" --body "${body}" >/dev/null
+        # REST, not `gh pr edit`: that one also queries fields that need the
+        # `read:org` scope, which the robot's token does not have.
+        gh api -X PATCH "repos/{owner}/{repo}/pulls/${url##*/}" \
+            -f title="${title}" -f body="${body}" >/dev/null
         note "Updated ${url}"
     else
         git -C "${wt}" push -q -f origin "HEAD:refs/heads/${branch}"
