@@ -1,0 +1,20 @@
+#!/bin/bash
+set -eu
+
+VERSION=3.9.2
+case "$(uname -m)" in
+    x86_64)  ARCH=amd64; SHA256=b08ca1fda20c9810b852097179d59512b796272d0e657c266c064a855dcf30f4 ;;
+    aarch64) ARCH=arm64; SHA256=b778393159a1d801709356ce39cd7368c265c04d561f2bc6cdeb5a7dfea7213c ;;
+    *) echo "Unsupported architecture: $(uname -m)" >&2; exit 1 ;;
+esac
+
+sudo apt-get install -y python3 curl jq
+
+if [ ! -x influxdb3-core/influxdb3 ]; then
+    TGZ="influxdb3-core-${VERSION}_linux_${ARCH}.tar.gz"
+    wget --continue --progress=dot:giga "https://dl.influxdata.com/influxdb/releases/${TGZ}"
+    echo "${SHA256}  ${TGZ}" | sha256sum -c -
+    mkdir -p influxdb3-core
+    tar xzf "$TGZ" -C influxdb3-core --strip-components 1
+    rm -f "$TGZ"
+fi

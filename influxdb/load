@@ -1,0 +1,19 @@
+#!/bin/bash
+set -eu
+
+# Idempotent: blow away any prior data.
+./stop
+rm -rf influxdb3-data
+./start
+for _ in {1..300}; do
+    ./check >/dev/null 2>&1 && break
+    sleep 1
+done
+
+./influxdb3-core/influxdb3 create database --host http://127.0.0.1:8181 hits
+
+# Fails on the first rejected write, and unless every row is in Parquet files.
+python3 load.py hits.tsv
+
+rm -f hits.tsv
+sync
