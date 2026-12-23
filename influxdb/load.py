@@ -13,8 +13,9 @@ import json
 import os
 import re
 import sys
+import threading
 import time
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from itertools import islice
 from urllib.parse import urlencode
 
@@ -27,9 +28,11 @@ TS_STEP = BLOCK_NS // BLOCK_ROWS
 TS_BASE = 1_577_836_800 * 10**9  # 2020-01-01, the start of a block
 
 BATCH_ROWS = 2000  # about 3 MB; the server accepts up to 10 MiB
-# A write returns after the next WAL flush, once a second, so the workers mostly
-# wait, and there can be more of them than CPU cores.
-WORKERS = 32
+# A write returns only after the next WAL flush, about a second later. So a block
+# of 250 batches takes at least 250 / WRITERS flushes. The writers are threads,
+# because they only wait; the rows are encoded in one process per CPU core.
+WRITERS = 96
+ENCODERS = min(os.cpu_count(), 32)
 
 # The columns of hits.tsv in order; "s" is a string, "i" is an integer.
 COLUMNS = """
@@ -66,15 +69,14 @@ ROW_FORMAT = (
 TSV_ESCAPE = re.compile(r"\\(.)", re.DOTALL)
 TSV_ESCAPES = {"b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t", "v": "\v", "0": "\0"}
 
-connection = None
+local = threading.local()
 
 
 def request(path, body):
-    global connection
-    if connection is None:
-        connection = http.client.HTTPConnection(HOST, PORT, timeout=600)
-    connection.request("POST", path, body)
-    response = connection.getresponse()
+    if not hasattr(local, "connection"):
+        local.connection = http.client.HTTPConnection(HOST, PORT, timeout=600)
+    local.connection.request("POST", path, body)
+    response = local.connection.getresponse()
     data = response.read()
     if response.status >= 300:
         raise RuntimeError(f"{path}: HTTP {response.status}: {data[:1000]!r}")
@@ -104,8 +106,8 @@ def encode(lines, first_row):
     return "".join(out).encode()
 
 
-def encode_and_write(lines, first_row):
-    write(encode(lines, first_row))
+def encode_and_write(encoders, lines, first_row):
+    write(encoders.submit(encode, lines, first_row).result())
 
 
 def rows_in_parquet():
@@ -135,7 +137,13 @@ def flush():
 def main():
     start = time.monotonic()
     row = 0
-    with open(sys.argv[1], "rb") as f, ProcessPoolExecutor(WORKERS) as pool:
+    with (
+        open(sys.argv[1], "rb") as f,
+        ProcessPoolExecutor(ENCODERS) as encoders,
+        ThreadPoolExecutor(WRITERS) as writers,
+    ):
+        # Start the processes now, because a fork is not safe once the threads run.
+        encoders.submit(int).result()
         while row < TOTAL_ROWS:
             # One block. All its writes finish before the next block starts, so no
             # row arrives after its block was written to Parquet.
@@ -145,7 +153,7 @@ def main():
                 lines = list(islice(f, min(BATCH_ROWS, block_end - row)))
                 if not lines:
                     sys.exit(f"{sys.argv[1]} has only {row} rows instead of {TOTAL_ROWS}")
-                futures.append(pool.submit(encode_and_write, lines, row))
+                futures.append(writers.submit(encode_and_write, encoders, lines, row))
                 row += len(lines)
             for future in futures:
                 future.result()

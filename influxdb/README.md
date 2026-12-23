@@ -21,7 +21,7 @@ There is no import of CSV or Parquet files, so `load.py` sends `hits.tsv` as lin
 
 Two settings differ from the defaults:
 
-- `--wal-files-per-snapshot 30` (default 600): how many WAL files, one per second, are collected before blocks are written
+- `--wal-files-per-snapshot 15` (default 600): how many WAL files, one per second, are collected before blocks are written
   to Parquet. With the default, up to 15 minutes of the load are kept in memory.
 - `--exec-mem-pool-size 60%` (default 20%): the memory for queries. InfluxDB does not spill to disk, so a query that
   needs more memory fails.
