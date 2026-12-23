@@ -15,6 +15,8 @@ Anyone may, free of charge:
 - measure the Software, compare it with other systems, and **publish the results**, including results that are
   unfavourable to the Software, as long as the publication says which version of the Software and which machine were
   used and does not misstate how the measurement was made;
+  For results of this entry in ClickBench's repository, on its website or taken from there, it is enough that `install`
+  names the version; the results need not name it themselves.
 - inspect how the running Software behaves, to check or reproduce results: change the queries and the data, look at the files
   it writes, compare its answers, trace it, profile it, time it, run it under a debugger or tools such as `strace` and
   `perf`, and watch the memory it uses;
