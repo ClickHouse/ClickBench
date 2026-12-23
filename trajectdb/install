@@ -1,0 +1,33 @@
+#!/bin/bash
+set -e
+
+if [ ! -x trajectdb-src/target/release/trajectdb ]; then
+    export HOME=${HOME:=~}
+    sudo apt-get update -y
+    sudo apt-get install -y build-essential pkg-config libssl-dev cmake clang git curl jq
+
+    # Low-memory hosts need swap to compile TrajectDB with LTO/codegen-units=1.
+    if [ "$(free -g | awk '/^Mem:/{print $2}')" -lt 16 ]; then
+        if [ "$(swapon --noheadings --show | wc -l)" -eq 0 ]; then
+            sudo fallocate -l 8G /swapfile
+            sudo chmod 600 /swapfile
+            sudo mkswap /swapfile
+            sudo swapon /swapfile
+        fi
+    fi
+
+    if ! command -v cargo >/dev/null 2>&1; then
+        curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable
+    fi
+    # shellcheck disable=SC1091
+    source "$HOME/.cargo/env"
+
+    if [ ! -d trajectdb-src ]; then
+        git clone https://github.com/future-agi/trajectdb.git trajectdb-src
+    fi
+    cd trajectdb-src
+    TRAJECTDB_COMMIT="${TRAJECTDB_COMMIT:-a3513b09614c06b1716607c8dda29826cc904cd8}"
+    git fetch --tags --quiet origin || true
+    git checkout "$TRAJECTDB_COMMIT"
+    RUSTFLAGS="-C target-cpu=native" cargo build --release --features full --bin trajectdb
+fi

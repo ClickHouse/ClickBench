@@ -1,0 +1,21 @@
+#!/bin/bash
+set -e
+
+./stop || true
+rm -rf ./trajectdb_data
+
+./start
+for _ in $(seq 1 120); do
+    if ./check >/dev/null 2>&1; then
+        break
+    fi
+    sleep 0.5
+done
+./check
+
+./query < create.sql >/dev/null
+QUERY_TIMEOUT_SEC=3600 ./query <<< "COPY hits FROM '$PWD/hits.parquet' FORMAT PARQUET" >/dev/null
+
+rm -f ./hits.parquet
+./check
+sync
