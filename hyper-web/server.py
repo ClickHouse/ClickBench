@@ -45,6 +45,11 @@ signal.signal(signal.SIGINT, terminate)
 with HyperProcess(
     telemetry=Telemetry.DO_NOT_SEND_USAGE_DATA_TO_TABLEAU,
     parameters={
+        # Explicitly disable the gRPC result cache even though Hyper API bypasses it.
+        "query_result_cache_probe": "false",
+        "query_result_cache_store": "false",
+        # Cached values expire after each execution, even when the plan is reused.
+        "enable_expression_result_cache": "true",
         "storage_providers": json.dumps(provider_config()),
         "cache_storage_resource": "memory",
     },
