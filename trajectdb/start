@@ -6,15 +6,28 @@ if [ -f trajectdb.pid ] && kill -0 "$(cat trajectdb.pid)" 2>/dev/null; then
 fi
 
 MEM_MB=$(free -m | awk '/^Mem:/{print $2}')
-BLOCK_CACHE_MB=$(( MEM_MB / 4 ))
+if [ "$MEM_MB" -ge 30000 ]; then
+    BLOCK_CACHE_MB=$(( MEM_MB / 3 ))
+else
+    BLOCK_CACHE_MB=$(( MEM_MB / 4 ))
+fi
 [ "$BLOCK_CACHE_MB" -lt 256 ] && BLOCK_CACHE_MB=256
-MAX_QUERY_MEM_MB=$(( MEM_MB / 2 ))
+MAX_QUERY_MEM_MB=$(( MEM_MB / 4 ))
 [ "$MAX_QUERY_MEM_MB" -lt 1024 ] && MAX_QUERY_MEM_MB=1024
+HEAVY_SCAN_MEM_MB=$(( MEM_MB / 4 ))
+[ "$HEAVY_SCAN_MEM_MB" -lt 1024 ] && HEAVY_SCAN_MEM_MB=1024
+
+export MALLOC_ARENA_MAX=8
+export MALLOC_MMAP_THRESHOLD_=16777216
+export MALLOC_TRIM_THRESHOLD_=16777216
+export TRAJECTDB_CT_HEAVY_SCAN_MEMORY_MB="$HEAVY_SCAN_MEM_MB"
+export TRAJECTDB_MAX_CONCURRENT_QUERIES=64
 
 nohup ./trajectdb-src/target/release/trajectdb serve \
     --data ./trajectdb_data \
     --bind 127.0.0.1:8080 \
     --copy-allowed-dir "$PWD" \
+    --workers 64 \
     --disable-query-cache \
     --block-cache-mb "$BLOCK_CACHE_MB" \
     --max-query-memory-mb "$MAX_QUERY_MEM_MB" \
