@@ -1,0 +1,60 @@
+# Single-node Elasticsearch for the time-series PromQL benchmark.
+# The adapter copies the distribution's default config dir, rewrites the
+# @@PLACEHOLDER@@ values below per run, and pins the JVM heap for the query
+# phase only via a jvm.options.d drop-in swapped in by a post-settle restart
+# (see benchmark.sh BENCH_ES_HEAP); everything else (thread pools, merge
+# policy) stays at server defaults.
+# Not a production configuration.
+
+cluster.name: clockbench
+node.name: bench
+
+# Loopback-only single node: skips production bootstrap checks and never
+# forms a cluster with anything else on the network.
+discovery.type: single-node
+network.host: 127.0.0.1
+http.port: @@HTTP_PORT@@
+transport.port: @@TRANSPORT_PORT@@
+
+path.data: @@WORK_DIR@@/data
+path.logs: @@WORK_DIR@@/logs
+
+# Every adapter in this benchmark runs an unauthenticated loopback server.
+xpack.security.enabled: false
+
+# Cap on one _prometheus write request (applied to both the compressed and
+# the decoded body; the receiver also reserves the FULL cap against the
+# indexing-pressure budget per in-flight request while the body streams in,
+# so oversizing the cap wastes the concurrency budget). Set by benchmark.sh
+# (BENCH_ES_PROTOBUF_CAP, default 512mb); must fit the largest request the
+# loader sends at the chosen connections x requests-per-frame split.
+http.max_protobuf_content_length: @@PROTOBUF_CAP@@
+
+# Cap on the summed in-memory size of the documents one write request expands
+# into (added in 9.6.0, default 100mb; must be >= the cap above). Each sample
+# becomes a document with its own copy of the series labels, so benchmark
+# requests expand far past 100mb and get a 413. Set by benchmark.sh
+# (BENCH_ES_EXPANDED_CAP, default 1tb, effectively off as in 9.5).
+http.max_protobuf_expanded_content_length: @@EXPANDED_CAP@@
+
+# Coordinating-memory budget admitting concurrent write requests (default
+# 10% of heap). Must cover: in-flight request reservations (see cap above)
+# plus the bulk-side documents each request expands into. Bulk-load ingest-cap
+# raise, same category as the raised caps on the other receivers.
+indexing_pressure.memory.limit: @@PRESSURE_LIMIT@@
+
+# The official indexing-speed tuning guide sizes the shared indexing buffer at
+# up to 512 MB per shard doing heavy indexing; the default is 10% of heap.
+indices.memory.index_buffer_size: @@INDEX_BUFFER@@
+
+# The _prometheus query endpoints run PROMQL plans through ES|QL with no
+# explicit LIMIT, so ES|QL's implicit time-series truncation applies: the
+# 10,000-row default silently truncates range-query matrixes (the response
+# carries a "results truncated due to limit" warning, not an error).
+# Protective query-cap raise per FAIRNESS.md, same category as Prometheus
+# --query.max-samples: raised to this setting's 10 M ceiling so answers are
+# complete or fail honestly. Set by benchmark.sh (BENCH_ES_TS_TRUNCATION).
+esql.query.timeseries_result_truncation_default_size: @@TS_TRUNCATION@@
+
+# No external network calls during a run.
+ingest.geoip.downloader.enabled: false

@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+query_sql="$(cat)"
+set +e
+output="$(sudo -u postgres psql --no-psqlrc -v ON_ERROR_STOP=1 --tuples-only -c '\timing' -c "${query_sql}" test 2>&1)"
+status=$?
+set -e
+
+if [[ "${status}" -ne 0 ]] || printf '%s\n' "${output}" | grep -qE '^(ERROR|FATAL):|psql: error'; then
+  printf '%s\n' "${output}" >&2
+  exit 1
+fi
+
+printf '%s\n' "${output}" | grep -vE '^(Timing is on\.|Time: )' || true
+
+time_ms="$(printf '%s\n' "${output}" | grep -oP 'Time:\s*\K[0-9]+(\.[0-9]+)?' | tail -n1 || true)"
+if [[ -z "${time_ms}" ]]; then
+  echo "Failed to parse query timing from psql output" >&2
+  printf '%s\n' "${output}" >&2
+  exit 1
+fi
+
+awk -v ms="${time_ms}" 'BEGIN { printf "%.3f\n", ms / 1000.0 }' >&2

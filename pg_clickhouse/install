@@ -1,0 +1,73 @@
+#!/bin/bash
+set -euo pipefail
+
+PGVERSION=${PGVERSION:-17}
+
+export DEBIAN_FRONTEND=noninteractive
+
+# --- ClickHouse ---
+if [ ! -x /usr/bin/clickhouse ]; then
+    cd /tmp
+    curl -fsSL --retry 10 --retry-delay 60 --retry-all-errors https://clickhouse.com/ | sh
+    sudo ./clickhouse install --noninteractive
+    rm -f clickhouse
+    cd -
+fi
+
+# Skip the optional work the server does at startup: mlock of the executable,
+# its integrity check, and the checks of the environment for system.warnings.
+# With a cold page cache, the mlock and the check fault in the whole code
+# segment one page at a time: about 3 s of the 5.5 s startup on c6a.4xlarge.
+# Older versions ignore the unknown setting.
+# https://github.com/ClickHouse/ClickHouse/pull/131257
+sudo mkdir -p /etc/clickhouse-server/config.d
+sudo tee /etc/clickhouse-server/config.d/quick_startup.yaml >/dev/null <<'YAML'
+quick_startup: true
+YAML
+
+# --- PostgreSQL + pg_clickhouse ---
+sudo apt-get update -y
+sudo apt-get install -y postgresql-common
+sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+
+sudo apt-get update -y
+sudo apt-get install -y \
+    postgresql-$PGVERSION \
+    postgresql-server-dev-$PGVERSION \
+    libcurl4-openssl-dev \
+    uuid-dev \
+    libssl-dev \
+    liblz4-dev \
+    libzstd-dev \
+    make \
+    cmake \
+    g++ \
+    pgxnclient
+
+memory=$(awk '/MemTotal/ {print $2}' /proc/meminfo)
+threads=$(nproc)
+cpus=$(($threads / 2))
+shared_buffers=$(($memory / 4))
+effective_cache_size=$(($memory - ($memory / 4)))
+max_worker_processes=$(($threads + 15))
+
+sudo tee /etc/postgresql/$PGVERSION/main/conf.d/clickbench.conf <<EOF
+shared_buffers=${shared_buffers}kB
+max_worker_processes=${max_worker_processes}
+max_parallel_workers=${threads}
+max_parallel_maintenance_workers=${cpus}
+max_parallel_workers_per_gather=${cpus}
+max_wal_size=32GB
+work_mem=64MB
+effective_cache_size = ${effective_cache_size}kB
+EOF
+
+sudo systemctl restart postgresql@$PGVERSION-main
+
+# Build/install the pg_clickhouse extension. Not idempotent-swallowed
+# any more — pgxn silently reports a failed compile with rc=2 while the
+# install phase returns rc=0 to the harness, and the caller only finds
+# out at load time via `extension "pg_clickhouse" is not available`.
+# `pgxn install` re-fetches + rebuilds cheaply on rerun, so it's safe
+# to let a real error propagate.
+sudo pgxn install pg_clickhouse

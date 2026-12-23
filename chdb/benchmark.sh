@@ -1,25 +1,8 @@
 #!/bin/bash
-
-# Install
-sudo apt-get update -y
-sudo apt-get install -y python3-pip python3-venv
-python3 -m venv myenv
-source myenv/bin/activate
-pip install psutil pyarrow
-pip install chdb
-
-# Load the data
-../download-hits-csv
-
-echo -n "Load time: "
-command time -f '%e' ./load.py
-
-# Run the queries
-./run.sh 2>&1 | tee log.txt
-
-# Process the log.txt
-cat log.txt | grep -P '^\d|Killed|Segmentation' | sed -r -e 's/^.*(Killed|Segmentation).*$/null\nnull\nnull/' |
-    awk '{ if (i % 3 == 0) { printf "[" }; printf $1; if (i % 3 != 2) { printf "," } else { print "]," }; ++i; }'
-
-echo -n "Data size: "
-du -bcs .clickbench | grep total
+export BENCH_DOWNLOAD_SCRIPT="download-hits-csv"
+# ./start runs one long-lived Python process with a single chDB instance
+# (server.py); ./query and the concurrent-QPS workers connect to it, each
+# connection with its own session. Restarting it gives a cold run, and the
+# QPS test measures the throughput of the shared instance.
+export BENCH_CONCURRENT_WORKER=./concurrent-worker
+exec ../lib/benchmark-common.sh

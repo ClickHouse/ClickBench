@@ -1,26 +1,17 @@
 #!/bin/bash
-
-sudo apt-get update -y
-sudo apt-get install -y curl
-
-# Download and install Turso
-curl --proto '=https' --tlsv1.2 -LsSf https://github.com/tursodatabase/turso/releases/download/v0.1.2-pre.4/turso_cli-installer.sh | sh
-export HOME=${HOME:=~}
-source $HOME/.turso/env
-
-tursodb mydb < create.sql
-
-../download-hits-csv
-
-echo -n "Load time: "
-command time -f '%e' tursodb mydb '.import --csv hits.csv hits'
-echo -n "Data size: "
-wc -c mydb
-
-./run.sh 2>&1 | tee log.txt
-
-cat log.txt |
-  grep -P '^real|^Error|Parse error' |
-  sed -r -e 's/^(Error|Parse error).*$/null/; s/^real\s*([0-9.]+)m([0-9.]+)s$/\1 \2/' |
-  awk '{ if ($2 != "") { print $1 * 60 + $2 } else { print $1 } }' |
-  awk '{ if ($1 == "null") { skip = 1 } else { if (i % 3 == 0) { printf "[" }; printf skip ? "null" : $1; if (i % 3 != 2) { printf "," } else { print "]," }; ++i; skip = 0; } }'
+export BENCH_DOWNLOAD_SCRIPT="download-hits-csv"
+export BENCH_RESTARTABLE=no
+# Single-process engine: each query forks a fresh full-machine process with no
+# shared scheduler across connections, so the concurrent-QPS test only
+# oversubscribes RAM rather than measuring throughput. Skip it by default;
+# override BENCH_CONCURRENT_DURATION to re-enable. See issue #946.
+export BENCH_CONCURRENT_DURATION="${BENCH_CONCURRENT_DURATION:-0}"
+# Turso has queries it simply cannot finish: Q5 (COUNT(DISTINCT UserID))
+# ran for ~7h on c6a.4xlarge on 2026-07-21 and was still going when the
+# global timeout killed the run at query 5 of 43, throwing away the four
+# results it did have. 600s is ~1.7x the slowest query that has actually
+# completed here (Q3, 353s cold), so it doesn't cut off anything turso can
+# really do, and it bounds the hopeless ones at 600s each instead of
+# unbounded. See timeout-seconds for the matching global budget.
+export BENCH_QUERY_TIMEOUT="${BENCH_QUERY_TIMEOUT:-600}"
+exec ../lib/benchmark-common.sh

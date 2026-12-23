@@ -1,18 +1,7 @@
 #!/bin/bash
-
-# Install
-
-sudo apt-get update -y
-sudo apt-get install -y python3-pip python3-venv
-python3 -m venv myenv
-source myenv/bin/activate
-pip install polars
-
-# Download the data
-../download-hits-parquet-single
-
-# Run the queries
-
-./query.py 2>&1 | tee log.txt
-
-echo "Data size: $(du -bcs hits.parquet)"
+export BENCH_DOWNLOAD_SCRIPT="download-hits-parquet-single"
+# Durable: the server only holds a lazy scan over the Parquet data on disk,
+# and rebuilds it when it starts. The driver restarts it and drops caches
+# before each cold run, and doesn't need to re-run ./load.
+export BENCH_DURABLE=yes
+exec ../lib/benchmark-common.sh

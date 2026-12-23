@@ -1,0 +1,46 @@
+#!/bin/bash
+# Creates the Iceberg table through the REST catalog and writes the dataset
+# into it with the default settings. The source is Hive tables over the
+# downloaded Parquet files.
+#
+# Trino is not capable of loading 1 billion rows in a single INSERT: with the
+# default settings, the statement fails with "Query exceeded distributed user
+# memory limit of 20GB" (https://github.com/ClickHouse/ClickBench/issues/4187).
+# To get any result from it, we have to apply a workaround: the files go in
+# groups of at most 16 GiB, a series of INSERTs, one per group. The original
+# dataset is 13.7 GiB, a single group, so it is still written with a single
+# INSERT.
+set -e
+
+../lib/iceberg/prepare
+
+limit=$((16 * 1024 * 1024 * 1024))
+last=0
+size=0
+for f in hits_*.parquet; do
+    bytes=$(stat -L -c %s "$f")
+    if [ "$size" -gt 0 ] && [ $((size + bytes)) -gt "$limit" ]; then
+        last=$((last + 1))
+        size=0
+    fi
+    size=$((size + bytes))
+    mkdir -p "data/hits_$last"
+    ln -f "$f" "data/hits_$last/$f" 2>/dev/null || cp -f "$f" "data/hits_$last/$f"
+done
+sudo chown -R 1000:1000 data
+
+# Every group has a source table of its own over its directory, and the same
+# INSERT from it.
+for i in $(seq 0 "$last"); do
+    echo "INSERT $((i + 1)) of $((last + 1)), $SECONDS s since the start of the load"
+    {
+        if [ "$i" -eq 0 ]; then
+            cat create.sql
+        fi
+        sed -e "s/hits_raw/hits_raw_$i/" -e "s|local:///hits'|local:///hits_$i'|" source.sql insert.sql
+    } > load.sql
+    sudo docker cp load.sql trino:/tmp/load.sql
+    sudo docker exec -i trino trino --file /tmp/load.sql
+done
+
+rm -rf hits_*.parquet data/hits_* load.sql

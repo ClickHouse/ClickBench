@@ -1,0 +1,15 @@
+#!/bin/bash
+set -e
+
+# Schema-only load: Parquet data is read directly from S3 on demand.
+venv/bin/python - create.sql <<'EOF'
+import sys, prestodb
+
+cursor = prestodb.dbapi.connect(host="localhost", port=8081, user="clickbench").cursor()
+for statement in open(sys.argv[1]).read().split(";"):
+    if statement.strip():
+        cursor.execute(statement)
+        cursor.fetchall()
+EOF
+
+sync

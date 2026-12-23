@@ -1,0 +1,22 @@
+#!/bin/bash
+# tritium's binary, here as ./tritium: the release below (github.com/xmaton/tritium-release) for this machine's
+# architecture, checked against its checksum here, so a rerun measures the same binary; or a local linux-release build
+# from TRITIUM instead.
+set -e
+release=https://github.com/xmaton/tritium-release/releases/download/v0.3.0
+# The release's SHA256SUMS (release/make-release.sh prints it).
+sha256_x86_64=18dd55588f354fc889f76e7eb6ac03efdc6a771276e7df3931b40723acdc8ad9
+sha256_aarch64=51b995460866cd57c2f18e6e81087720a7a1d41435790646ae82e0e7fcdc72e3
+
+sudo apt-get update -y
+sudo apt-get install -y curl
+
+if [ -n "$TRITIUM" ]; then
+    cp "$TRITIUM" ./tritium
+    exit 0
+fi
+arch=$(uname -m)
+sha256_var=sha256_$arch
+curl -fsSL -o tritium "$release/tritium-linux-$arch"
+echo "${!sha256_var}  tritium" | sha256sum -c
+chmod +x tritium

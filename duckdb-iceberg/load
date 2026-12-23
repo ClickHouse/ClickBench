@@ -1,0 +1,56 @@
+#!/bin/bash
+# Creates the Iceberg table through the REST catalog and writes the dataset
+# into it with the default settings.
+#
+# DuckDB is not capable of loading 1 billion rows into an Iceberg table in a
+# single INSERT: with the default settings, the statement fails with "IO
+# Error: S3 upload request ... could not be completed: Timeout was reached"
+# (https://github.com/ClickHouse/ClickBench/issues/4221). To get any result
+# from it, we have to apply a workaround: the files go in groups of at most
+# 16 GiB, a series of INSERTs, one per group. The original dataset is
+# 13.7 GiB, a single group, so it is still written with the single INSERT of
+# insert.sql.
+set -e
+
+../lib/iceberg/prepare
+source ../lib/iceberg/env.sh
+
+# The groups: every element is the list of the files of one INSERT.
+limit=$((16 * 1024 * 1024 * 1024))
+groups=()
+list=
+size=0
+for f in hits_*.parquet; do
+    bytes=$(stat -L -c %s "$f")
+    if [ "$size" -gt 0 ] && [ $((size + bytes)) -gt "$limit" ]; then
+        groups+=("$list")
+        list=
+        size=0
+    fi
+    size=$((size + bytes))
+    list="${list:+$list, }'$f'"
+done
+groups+=("$list")
+
+# -no-agent: keep the plain CLI output; see ../duckdb/query.
+if [ "${#groups[@]}" -eq 1 ]; then
+    {
+        ../lib/iceberg/substitute < attach.sql
+        cat create.sql insert.sql
+    } | duckdb -no-agent -init /dev/null -bail
+else
+    # The same INSERT, from the files of the group instead of all of them.
+    grep -q "read_parquet('hits_\*\.parquet'" insert.sql
+    for i in "${!groups[@]}"; do
+        echo "INSERT $((i + 1)) of ${#groups[@]}, $SECONDS s since the start of the load"
+        {
+            ../lib/iceberg/substitute < attach.sql
+            if [ "$i" -eq 0 ]; then
+                cat create.sql
+            fi
+            sed "s/read_parquet('hits_\*\.parquet'/read_parquet([${groups[$i]}]/" insert.sql
+        } | duckdb -no-agent -init /dev/null -bail
+    done
+fi
+
+rm -f hits_*.parquet

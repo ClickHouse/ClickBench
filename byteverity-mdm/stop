@@ -1,0 +1,20 @@
+#!/bin/bash
+SUDO=""; [ "$(id -u)" -ne 0 ] && SUDO="sudo"
+set +e
+
+if [ -f /tmp/mdm_server.pid ]; then
+    PID="$(cat /tmp/mdm_server.pid 2>/dev/null || true)"
+    if [ -n "$PID" ]; then
+        ${SUDO} kill -TERM "$PID" 2>/dev/null || true
+        for _ in $(seq 1 50); do
+            if ! ${SUDO} kill -0 "$PID" 2>/dev/null; then
+                break
+            fi
+            sleep 0.1
+        done
+        ${SUDO} kill -KILL "$PID" 2>/dev/null || true
+    fi
+fi
+${SUDO} pkill -x mdm60-server 2>/dev/null || true
+${SUDO} rm -f /tmp/mdm_server.sock /tmp/mdm_server.pid
+exit 0

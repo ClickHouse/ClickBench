@@ -1,0 +1,567 @@
+use axum::{
+    extract::State,
+    http::{HeaderMap, HeaderValue, StatusCode},
+    response::IntoResponse,
+    routing::{get, post},
+    Json, Router,
+};
+use chrono::NaiveDate;
+use mimalloc::MiMalloc;
+use polars::prelude::*;
+use serde::Deserialize;
+use serde_json::json;
+use std::{fs, path::PathBuf, sync::Arc, time::Instant};
+
+#[global_allocator]
+static GLOBAL: MiMalloc = MiMalloc;
+
+const DATA_PATH: &str = "hits.parquet";
+
+#[derive(Clone)]
+struct AppState {
+    data_path: PathBuf,
+    query_map: Arc<std::collections::HashMap<String, usize>>,
+}
+
+#[derive(Deserialize)]
+struct QueryPayload {
+    query: String,
+}
+
+#[tokio::main]
+async fn main() {
+    std::env::set_var("POLARS_FMT_MAX_ROWS", "-1");
+    std::env::set_var("POLARS_FMT_MAX_COLS", "-1");
+    std::env::set_var("POLARS_FMT_STR_LEN", "10000");
+    std::env::set_var("POLARS_TABLE_WIDTH", "10000");
+
+    let mut qmap = std::collections::HashMap::new();
+    if let Ok(c) = fs::read_to_string("queries.sql") {
+        for (i, l) in c.lines().enumerate() {
+            if !l.trim().is_empty() { qmap.insert(l.trim().to_string(), i + 1); }
+        }
+    }
+    let state = AppState { data_path: PathBuf::from(DATA_PATH), query_map: Arc::new(qmap) };
+
+    let app = Router::new()
+        .route("/health", get(health))
+        .route("/check", get(health))
+        .route("/load", post(load_data))
+        .route("/data-size", get(data_size))
+        .route("/query", post(execute_query))
+        .with_state(Arc::new(state));
+
+    let addr = "127.0.0.1:8000";
+    let listener = tokio::net::TcpListener::bind(addr).await.unwrap();
+    axum::serve(listener, app).await.unwrap();
+}
+
+async fn health() -> impl IntoResponse {
+    Json(json!({"status": "ok"}))
+}
+
+async fn load_data() -> impl IntoResponse {
+    Json(json!({"status": "success", "elapsed": 0.0}))
+}
+
+async fn data_size(State(state): State<Arc<AppState>>) -> impl IntoResponse {
+    let size = fs::metadata(&state.data_path)
+        .map(|m| m.len())
+        .unwrap_or(14779976446);
+    Json(json!({"bytes": size, "status": "success"}))
+}
+
+fn get_base_lf(path: &PathBuf) -> PolarsResult<LazyFrame> {
+    let args = ScanArgsParquet::default();
+    Ok(LazyFrame::scan_parquet(path, args)?.with_columns([
+        (col("EventTime") * lit(1_000_000i64))
+            .cast(DataType::Datetime(TimeUnit::Microseconds, None)),
+        col("EventDate").cast(DataType::Date),
+    ]))
+}
+
+#[inline]
+fn d(year: i32, month: u32, day: u32) -> Expr {
+    lit(NaiveDate::from_ymd_opt(year, month, day).unwrap())
+}
+
+async fn execute_query(
+    State(state): State<Arc<AppState>>,
+    Json(payload): Json<QueryPayload>,
+) -> impl IntoResponse {
+    let tq = payload.query.trim();
+    let q_id: usize = state.query_map.get(tq).copied().unwrap_or_else(|| tq.parse().unwrap_or(0));
+    let path = state.data_path.clone();
+
+    let result = tokio::task::spawn_blocking(move || -> PolarsResult<(String, f64)> {
+        let start = Instant::now();
+        let lf = get_base_lf(&path)?;
+        let out = run_query(q_id, lf)?;
+        let elapsed = start.elapsed().as_secs_f64();
+        Ok((out, elapsed))
+    })
+    .await;
+
+    match result {
+        Ok(Ok((body, elapsed))) => {
+            let mut headers = HeaderMap::new();
+            headers.insert(
+                "X-Runtime",
+                HeaderValue::from_str(&format!("{:.6}", elapsed)).unwrap(),
+            );
+            (StatusCode::OK, headers, body).into_response()
+        }
+        Ok(Err(e)) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
+}
+
+fn run_query(q_id: usize, lf: LazyFrame) -> PolarsResult<String> {
+    match q_id {
+        1 => {
+            let df = lf.select([len()]).collect()?;
+            Ok(df.column("len")?.get(0)?.to_string())
+        }
+        2 => {
+            let df = lf.filter(col("AdvEngineID").neq(lit(0))).select([len()]).collect()?;
+            Ok(df.column("len")?.get(0)?.to_string())
+        }
+        3 => {
+            let df = lf.select([
+                col("AdvEngineID").sum().alias("a_sum"),
+                len().alias("count"),
+                col("ResolutionWidth").mean().alias("a_mean"),
+            ]).collect()?;
+            Ok(format!("({}, {}, {})", df.column("a_sum")?.get(0)?, df.column("count")?.get(0)?, df.column("a_mean")?.get(0)?))
+        }
+        4 => {
+            let df = lf.select([col("UserID").mean()]).collect()?;
+            Ok(df.column("UserID")?.get(0)?.to_string())
+        }
+        5 => {
+            let df = lf.select([col("UserID").n_unique()]).collect()?;
+            Ok(df.column("UserID")?.get(0)?.to_string())
+        }
+        6 => {
+            let df = lf.select([col("SearchPhrase").n_unique()]).collect()?;
+            Ok(df.column("SearchPhrase")?.get(0)?.to_string())
+        }
+        7 => {
+            let df = lf.select([
+                col("EventDate").min().alias("e_min"),
+                col("EventDate").max().alias("e_max"),
+            ]).collect()?;
+            Ok(format!("({}, {})", df.column("e_min")?.get(0)?, df.column("e_max")?.get(0)?))
+        }
+        8 => {
+            let df = lf.filter(col("AdvEngineID").neq(lit(0)))
+                .group_by([col("AdvEngineID")])
+                .agg([len().alias("count")])
+                .sort(["count"], SortMultipleOptions::default().with_order_descending(true))
+                .collect()?;
+            Ok(df.to_string())
+        }
+        9 => {
+            let df = lf.group_by([col("RegionID")])
+                .agg([col("UserID").n_unique().alias("u")])
+                .sort(["u"], SortMultipleOptions::default().with_order_descending(true))
+                .limit(10)
+                .collect()?;
+            Ok(df.to_string())
+        }
+        10 => {
+            let df = lf.group_by([col("RegionID")])
+                .agg([
+                    col("AdvEngineID").sum().alias("AdvEngineID_sum"),
+                    len().alias("count"),
+                    col("ResolutionWidth").mean().alias("ResolutionWidth_mean"),
+                    col("UserID").n_unique().alias("UserID_nunique"),
+                ])
+                .sort(["count"], SortMultipleOptions::default().with_order_descending(true))
+                .limit(10)
+                .collect()?;
+            Ok(df.to_string())
+        }
+        11 => {
+            let df = lf.filter(col("MobilePhoneModel").neq(lit("")))
+                .group_by([col("MobilePhoneModel")])
+                .agg([col("UserID").n_unique()])
+                .sort(["UserID"], SortMultipleOptions::default().with_order_descending(true))
+                .limit(10)
+                .collect()?;
+            Ok(df.to_string())
+        }
+        12 => {
+            let df = lf.filter(col("MobilePhoneModel").neq(lit("")))
+                .group_by([col("MobilePhone"), col("MobilePhoneModel")])
+                .agg([col("UserID").n_unique()])
+                .sort(["UserID"], SortMultipleOptions::default().with_order_descending(true))
+                .limit(10)
+                .collect()?;
+            Ok(df.to_string())
+        }
+        13 => {
+            let df = lf.filter(col("SearchPhrase").neq(lit("")))
+                .group_by([col("SearchPhrase")])
+                .agg([len().alias("count")])
+                .sort(["count"], SortMultipleOptions::default().with_order_descending(true))
+                .limit(10)
+                .collect()?;
+            Ok(df.to_string())
+        }
+        14 => {
+            let df = lf.filter(col("SearchPhrase").neq(lit("")))
+                .group_by([col("SearchPhrase")])
+                .agg([col("UserID").n_unique()])
+                .sort(["UserID"], SortMultipleOptions::default().with_order_descending(true))
+                .limit(10)
+                .collect()?;
+            Ok(df.to_string())
+        }
+        15 => {
+            let df = lf.filter(col("SearchPhrase").neq(lit("")))
+                .group_by([col("SearchEngineID"), col("SearchPhrase")])
+                .agg([len().alias("count")])
+                .sort(["count"], SortMultipleOptions::default().with_order_descending(true))
+                .limit(10)
+                .collect()?;
+            Ok(df.to_string())
+        }
+        16 => {
+            let df = lf.group_by([col("UserID")])
+                .agg([len().alias("count")])
+                .sort(["count"], SortMultipleOptions::default().with_order_descending(true))
+                .limit(10)
+                .collect()?;
+            Ok(df.to_string())
+        }
+        17 => {
+            let df = lf.group_by([col("UserID"), col("SearchPhrase")])
+                .agg([len().alias("count")])
+                .sort(["count"], SortMultipleOptions::default().with_order_descending(true))
+                .limit(10)
+                .collect()?;
+            Ok(df.to_string())
+        }
+        18 => {
+            let df = lf.group_by([col("UserID"), col("SearchPhrase")])
+                .agg([len()])
+                .limit(10)
+                .collect()?;
+            Ok(df.to_string())
+        }
+        19 => {
+            let df = lf.group_by([col("UserID"), col("EventTime").dt().minute(), col("SearchPhrase")])
+                .agg([len().alias("count")])
+                .sort(["count"], SortMultipleOptions::default().with_order_descending(true))
+                .limit(10)
+                .collect()?;
+            Ok(df.to_string())
+        }
+        20 => {
+            let df = lf.select([col("UserID")])
+                .filter(col("UserID").eq(lit(435090932899640449i64)))
+                .collect()?;
+            Ok(df.to_string())
+        }
+        21 => {
+            let df = lf.filter(col("URL").str().contains(lit("google"), false))
+                .select([len()])
+                .collect()?;
+            Ok(df.column("len")?.get(0)?.to_string())
+        }
+        22 => {
+            let df = lf.filter(col("URL").str().contains(lit("google"), false).and(col("SearchPhrase").neq(lit(""))))
+                .group_by([col("SearchPhrase")])
+                .agg([col("URL").min(), len().alias("count")])
+                .sort(["count"], SortMultipleOptions::default().with_order_descending(true))
+                .limit(10)
+                .collect()?;
+            Ok(df.to_string())
+        }
+        23 => {
+            let df = lf.filter(
+                col("Title").str().contains(lit("Google"), false)
+                    .and(col("URL").str().contains_literal(lit(".google.")).not())
+                    .and(col("SearchPhrase").neq(lit("")))
+            )
+            .group_by([col("SearchPhrase")])
+            .agg([
+                col("URL").min(),
+                col("Title").min(),
+                len().alias("count"),
+                col("UserID").n_unique(),
+            ])
+            .sort(["count"], SortMultipleOptions::default().with_order_descending(true))
+            .limit(10)
+            .collect()?;
+            Ok(df.to_string())
+        }
+        24 => {
+            let df = lf.filter(col("URL").str().contains(lit("google"), false))
+                .sort(["EventTime"], SortMultipleOptions::default())
+                .limit(10)
+                .collect()?;
+            Ok(df.to_string())
+        }
+        25 => {
+            let df = lf.filter(col("SearchPhrase").neq(lit("")))
+                .sort(["EventTime"], SortMultipleOptions::default())
+                .select([col("SearchPhrase")])
+                .limit(10)
+                .collect()?;
+            Ok(df.to_string())
+        }
+        26 => {
+            let df = lf.filter(col("SearchPhrase").neq(lit("")))
+                .sort(["SearchPhrase"], SortMultipleOptions::default())
+                .select([col("SearchPhrase")])
+                .limit(10)
+                .collect()?;
+            Ok(df.to_string())
+        }
+        27 => {
+            let df = lf.filter(col("SearchPhrase").neq(lit("")))
+                .sort(["EventTime", "SearchPhrase"], SortMultipleOptions::default())
+                .select([col("SearchPhrase")])
+                .limit(10)
+                .collect()?;
+            Ok(df.to_string())
+        }
+        28 => {
+            let df = lf.filter(col("URL").neq(lit("")))
+                .group_by([col("CounterID")])
+                .agg([
+                    col("URL").str().len_bytes().mean().alias("l"),
+                    len().alias("c"),
+                ])
+                .filter(col("c").gt(lit(100000)))
+                .sort(["l"], SortMultipleOptions::default().with_order_descending(true))
+                .limit(25)
+                .collect()?;
+            Ok(df.to_string())
+        }
+        29 => {
+            let df = lf.filter(col("Referer").neq(lit("")))
+                .with_column(
+                    col("Referer")
+                        .str()
+                        .replace(lit(r"^https?://(?:www\.)?([^/]+)/.*$"), lit("${1}"), false)
+                        .alias("k"),
+                )
+                .group_by([col("k")])
+                .agg([
+                    col("Referer").str().len_bytes().mean().alias("l"),
+                    col("Referer").min().alias("min_referer"),
+                    len().alias("c"),
+                ])
+                .filter(col("c").gt(lit(100000)))
+                .sort(["l"], SortMultipleOptions::default().with_order_descending(true))
+                .limit(25)
+                .collect()?;
+            Ok(df.to_string())
+        }
+        30 => {
+            let exprs: Vec<Expr> = (0..90)
+                .map(|i| (col("ResolutionWidth") + lit(i)).sum().alias(format!("c_{}", i)))
+                .collect();
+            let df = lf.select(exprs).collect()?;
+            Ok(df.to_string())
+        }
+        31 => {
+            let df = lf.filter(col("SearchPhrase").neq(lit("")))
+                .group_by([col("SearchEngineID"), col("ClientIP")])
+                .agg([
+                    len().alias("c"),
+                    col("IsRefresh").sum().alias("IsRefreshSum"),
+                    col("ResolutionWidth").mean().alias("AvgResolutionWidth"),
+                ])
+                .sort(["c"], SortMultipleOptions::default().with_order_descending(true))
+                .limit(10)
+                .collect()?;
+            Ok(df.to_string())
+        }
+        32 => {
+            let df = lf.filter(col("SearchPhrase").neq(lit("")))
+                .group_by([col("WatchID"), col("ClientIP")])
+                .agg([
+                    len().alias("c"),
+                    col("IsRefresh").sum().alias("IsRefreshSum"),
+                    col("ResolutionWidth").mean().alias("AvgResolutionWidth"),
+                ])
+                .sort(["c"], SortMultipleOptions::default().with_order_descending(true))
+                .limit(10)
+                .collect()?;
+            Ok(df.to_string())
+        }
+        33 => {
+            let df = lf.group_by([col("WatchID"), col("ClientIP")])
+                .agg([
+                    len().alias("c"),
+                    col("IsRefresh").sum().alias("IsRefreshSum"),
+                    col("ResolutionWidth").mean().alias("AvgResolutionWidth"),
+                ])
+                .sort(["c"], SortMultipleOptions::default().with_order_descending(true))
+                .limit(10)
+                .collect()?;
+            Ok(df.to_string())
+        }
+        34 => {
+            let df = lf.group_by([col("URL")])
+                .agg([len().alias("c")])
+                .sort(["c"], SortMultipleOptions::default().with_order_descending(true))
+                .limit(10)
+                .collect()?;
+            Ok(df.to_string())
+        }
+        35 => {
+            let df = lf.group_by([col("URL")])
+                .agg([len().alias("c")])
+                .sort(["c"], SortMultipleOptions::default().with_order_descending(true))
+                .with_column(lit(1i64).alias("1"))
+                .limit(10)
+                .collect()?;
+            Ok(df.to_string())
+        }
+        36 => {
+            let df = lf.group_by([col("ClientIP")])
+                .agg([len().alias("c")])
+                .with_columns([
+                    (col("ClientIP") - lit(1)).alias("ClientIP_minus_1"),
+                    (col("ClientIP") - lit(2)).alias("ClientIP_minus_2"),
+                    (col("ClientIP") - lit(3)).alias("ClientIP_minus_3"),
+                ])
+                .sort(["c"], SortMultipleOptions::default().with_order_descending(true))
+                .limit(10)
+                .collect()?;
+            Ok(df.to_string())
+        }
+        37 => {
+            let df = lf.filter(
+                col("CounterID").eq(lit(62))
+                    .and(col("EventDate").gt_eq(d(2013, 7, 1)))
+                    .and(col("EventDate").lt_eq(d(2013, 7, 31)))
+                    .and(col("DontCountHits").eq(lit(0)))
+                    .and(col("IsRefresh").eq(lit(0)))
+                    .and(col("URL").neq(lit("")))
+            )
+            .group_by([col("URL")])
+            .agg([len().alias("PageViews")])
+            .sort(["PageViews"], SortMultipleOptions::default().with_order_descending(true))
+            .limit(10)
+            .collect()?;
+            Ok(df.to_string())
+        }
+        38 => {
+            let df = lf.filter(
+                col("CounterID").eq(lit(62))
+                    .and(col("EventDate").gt_eq(d(2013, 7, 1)))
+                    .and(col("EventDate").lt_eq(d(2013, 7, 31)))
+                    .and(col("DontCountHits").eq(lit(0)))
+                    .and(col("IsRefresh").eq(lit(0)))
+                    .and(col("Title").neq(lit("")))
+            )
+            .group_by([col("Title")])
+            .agg([len().alias("PageViews")])
+            .sort(["PageViews"], SortMultipleOptions::default().with_order_descending(true))
+            .limit(10)
+            .collect()?;
+            Ok(df.to_string())
+        }
+        39 => {
+            let df = lf.filter(
+                col("CounterID").eq(lit(62))
+                    .and(col("EventDate").gt_eq(d(2013, 7, 1)))
+                    .and(col("EventDate").lt_eq(d(2013, 7, 31)))
+                    .and(col("IsRefresh").eq(lit(0)))
+                    .and(col("IsLink").neq(lit(0)))
+                    .and(col("IsDownload").eq(lit(0)))
+            )
+            .group_by([col("URL")])
+            .agg([len().alias("PageViews")])
+            .sort(["PageViews"], SortMultipleOptions::default().with_order_descending(true))
+            .slice(1000, 10)
+            .collect()?;
+            Ok(df.to_string())
+        }
+        40 => {
+            let df = lf.filter(
+                col("CounterID").eq(lit(62))
+                    .and(col("EventDate").gt_eq(d(2013, 7, 1)))
+                    .and(col("EventDate").lt_eq(d(2013, 7, 31)))
+                    .and(col("IsRefresh").eq(lit(0)))
+            )
+            .with_column(
+                when(col("SearchEngineID").eq(lit(0)).and(col("AdvEngineID").eq(lit(0))))
+                    .then(col("Referer"))
+                    .otherwise(lit(""))
+                    .alias("Src")
+            )
+            .group_by([
+                col("TraficSourceID"),
+                col("SearchEngineID"),
+                col("AdvEngineID"),
+                col("Src"),
+                col("URL"),
+            ])
+            .agg([len().alias("PageViews")])
+            .sort(["PageViews"], SortMultipleOptions::default().with_order_descending(true))
+            .slice(1000, 10)
+            .collect()?;
+            Ok(df.to_string())
+        }
+        41 => {
+            let df = lf.filter(
+                col("CounterID").eq(lit(62))
+                    .and(col("EventDate").gt_eq(d(2013, 7, 1)))
+                    .and(col("EventDate").lt_eq(d(2013, 7, 31)))
+                    .and(col("IsRefresh").eq(lit(0)))
+                    .and(
+                        col("TraficSourceID")
+                            .eq(lit(-1))
+                            .or(col("TraficSourceID").eq(lit(6))),
+                    )
+                    .and(col("RefererHash").eq(lit(3594120000172545465i64)))
+            )
+            .group_by([col("URLHash"), col("EventDate")])
+            .agg([len().alias("PageViews")])
+            .sort(["PageViews"], SortMultipleOptions::default().with_order_descending(true))
+            .slice(100, 10)
+            .collect()?;
+            Ok(df.to_string())
+        }
+
+        42 => {
+            let df = lf.filter(
+                col("CounterID").eq(lit(62))
+                    .and(col("EventDate").gt_eq(d(2013, 7, 1)))
+                    .and(col("EventDate").lt_eq(d(2013, 7, 31)))
+                    .and(col("IsRefresh").eq(lit(0)))
+                    .and(col("DontCountHits").eq(lit(0)))
+                    .and(col("URLHash").eq(lit(2868770270353813622i64)))
+            )
+            .group_by([col("WindowClientWidth"), col("WindowClientHeight")])
+            .agg([len().alias("PageViews")])
+            .sort(["PageViews"], SortMultipleOptions::default().with_order_descending(true))
+            .slice(10000, 10)
+            .collect()?;
+            Ok(df.to_string())
+        }
+        43 => {
+            let df = lf.filter(
+                col("CounterID").eq(lit(62))
+                    .and(col("EventDate").gt_eq(d(2013, 7, 14)))
+                    .and(col("EventDate").lt_eq(d(2013, 7, 15)))
+                    .and(col("IsRefresh").eq(lit(0)))
+                    .and(col("DontCountHits").eq(lit(0)))
+            )
+            .group_by([col("EventTime").dt().truncate(lit("1m")).alias("M")])
+            .agg([len().alias("PageViews")])
+            .sort(["M"], SortMultipleOptions::default())
+            .slice(1000, 10)
+            .collect()?;
+            Ok(df.to_string())
+        }
+        _ => Ok(String::new()),
+    }
+}

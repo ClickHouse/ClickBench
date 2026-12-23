@@ -1,0 +1,119 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+PGVERSION="${PGVERSION:-18}"
+PG_YAAP_REPO="${PG_YAAP_REPO:-https://github.com/yuuch/pg_yaap.git}"
+PG_YAAP_REF="${PG_YAAP_REF:-v0.0.2}"
+PG_YAAP_SRC="${PG_YAAP_SRC:-/tmp/pg_yaap-src}"
+
+export DEBIAN_FRONTEND=noninteractive
+
+sudo apt-get update
+sudo apt-get install -y \
+  ca-certificates \
+  curl \
+  git \
+  gnupg \
+  jq \
+  lsb-release \
+  build-essential \
+  meson \
+  ninja-build \
+  pkg-config \
+  postgresql-common
+
+if [[ ! -f /etc/apt/sources.list.d/pgdg.sources && ! -f /etc/apt/sources.list.d/pgdg.list ]]; then
+  sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+  sudo apt-get update
+fi
+
+sudo apt-get install -y \
+  "postgresql-${PGVERSION}" \
+  "postgresql-client-${PGVERSION}" \
+  "postgresql-server-dev-${PGVERSION}"
+
+# Some runner images preinstall postgresql-common with create_main_cluster = false,
+# so installing postgresql-<ver> does not initialize the default main cluster.
+if [[ ! -f "/etc/postgresql/${PGVERSION}/main/postgresql.conf" ]]; then
+  for cluster_conf in /etc/postgresql/*/main/postgresql.conf; do
+    if [[ -f "${cluster_conf}" ]]; then
+      other_ver="$(basename "$(dirname "$(dirname "${cluster_conf}")")")"
+      if [[ "${other_ver}" != "${PGVERSION}" ]]; then
+        sudo systemctl stop "postgresql@${other_ver}-main" >/dev/null 2>&1 || true
+      fi
+    fi
+  done
+  sudo pg_createcluster --port=5432 "${PGVERSION}" main
+  sudo systemctl daemon-reload
+fi
+
+pg_config_bin="/usr/lib/postgresql/${PGVERSION}/bin/pg_config"
+pg_includedir="$("${pg_config_bin}" --includedir-server)"
+pg_pkglibdir="$("${pg_config_bin}" --pkglibdir)"
+
+llvm_config_bin="${LLVM_CONFIG:-}"
+if grep -qE '^\s*#define\s+USE_LLVM\s+1\b' "${pg_includedir}/pg_config.h"; then
+  llvm_major=""
+  if [[ -f "${pg_pkglibdir}/llvmjit.so" ]]; then
+    llvm_major="$(ldd "${pg_pkglibdir}/llvmjit.so" 2>/dev/null | grep -oE 'libLLVM(\.so\.|-)[0-9]+' | grep -oE '[0-9]+' | head -n1 || true)"
+  fi
+  if [[ -z "${llvm_major}" ]]; then
+    llvm_major="$(apt-cache depends "postgresql-${PGVERSION}-jit" "postgresql-${PGVERSION}" 2>/dev/null | grep -oE 'libllvm[0-9]+' | grep -oE '[0-9]+' | head -n1 || true)"
+  fi
+
+  if [[ -n "${llvm_major}" ]]; then
+    sudo apt-get install -y "llvm-${llvm_major}-dev" || sudo apt-get install -y llvm-dev
+    if [[ -z "${llvm_config_bin}" ]]; then
+      llvm_config_bin="$(command -v "llvm-config-${llvm_major}" || command -v llvm-config || true)"
+    fi
+  else
+    sudo apt-get install -y llvm-dev
+    if [[ -z "${llvm_config_bin}" ]]; then
+      llvm_config_bin="$(command -v llvm-config || true)"
+    fi
+  fi
+fi
+
+rm -rf "${PG_YAAP_SRC}"
+git clone --depth 1 --branch "${PG_YAAP_REF}" "${PG_YAAP_REPO}" "${PG_YAAP_SRC}"
+
+pushd "${PG_YAAP_SRC}" >/dev/null
+LLVM_CONFIG="${llvm_config_bin}" ./scripts/build_install.sh --pg-config "${pg_config_bin}"
+popd >/dev/null
+
+mem_kb="$(awk '/^MemTotal:/ { print $2 }' /proc/meminfo)"
+mem_mb="$((mem_kb / 1024))"
+shared_buffers_kb="$((mem_kb / 4))"
+effective_cache_kb="$((mem_kb - shared_buffers_kb))"
+threads="$(nproc)"
+cpus=$(( threads > 1 ? threads / 2 : 1 ))
+max_workers="$((threads * 8 + 32))"
+yaap_mem_mb="$((mem_mb / 8))"
+if (( yaap_mem_mb < 256 )); then
+  yaap_mem_mb=256
+fi
+
+conf_dir="/etc/postgresql/${PGVERSION}/main/conf.d"
+sudo mkdir -p "${conf_dir}"
+sudo tee "${conf_dir}/clickbench.conf" >/dev/null <<EOF
+shared_preload_libraries = 'pg_yaap'
+shared_buffers = '${shared_buffers_kb}kB'
+effective_cache_size = '${effective_cache_kb}kB'
+work_mem = '64MB'
+max_wal_size = '32GB'
+max_parallel_workers = ${threads}
+max_parallel_workers_per_gather = ${cpus}
+max_parallel_maintenance_workers = ${cpus}
+max_worker_processes = ${max_workers}
+pg_yaap.enabled = on
+pg_yaap.parallel_max_workers = ${threads}
+pg_yaap.memory_limit = '${yaap_mem_mb}MB'
+EOF
+
+sudo systemctl restart "postgresql@${PGVERSION}-main"
+
+enabled="$(sudo -u postgres psql --tuples-only --no-align -c "SHOW pg_yaap.enabled;")"
+if [[ "${enabled}" != "on" ]]; then
+  echo "Expected pg_yaap.enabled = on, got '${enabled}'" >&2
+  exit 1
+fi
