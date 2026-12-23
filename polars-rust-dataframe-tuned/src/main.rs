@@ -79,12 +79,11 @@ fn build_inmemory_df(path: &PathBuf) -> PolarsResult<DataFrame> {
             (col("EventTime") * lit(1_000_000i64))
                 .cast(DataType::Datetime(TimeUnit::Microseconds, None)),
             col("EventDate").cast(DataType::Date),
-            col("SearchPhrase").cast(DataType::Categorical(None, CategoricalOrdering::Lexical)),
+            col("Referer")
+                .str()
+                .replace(lit(r"^https?://(?:www\.)?([^/]+)/.*$"), lit("${1}"), false)
+                .alias("RefererDomain"),
         ])
-        .sort(
-            ["CounterID", "EventDate"],
-            SortMultipleOptions::default(),
-        )
         .collect()
 }
 
@@ -324,13 +323,13 @@ fn run_query(q_id: usize, lf: LazyFrame) -> PolarsResult<String> {
             Ok(df.to_string())
         }
         21 => {
-            let df = lf.filter(col("URL").str().contains(lit("google"), false))
+            let df = lf.filter(col("URL").str().contains_literal(lit("google")))
                 .select([len()])
                 .collect()?;
             Ok(df.column("len")?.get(0)?.to_string())
         }
         22 => {
-            let df = lf.filter(col("URL").str().contains(lit("google"), false).and(col("SearchPhrase").neq(lit(""))))
+            let df = lf.filter(col("URL").str().contains_literal(lit("google")).and(col("SearchPhrase").neq(lit(""))))
                 .group_by([col("SearchPhrase")])
                 .agg([col("URL").min(), len().alias("count")])
                 .sort(["count"], SortMultipleOptions::default().with_order_descending(true))
@@ -357,7 +356,7 @@ fn run_query(q_id: usize, lf: LazyFrame) -> PolarsResult<String> {
             Ok(df.to_string())
         }
         24 => {
-            let df = lf.filter(col("URL").str().contains(lit("google"), false))
+            let df = lf.filter(col("URL").str().contains_literal(lit("google")))
                 .sort(["EventTime"], SortMultipleOptions::default())
                 .limit(10)
                 .collect()?;
@@ -402,12 +401,7 @@ fn run_query(q_id: usize, lf: LazyFrame) -> PolarsResult<String> {
         }
         29 => {
             let df = lf.filter(col("Referer").neq(lit("")))
-                .with_column(
-                    col("Referer")
-                        .str()
-                        .replace(lit(r"^https?://(?:www\.)?([^/]+)/.*$"), lit("${1}"), false)
-                        .alias("k"),
-                )
+                .with_column(col("RefererDomain").alias("k"))
                 .group_by([col("k")])
                 .agg([
                     col("Referer").str().len_bytes().mean().alias("l"),
