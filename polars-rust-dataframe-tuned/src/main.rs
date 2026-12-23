@@ -359,6 +359,7 @@ fn run_query(q_id: usize, lf: LazyFrame) -> PolarsResult<String> {
             let df = lf.filter(col("URL").str().contains_literal(lit("google")))
                 .sort(["EventTime"], SortMultipleOptions::default())
                 .limit(10)
+                .drop(["RefererDomain"])
                 .collect()?;
             Ok(df.to_string())
         }
