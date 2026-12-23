@@ -121,17 +121,18 @@ async fn load_data(State(state): State<Arc<AppState>>) -> impl IntoResponse {
 }
 
 async fn data_size(State(state): State<Arc<AppState>>) -> impl IntoResponse {
-    let size = fs::metadata(&state.data_path)
-        .map(|m| m.len())
-        .unwrap_or(14779976446);
-    Json(json!({"bytes": size, "status": "success"}))
+    let guard = state.cached_df.read().unwrap();
+    match guard.as_ref() {
+        Some(df) => Json(json!({"bytes": df.estimated_size(), "status": "success"})).into_response(),
+        None => (StatusCode::INTERNAL_SERVER_ERROR, "Data not loaded").into_response(),
+    }
 }
 
 fn get_base_lf(state: &AppState) -> PolarsResult<LazyFrame> {
-    if let Some(df) = state.cached_df.read().unwrap().as_ref() {
-        return Ok(df.clone().lazy());
+    match state.cached_df.read().unwrap().as_ref() {
+        Some(df) => Ok(df.clone().lazy()),
+        None => Err(PolarsError::ComputeError("Data not loaded into memory".into())),
     }
-    build_inmemory_df(&state.data_path).map(|df| df.lazy())
 }
 
 #[inline]
@@ -620,6 +621,6 @@ fn run_query(q_id: usize, lf: LazyFrame) -> PolarsResult<String> {
             .collect()?;
             Ok(df.to_string())
         }
-        _ => Ok(String::new()),
+        _ => Err(PolarsError::ComputeError("Unknown query".into())),
     }
 }
