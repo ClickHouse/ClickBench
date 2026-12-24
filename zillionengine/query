@@ -1,0 +1,16 @@
+#!/bin/bash
+# A query on stdin, its whole result on stdout (tab-separated, column names first), its seconds on stderr's last line.
+# The time is the wall clock around the whole `gridz` process, taken by this script: starting the program, opening the
+# book, the query, printing the last row and ending the process. The program's own timer isn't used. The startup is in
+# the time, so template.json says "query_time_includes_startup": "yes".
+set -e
+# Sums and counts must be computed, not read from what the load stored (README, What the load stores).
+export GRIDZ_NO_MEMO=1
+query=$(cat)
+# (bash's own clock, microseconds: no other program is started inside the timed part)
+[ -n "${EPOCHREALTIME:-}" ] || { echo "query: needs bash 5 for its clock" >&2; exit 1; }
+t0=${EPOCHREALTIME/[^0-9]/}
+gridz sql hits.gridz "$query"
+t1=${EPOCHREALTIME/[^0-9]/}
+us=$(( t1 - t0 ))
+printf '%d.%06d\n' $(( us / 1000000 )) $(( us % 1000000 )) >&2

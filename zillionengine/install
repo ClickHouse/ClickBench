@@ -1,0 +1,43 @@
+#!/bin/bash
+# Installs the pinned gridz release (gridz + its gridz-worker worker) for this machine's architecture and the public
+# evaluation key, unattended, on a fresh Ubuntu. Terms: LICENSE-BENCHMARKING.md beside this script.
+set -euo pipefail
+# one release, two pinned builds: the archive for this machine's architecture, checked by its sha256
+case "$(uname -m)" in
+  x86_64)        URL="https://download.gridzillion.com/gridz/0.1.0/gridz-0.1.0-x86_64-unknown-linux-gnu.tar.gz";  SHA256="d8aaf00cf6a09f9cdb5309d2d44768e564c0fa582a5c4e795a9b8c3f85475a1f"; LIBC=2.39 ;;
+  aarch64|arm64) URL="https://download.gridzillion.com/gridz/0.1.0/gridz-0.1.0-aarch64-unknown-linux-gnu.tar.gz"; SHA256="9cd1dd0f189552bf2d212554806f29f1c8e1d2f9a8b589060f0859d793a2953c"; LIBC=2.28 ;;
+  *) echo "install: no gridz build for $(uname -m)" >&2; exit 1 ;;
+esac
+# the public evaluation key (gridz command line only, no row cap until the date it carries; the desktop app refuses it)
+KEY="GZK1.eyJ2IjoxLCJraWQiOjEsImxpZCI6ImxpY19uaG83bzZjdnZ0am15bmJxb2F6NyIsInRpZXIiOiJldmFsMiIsImVtYWlsX2hhc2giOiIwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwIiwicGxhdCI6WyJncmlkeiJdLCJtYXhfZGV2aWNlcyI6MSwicGFpZF90aHJvdWdoIjoxODI5NjY0OTIzLCJpYXQiOjE3OTgwNDI1MjMsInNlYXRzIjoxLCJvcmciOm51bGwsInJlbCI6IjAuMS4wKzIwMjYtMTItMjMifQ.3sTp61VnJeLscMeeV-AqRLwrHt3r-JH1WEpEJm1PaOIEYbnsgJsE7sm17qTPQDyxC_PR-sv8YeKVAEbESUADCw"
+case "$URL$SHA256$KEY" in *__PINNED_*|*__EVAL_KEY__*) echo "install: this entry's release / key isn't pinned yet" >&2; exit 1 ;; esac
+
+# the glibc each build needs (x86_64: Ubuntu 24.04 or newer): said here in words, before anything is downloaded
+libc=$(getconf GNU_LIBC_VERSION 2>/dev/null | awk '{print $2}') || true
+[ -n "$libc" ] && [ "$(printf '%s\n' $LIBC "$libc" | sort -V | head -1)" = $LIBC ] || { echo "install: gridz needs glibc $LIBC or newer on $(uname -m); this system has ${libc:-another C library}" >&2; exit 1; }
+
+command -v curl >/dev/null || { sudo apt-get update -y >/dev/null && sudo apt-get install -y curl ca-certificates >/dev/null; }
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+curl -fsSL --retry 3 -o "$tmp/gridz.tar.gz" "$URL"
+echo "$SHA256  $tmp/gridz.tar.gz" | sha256sum -c --quiet -
+tar -xzf "$tmp/gridz.tar.gz" -C "$tmp"
+dir=$(dirname "$(find "$tmp" -type f -name gridz -perm -u+x | head -1)")
+[ -x "$dir/gridz" ] && [ -x "$dir/gridz-worker" ] || { echo "install: the archive has no gridz + gridz-worker" >&2; exit 1; }
+# side by side (gridz starts the worker from its own folder)
+sudo install -m 0755 "$dir/gridz" "$dir/gridz-worker" /usr/local/bin/
+# the terms the evaluation key is given under, beside the installed binaries
+sudo install -D -m 0644 "$(dirname "$0")/LICENSE-BENCHMARKING.md" /usr/local/share/gridzillion/LICENSE-BENCHMARKING.md
+mkdir -p "${XDG_CONFIG_HOME:-$HOME/.config}/gridzillion"
+printf '%s\n' "$KEY" > "${XDG_CONFIG_HOME:-$HOME/.config}/gridzillion/eval.key"
+gridz --version
+# the licence line must say the evaluation key holds (else the 100M-row load would stop at the free cap)
+# (captured, then searched: a pipe into grep -q could end the writer early under pipefail)
+out=$(gridz licence 2>&1)
+printf '%s\n' "$out" >&2
+# the FIRST line must be the evaluation licence: a refused / expired key prints "licence: free ... (evaluation key
+# refused / expired ...)", which a plain search for "evaluation key" would take as taken
+case "$(head -1 <<<"$out")" in
+  "licence: evaluation key (gridz command line)"*) ;;
+  *) echo "install: the evaluation key isn't taken" >&2; exit 1 ;;
+esac
