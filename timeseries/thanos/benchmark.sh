@@ -41,8 +41,8 @@
 #
 # Env knobs:
 #   BENCH_THANOS_VERSION   pinned thanos release (default 0.42.5)
-#   BENCH_THANOS_PROM_VERSION  pinned prometheus release for the ingest tier
-#                          (default 3.1.0, same as the prometheus adapter)
+#   BENCH_THANOS_PROM_VERSION  pinned prometheus release (default 3.17.0) for
+#                          the ingest tier, same as the prometheus adapter
 #   BENCH_REMOTE_WRITE_VERSION  1 or 2 (default 2)
 #   BENCH_TIME_SHIFT_S     seconds added to sample + query times (default 0)
 #   BENCH_THANOS_PROM_PORT     prometheus listen port (default 19090, same
