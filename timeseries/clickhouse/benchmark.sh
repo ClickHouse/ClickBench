@@ -92,8 +92,10 @@ fi
 mkdir -p "$WORK/tmp" "$WORK/user_files" "$WORK/format_schemas" "$RESULTS_DIR"
 SERVER_PID=""
 cleanup() {
+  local status=$?
   [[ -n "$SERVER_PID" ]] && kill "$SERVER_PID" 2>/dev/null || true
   [[ -n "$SERVER_PID" ]] && wait "$SERVER_PID" 2>/dev/null || true
+  bench_log_failure "$status" "$WORK"
   if [[ "${BENCH_KEEP:-0}" == "1" || "$QUERY_ONLY" == "1" ]]; then
     echo "[clickhouse] kept server dir: $WORK" >&2
   else

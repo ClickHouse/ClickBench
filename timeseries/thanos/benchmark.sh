@@ -212,12 +212,14 @@ SIDECAR_PID=""
 QUERY_PID=""
 FRONTEND_PID=""
 cleanup() {
+  local status=$?
   for pid in "$FRONTEND_PID" "$QUERY_PID" "$SIDECAR_PID" "$PROM_PID"; do
     [[ -n "$pid" ]] && kill "$pid" >/dev/null 2>&1 || true
   done
   for pid in "$FRONTEND_PID" "$QUERY_PID" "$SIDECAR_PID" "$PROM_PID"; do
     [[ -n "$pid" ]] && wait "$pid" 2>/dev/null || true
   done
+  bench_log_failure "$status" "$DATADIR"
   if [[ "${BENCH_KEEP:-0}" == "1" || "$QUERY_ONLY" == "1" ]]; then
     # Query-only reruns never delete the dir: it belongs to the original run.
     echo "[thanos] kept data dir: $DATADIR" >&2

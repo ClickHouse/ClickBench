@@ -78,12 +78,14 @@ STORAGE_PID=""
 INSERT_PID=""
 SELECT_PID=""
 cleanup() {
+  local status=$?
   for pid in "$SELECT_PID" "$INSERT_PID" "$STORAGE_PID"; do
     [[ -n "$pid" ]] && kill "$pid" >/dev/null 2>&1 || true
   done
   for pid in "$SELECT_PID" "$INSERT_PID" "$STORAGE_PID"; do
     [[ -n "$pid" ]] && wait "$pid" 2>/dev/null || true
   done
+  bench_log_failure "$status" "$DATADIR"
   if [[ "${BENCH_KEEP:-0}" == "1" || "$QUERY_ONLY" == "1" ]]; then
     echo "[victoriametrics-cluster] kept data dir: $DATADIR" >&2
   else

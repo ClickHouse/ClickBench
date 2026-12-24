@@ -92,8 +92,10 @@ sed -e "s|/data|$DATADIR/data|g" \
 
 SERVER_PID=""
 cleanup() {
+  local status=$?
   [[ -n "$SERVER_PID" ]] && kill "$SERVER_PID" >/dev/null 2>&1 || true
   [[ -n "$SERVER_PID" ]] && wait "$SERVER_PID" 2>/dev/null || true
+  bench_log_failure "$status" "$DATADIR"
   if [[ "${BENCH_KEEP:-0}" == "1" || "$QUERY_ONLY" == "1" ]]; then
     # Query-only reruns never delete the dir: it belongs to the original run.
     echo "[cortex] kept data dir: $DATADIR" >&2

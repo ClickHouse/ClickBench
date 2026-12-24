@@ -132,6 +132,29 @@ bench_mktemp_data() {
   mktemp -d "${parent}/${prefix}.XXXXXX"
 }
 
+# Show why an adapter failed. Its cleanup deletes the data directory, and the
+# machine goes away after it, so the end of the server logs is printed here.
+# earlyoom asks a process to stop when the memory runs low, which looks like a
+# normal shutdown in the log of the server; only the journal names it.
+# usage: bench_log_failure <exit status> <directory with the server logs>
+bench_log_failure() {
+  local status="$1" dir="$2" log
+  [[ "$status" != "0" ]] || return 0
+  {
+    for log in "$dir"/*.log "$dir"/logs/*.log; do
+      [[ -s "$log" ]] || continue
+      echo "== exit status $status; end of ${log##*/} =="
+      tail -n "${BENCH_FAILURE_LOG_LINES:-200}" "$log" | cut -c1-2000
+    done
+    if command -v journalctl >/dev/null; then
+      echo "== exit status $status; earlyoom and the kernel OOM killer =="
+      journalctl -u earlyoom --no-pager -n 50
+      journalctl -k --no-pager | grep -iE 'out of memory|oom-kill' | tail -n 20
+    fi
+  } >&2 || true
+  return 0
+}
+
 # Parallel frame-generation workers (POST timing still excludes gen).
 BENCH_GEN_WORKERS="${BENCH_GEN_WORKERS:-$(bench_half_cpus)}"
 

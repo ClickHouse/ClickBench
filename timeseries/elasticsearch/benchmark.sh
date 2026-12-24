@@ -188,6 +188,7 @@ fi
 
 SERVER_PID=""
 cleanup() {
+  local status=$?
   if [[ -n "$SERVER_PID" ]]; then
     kill "$SERVER_PID" >/dev/null 2>&1 || true
     # Daemonized ES is not our child; poll instead of wait.
@@ -195,6 +196,7 @@ cleanup() {
     kill -9 "$SERVER_PID" >/dev/null 2>&1 || true
   fi
   rm -f "$WORK/es.pid"
+  bench_log_failure "$status" "$WORK"
   if [[ "${BENCH_KEEP:-0}" == "1" || "$QUERY_ONLY" == "1" ]]; then
     # Query-only reruns never delete the dir: it belongs to the original run.
     echo "[elasticsearch] kept data dir: $WORK" >&2
