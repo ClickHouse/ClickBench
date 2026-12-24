@@ -11,9 +11,9 @@ download page, `apache-doris-downloads.oss-accelerate.aliyuncs.com`.
 
 Apache Doris is not capable of loading a file larger than 100 GiB with a stream
 load: the BE refuses a request whose body is over `streaming_load_max_mb`
-(102400 by default) with `body size ... exceed limit`. The refusal comes with
-the HTTP status 200 and `"Status": "Fail"` in the answer, and `load` did not
-check the answer.
+(102400 by default) with ``body size ... exceed BE's conf
+`streaming_load_max_mb` ...``. The refusal comes with the HTTP status 200 and
+`"Status": "Fail"` in the answer, and `load` did not check the answer.
 
 The original dataset (`hits.tsv`, 75 GB) is under the limit, and `load` sends
 it in one request. The dataset of one billion rows of the
