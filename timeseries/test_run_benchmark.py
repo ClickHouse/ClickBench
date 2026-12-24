@@ -1,5 +1,6 @@
 import base64
 import gzip
+import json
 import os
 import pathlib
 import shutil
@@ -215,3 +216,30 @@ def test_user_data_is_gzipped_under_the_ec2_limit(tmp_path):
 
     b64_bytes = len(base64.b64encode(gz_path.read_bytes()))
     assert b64_bytes <= 16384, f"user-data would be {b64_bytes} base64 bytes; EC2 limit is 16384"
+
+
+def _report_failure(rendered, tmp_path):
+    """Run report_failure of the rendered cloud-init and return what it sends."""
+    start = rendered.index("report_failure() {")
+    function = rendered[start:rendered.index("\n}\n", start) + 3]
+    return subprocess.run(
+        ["bash", "-c", f'curl() {{ cat; }}\nRESULTS_URL=x\n{function}\nreport_failure 124'],
+        check=True, capture_output=True, text=True,
+    ).stdout
+
+
+def test_pull_request_run_is_tagged_and_reports_failure(tmp_path):
+    rendered = _run_benchmark(tmp_path, {"systems": "prometheus", "clickbench_pr": "4500"})
+    assert "--arg pr '4500'" in rendered
+    sent = json.loads(_report_failure(rendered, tmp_path))
+    assert len(sent.pop("run_id")) == 36
+    assert sent == {
+        "kind": "timeseries-benchmark-failure", "clickbench_pr": "4500", "systems": "prometheus",
+        "size": "L", "machine": "m7g.4xlarge", "exit_status": "124",
+    }
+
+
+def test_other_run_has_no_pull_request(tmp_path):
+    rendered = _run_benchmark(tmp_path, {"systems": "prometheus"})
+    assert "--arg pr ''" in rendered
+    assert _report_failure(rendered, tmp_path) == ""

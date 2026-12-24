@@ -35,10 +35,17 @@ trace() {
     printf 'timeseries-trace %s %s %s\n' "$(hostname)" "$(date -u +%FT%TZ)" "$*" \
         | curl -sS -m 10 "$RESULTS_URL" --data-binary @- || true
 }
+# A failed run of a pull request is reported there by tools/collect-pr-results.sh.
+report_failure() {
+    [ -n '@clickbench_pr@' ] || return 0
+    printf '{"kind":"timeseries-benchmark-failure","clickbench_pr":"%s","systems":"%s","size":"%s","machine":"%s","run_id":"%s","exit_status":"%s"}' \
+        '@clickbench_pr@' '@systems@' '@size@' '@machine@' '@run_id@' "$1" \
+        | curl -sS -m 30 "$RESULTS_URL" --data-binary @- || true
+}
 trap 'rc=$?; type bench_clock_real >/dev/null 2>&1 && bench_clock_real; {
     printf "timeseries-trace %s %s EXIT rc=%s; cloud-init log tail:\n" "$(hostname)" "$(date -u +%FT%TZ)" "$rc"
     tail -c 900000 /var/log/cloud-init-output.log 2>/dev/null
-    } | curl -sS -m 30 "$RESULTS_URL" --data-binary @- || true; live_log_stop' EXIT
+    } | curl -sS -m 30 "$RESULTS_URL" --data-binary @- || true; report_failure "$rc"; live_log_stop' EXIT
 trace "cloud-init started"
 
 # Live log: follow the output of this script from its start and insert it into
@@ -262,6 +269,7 @@ bench_clock_real || true
 systemctl enable --now chrony 2>/dev/null || true
 timedatectl set-ntp true 2>/dev/null || true
 trace "run.sh finished rc=${run_rc} after $(elapsed)s"
+[ "$run_rc" -eq 0 ] || report_failure "$run_rc"
 
 echo "Total time: $(elapsed)" | tee -a log
 
@@ -276,7 +284,8 @@ echo "Total time: $(elapsed)" | tee -a log
 git ls-files --others --modified --exclude-standard -- '*/results/*' | sort -u \
     | grep -E '^[^/]+/results/.*\.json$' | while read -r f; do
     echo "sending $f" | tee -a log
-    jq -c --arg path "$f" '. + {kind: "timeseries-benchmark", path: $path}' "$f" \
+    jq -c --arg path "$f" --arg pr '@clickbench_pr@' \
+        '. + {kind: "timeseries-benchmark", path: $path} + (if $pr == "" then {} else {clickbench_pr: $pr} end)' "$f" \
         | curl "${RESULTS_URL}" --data-binary @-
 done
 

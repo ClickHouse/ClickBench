@@ -29,6 +29,9 @@ else
     python3 -m lib.scale_size instance-type --size "$size" >/dev/null
 fi
 days="${days:=}"                    # empty: run.sh default (30)
+# The pull request that the run was launched for, if any. It is recorded in the
+# result, which tools/collect-pr-results.sh then commits to the pull request.
+clickbench_pr="${clickbench_pr:=}"
 keep="${keep:=0}"                   # 1: keep adapter data + stop instance (not terminate)
 # Comma-separated BENCH_*_VERSION=value assignments for automatic version
 # reruns. Empty: each adapter uses the pin in benchmark.sh.
@@ -111,7 +114,7 @@ sed '1{/^#!/d;}' lib/bootstrap_deps.sh > "$bootstrap_deps_tmp"
 awk -v clone_url="$clone_url" -v repo="$repo" -v branch="$branch" -v systems="$systems" \
     -v size="$size" -v days="$days" -v t="$timeout" -v keep="$keep" \
     -v adapter_versions="$adapter_versions" -v ssh_pubkey_b64="$ssh_pubkey_b64" \
-    -v run_id="$run_id" -v live_log_system="$live_log_system" -v machine="$machine" \
+    -v clickbench_pr="$clickbench_pr" -v run_id="$run_id" -v live_log_system="$live_log_system" -v machine="$machine" \
     -v bootstrap_deps_file="$bootstrap_deps_tmp" '
 BEGIN {
     while ((getline line < bootstrap_deps_file) > 0) {
@@ -134,6 +137,7 @@ BEGIN {
     gsub(/@keep@/, keep)
     gsub(/@adapter_versions@/, adapter_versions)
     gsub(/@ssh_pubkey_b64@/, ssh_pubkey_b64)
+    gsub(/@clickbench_pr@/, clickbench_pr)
     gsub(/@run_id@/, run_id)
     gsub(/@live_log_system@/, live_log_system)
     gsub(/@machine@/, machine)

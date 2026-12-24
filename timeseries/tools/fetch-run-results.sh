@@ -13,6 +13,9 @@
 #   CONNECTION_PARAMS='--user sink --host play.clickhouse.com --secure'
 #
 # SINCE_HOURS bounds the scan (default 168 = the last week).
+# PR takes the runs launched for that pull request; by default only the runs that
+# were launched for none are taken.
+# SYSTEMS_ROOT is the timeseries/ directory that has the systems, if not this one.
 # RESULT_PATH fetches only one exact result path when set.
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -22,6 +25,9 @@ CH() { clickhouse-client ${CONNECTION_PARAMS} "$@"; }
 SINCE_HOURS="${SINCE_HOURS:-168}"
 [[ "$SINCE_HOURS" =~ ^[0-9]+$ ]] || { echo "SINCE_HOURS must be a number of hours" >&2; exit 1; }
 RESULT_PATH="${RESULT_PATH:-}"
+PR="${PR:-}"
+[[ "$PR" =~ ^[0-9]*$ ]] || { echo "PR must be a number" >&2; exit 1; }
+SYSTEMS_ROOT="${SYSTEMS_ROOT:-$ROOT}"
 PATH_RE='^[A-Za-z0-9_-]+/results/[A-Za-z0-9_.-]+/[0-9]{8}/[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*\.json$'
 
 if [ -n "$RESULT_PATH" ]; then
@@ -35,6 +41,7 @@ else
         SELECT DISTINCT JSONExtractString(content, 'path') AS p
         FROM sink.data
         WHERE JSONExtractString(content, 'kind') = 'timeseries-benchmark' AND p != ''
+          AND JSONExtractString(content, 'clickbench_pr') = '${PR}'
           AND time >= now() - INTERVAL ${SINCE_HOURS} HOUR
         ORDER BY p
         FORMAT TSV")
@@ -52,7 +59,7 @@ for p in "${PATHS[@]}"; do
         echo "  SKIP $p: not a per-system result path" >&2
         continue
     fi
-    if [ ! -f "${p%%/*}/benchmark.sh" ]; then
+    if [ ! -f "${SYSTEMS_ROOT}/${p%%/*}/benchmark.sh" ]; then
         echo "  SKIP $p: unknown system '${p%%/*}'" >&2
         continue
     fi
@@ -61,6 +68,7 @@ for p in "${PATHS[@]}"; do
         SELECT argMax(content, time) FROM sink.data
         WHERE JSONExtractString(content, 'kind') = 'timeseries-benchmark'
           AND JSONExtractString(content, 'path') = '${p}'
+          AND JSONExtractString(content, 'clickbench_pr') = '${PR}'
           AND time >= now() - INTERVAL ${SINCE_HOURS} HOUR
         FORMAT TSVRaw" > tmp/sink-content.json
     # A run that died mid-query still POSTs a record; require the query block.
@@ -71,7 +79,7 @@ for p in "${PATHS[@]}"; do
     mkdir -p "$(dirname "$p")"
     # Drop the transport-only keys added by cloud-init.sh.in before writing,
     # so fetched files look like locally produced ones.
-    jq -S 'del(.kind, .path)' tmp/sink-content.json > "$p"
+    jq -S 'del(.kind, .path, .clickbench_pr)' tmp/sink-content.json > "$p"
     echo "  $p" >&2
     found=1
 done

@@ -23,26 +23,21 @@ Collecting the results back into the tree is automated. `timeseries-collect-resu
 runs hourly and on dispatch. It executes `tools/collect-new-results.sh` to fetch
 the new sink rows (`tools/fetch-run-results.sh`) and check each JSON against
 `sizes/<size>/config.json`. A file whose machine label does not match that size
-is skipped. It then runs `tools/bump-adapter-pins.py`, which raises each
-non-ClickHouse adapter's `BENCH_*_VERSION` pin in `benchmark.sh` to the version
-that result recorded, so the pin and the board do not drift apart. A pin only
-moves up, an incomplete result never moves one, and a version with anything
-but letters, digits, `.`, `_` and `-` is skipped, since the sink accepts rows
-from anyone. A file with a string that `validate-results.py` would refuse is skipped
+is skipped. A file with a string that `validate-results.py` would refuse is skipped
 (`tools/check-result-text.py`): that workflow does not run on a pull request
 opened with `GITHUB_TOKEN`.
 
 The accepted files are published in two pull requests. ClickHouse results,
-which passed the binary provenance check and raise no pin, go to the branch
+which passed the binary provenance check, go to the branch
 `auto-results/timeseries-clickhouse`, and the collector merges that pull
-request right away. All other results, with their pin bumps, go to the branch
+request right away. All other results go to the branch
 `auto-results/timeseries` in one rolling pull request that a maintainer merges
 or closes: nothing proves that a row of the sink comes from a real run, so a
-forged but well-formed result, or a pin raised to a version that does not
-exist, is caught only by the review. While that pull request is open, each run
+forged but well-formed result is caught only by the review. While that pull request is open, each run
 commits its new results on top of the branch, so nothing drops out of it as
 its sink rows age; once it is merged or closed, the next one starts from
-`main`. A run with nothing new pushes nothing. It reads the sink with the public
+`main`. The results of a run launched for a pull request are committed to that
+pull request instead. A run with nothing new pushes nothing. It reads the sink with the public
 passwordless `sink` user, which has SELECT on `sink.data`. No secrets are
 needed.
 
@@ -84,9 +79,9 @@ by the machines) and SELECT (used by the collector) on it.
    as failed.
 
 4. Cost gating: `timeseries-benchmark-manual.yml` is `workflow_dispatch`-only, so a
-   launch always requires a maintainer clicking Run. If PR-triggered runs
-   are added later, gate them behind an environment with required reviewers
-   as ClickBench's `benchmark-approval` does.
+   launch always requires a maintainer clicking Run. The runs of pull
+   requests (`benchmark-pr.yml`) wait for a reviewer of the
+   `benchmark-approval` environment.
 
 ## Automatic ClickHouse scheduler
 
@@ -153,64 +148,38 @@ concurrency group so it is not queued behind another
 The scheduler passes `size` and `systems`. Machine and disk settings stay
 on the size profile.
 
-## Automatic other-adapter scheduler
+## Version upgrades of the other systems
 
-`timeseries-benchmark-automatic-etc.yml` compares each non-ClickHouse adapter result
-for a selected size with the latest stable upstream release. A pair is
-stale when that release is newer than the `version` field on the newest
-complete board JSON (product prefix stripped). Thanos also compares the
-ingest Prometheus version in `topology.ingest`. The workflow then
-dispatches `timeseries-benchmark-manual.yml` once per stale pair, passing
-`adapter_versions` so the VM exports the target `BENCH_*_VERSION` values
-instead of the pins in `benchmark.sh`.
+`timeseries-version-upgrades.yml` runs `tools/open-version-upgrades.py` at 00:00
+UTC each Tuesday. For each product it compares the `BENCH_*_VERSION` pins in
+`benchmark.sh` with the highest stable upstream release, and opens a pull
+request that raises the pins when they are behind. A manual run can choose one
+product, or only report what it would open.
 
-The workflow runs at 00:00 UTC each Tuesday. A scheduled run has no
-inputs, so both product and size fall back to `ALL`. That covers every
-non-ClickHouse product for sizes `S` through `XXL`. It does not launch
-ClickHouse adapters.
+From there it is a pull request like any other:
 
-A manual run can keep those defaults, or set `product` to one name so the
-planner only considers that product across the selected sizes. The product
-input is `ALL`, `prometheus`, `thanos`, `victoriametrics`, `mimir`,
-`cortex`, or `elasticsearch`. `prometheus` also covers `thanos` and
-`thanos-query-frontend`, because those adapters pin Prometheus as ingest.
-`thanos` covers only the two Thanos adapters. `victoriametrics` covers
-`victoriametrics-single` and `victoriametrics-cluster`. The size input is
-`ALL`, `S`, `M`, `L`, `XL`, or `XXL`. Both defaults are `ALL`. The planner
-still dispatches one `timeseries-benchmark-manual` run per stale adapter and size.
+1. `benchmark-pr.yml` finds the changed systems and waits for an approval. Then
+   it launches one machine per system and size, on every size from `S` to `XXL`.
+   `timeseries-size:<size>` labels choose other sizes; adding one relaunches.
+2. `timeseries-collect-results.yml` commits each result to the pull request
+   within about an hour of its arrival (`tools/collect-pr-results.sh`), and
+   comments on the runs that failed, with a link to the log.
+3. A maintainer merges. Nothing retries a missing size after that, so merge when
+   all the results are in or the gap is accepted. A result that arrives after
+   the merge goes to the rolling pull request.
 
-A stale pair is held back while a `timeseries-benchmark-manual` run already covers it,
-using the same inflight window as the ClickHouse scheduler (`timeout_s`
-plus one hour).
+One pull request covers every pin of a product: the one of Prometheus also
+raises the ingest Prometheus of Thanos. Products that share a pin file are
+upgraded one at a time, since their runs would write the same result files, so
+Thanos waits while a Prometheus upgrade is open and the other way round. An open
+upgrade is not moved to a newer release; the next one is proposed after it is
+merged or closed. A release whose pull request was closed without merging is not
+proposed again: reopen it, or raise the pin by hand.
 
-A manual run can set `force` to `true`. That dispatches every selected
-pair even when the board already matches the target version, or when a
-matching `timeseries-benchmark-manual` run is already in flight. Discovery and
-`adapter_versions` still use `max(pin, latest stable)`, so a newer
-release is still selected when one exists. Scheduled Tuesday runs do not
-pass `force`. A forced planner run uses a unique concurrency group so it
-is not queued behind another `timeseries-benchmark-automatic-etc` run.
-
-The scheduler never downgrades a pin: the dispatched version is the greater
-of the pin in `benchmark.sh` and the discovered latest release.
-
-Discovery reads `repos/<owner>/<repo>/releases` and takes the highest stable
-version, not the `releases/latest` endpoint. That endpoint answers with the
-most recent release across every maintenance line, so for
-`elastic/elasticsearch` it returns 9.4.6 while 9.5.2 is current, and for a
-project that publishes several lines in one minute the answer depends on
-publication order. Drafts and prereleases are dropped, both by the GitHub flag
-and by the tag text, because a tag such as `3.2.0-rc.0` would otherwise
-outrank the `3.2.0` release it precedes.
-
-Every adapter resolves from GitHub releases, including elasticsearch. The
-Elastic artifacts API is not used: it lists staged builds whose packages exist
-only on `staging.elastic.co`, so a run dispatched against one of them fails
-when `benchmark.sh` downloads from `artifacts.elastic.co`.
-
-After a dispatched run lands, `timeseries-collect-results.yml` raises the pin in
-`benchmark.sh` to the version that ran, so a later manual `./run.sh` uses the
-same release as the board.
+The version comes from `repos/<owner>/<repo>/releases`, not from the
+`releases/latest` endpoint, which returns the most recent release of any
+maintenance line (9.5.9 of Elasticsearch after 9.6.0). Drafts, prereleases and
+tags that are not a plain version number are dropped.
 
 ## Launching without the workflow
 

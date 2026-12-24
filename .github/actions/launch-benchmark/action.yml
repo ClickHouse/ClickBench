@@ -23,6 +23,10 @@ inputs:
     description: "Dataset sizes for the JSONBench systems (json/<name>), in
       millions of documents, space-separated: one machine per size"
     default: "1 10 100 1000"
+  timeseries-sizes:
+    description: "Size profiles for the timeseries systems (timeseries/<name>),
+      space-separated: one machine per size, of the type set by the profile"
+    default: "S M L XL XXL"
   repo:
     description: "GitHub repository (owner/name) the machine will clone.
       Empty: the PR's head repository if pr is given, else ClickHouse/ClickBench."
@@ -64,21 +68,25 @@ runs:
         machines: ${{ inputs.machines }}
         json_machines: ${{ inputs.json-machines }}
         json_sizes: ${{ inputs.json-sizes }}
+        timeseries_sizes: ${{ inputs.timeseries-sizes }}
         repo: ${{ inputs.repo }}
         branch: ${{ inputs.branch }}
         timeout: ${{ inputs.timeout }}
         clickbench_pr: ${{ inputs.pr }}
         GH_TOKEN: ${{ github.token }}
       run: |
-        # json/<name> are the systems of JSONBench, launched by their own
-        # launcher, once per dataset size. The PR's head repository and
-        # branch are resolved here for them, as run-benchmark.sh does it for
-        # the main benchmark.
+        # json/<name> are the systems of JSONBench and timeseries/<name> the
+        # ones of the timeseries benchmark, launched by their own launchers,
+        # once per dataset size. The PR's head repository and branch are
+        # resolved here for them, as run-benchmark.sh does it for the main
+        # benchmark.
         main_systems=""
         json_systems=""
+        timeseries_systems=""
         for s in $systems; do
             case "$s" in
                 json/*) json_systems="$json_systems $s" ;;
+                timeseries/*) timeseries_systems="$timeseries_systems ${s#timeseries/}" ;;
                 *)      main_systems="$main_systems $s" ;;
             esac
         done
@@ -92,20 +100,30 @@ runs:
                 machine="$m" system="$s" ./run-benchmark.sh || failed="$failed $s/$m"
             done
         done
-        if [ -n "$json_systems" ]; then
-            json_repo="$repo"
-            json_branch="$branch"
-            if [ -n "$clickbench_pr" ] && { [ -z "$json_repo" ] || [ -z "$json_branch" ]; }; then
+        if [ -n "$json_systems$timeseries_systems" ]; then
+            head_repo="$repo"
+            head_branch="$branch"
+            if [ -n "$clickbench_pr" ] && { [ -z "$head_repo" ] || [ -z "$head_branch" ]; }; then
                 pr_head=$(gh api "repos/${{ github.repository }}/pulls/${clickbench_pr}")
-                json_repo=${json_repo:-$(jq -r '.head.repo.full_name' <<< "$pr_head")}
-                json_branch=${json_branch:-$(jq -r '.head.ref' <<< "$pr_head")}
+                head_repo=${head_repo:-$(jq -r '.head.repo.full_name' <<< "$pr_head")}
+                head_branch=${head_branch:-$(jq -r '.head.ref' <<< "$pr_head")}
             fi
+            head_repo="${head_repo:-ClickHouse/ClickBench}"
+            head_branch="${head_branch:-main}"
             for m in $json_machines; do
                 for s in $json_systems; do
                     for size in $json_sizes; do
-                        machine="$m" repo="${json_repo:-ClickHouse/ClickBench}" branch="${json_branch:-main}" \
+                        machine="$m" repo="$head_repo" branch="$head_branch" \
                             ./json/run-benchmark.sh "$s" "$size" || failed="$failed $s/${size}m/$m"
                     done
+                done
+            done
+            # Smallest first: the small ones are not held up by the quota that
+            # the large ones wait for.
+            for size in $timeseries_sizes; do
+                for s in $timeseries_systems; do
+                    systems="$s" size="$size" machine="" repo="$head_repo" branch="$head_branch" \
+                        ./timeseries/run-benchmark.sh || failed="$failed timeseries/$s/$size"
                 done
             done
         fi
