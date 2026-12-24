@@ -1,0 +1,21 @@
+#!/bin/bash
+set -eu
+
+# Idempotent: if already serving, do nothing.
+./check >/dev/null 2>&1 && exit 0
+
+mkdir -p influxdb3-data
+
+# See README.md for the reasons of the two non-default settings,
+# --wal-files-per-snapshot and --exec-mem-pool-size.
+nohup ./influxdb3-core/influxdb3 serve \
+    --node-id node0 \
+    --object-store file \
+    --data-dir "$PWD/influxdb3-data" \
+    --http-bind 127.0.0.1:8181 \
+    --without-auth \
+    --disable-telemetry-upload \
+    --wal-files-per-snapshot 15 \
+    --exec-mem-pool-size 60% \
+    > influxdb3.log 2>&1 &
+disown

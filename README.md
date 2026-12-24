@@ -373,7 +373,6 @@ Please help us add more systems and run the benchmarks on more types of VMs:
 - [ ] Dremio (without publishing)
 - [ ] Exasol
 - [ ] Hydrolix
-- [ ] InfluxDB
 - [ ] LocustDB
 - [ ] Manticore Search
 - [ ] MS SQL Server with Column Store Index (without publishing)
