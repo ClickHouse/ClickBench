@@ -1,0 +1,19 @@
+#!/bin/bash
+# Reads a SQL query from stdin and runs it with a fresh WCOL process over hits.parquet, on one
+# worker a core, within the machine's memory less 1 GiB (wcol's defaults).
+# Stdout: the answer, as JSON. Stderr: the runtime in fractional seconds on the last line, as
+# wcol measures it: from opening the file, through reading and parsing its footer,
+# planning and running, to the answer written. Exit non-zero on error.
+set -e
+
+query=$(cat)
+
+{ err=$(./wcol hits.parquet "$query" 2>&1 1>&3 3>&-); } 3>&1 && status=0 || status=$?
+
+if [ "$status" -ne 0 ]; then
+    printf '%s\n' "$err" >&2
+    exit "$status"
+fi
+
+# wcol reports "<ms> ms, <tasks> tasks on <workers>".
+printf '%s\n' "$err" | awk '/ ms, / { printf "%.4f\n", $1 / 1000 }' >&2
