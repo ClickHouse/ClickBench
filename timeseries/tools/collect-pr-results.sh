@@ -84,6 +84,12 @@ for pr in ${prs}; do
         note "#${pr} is not a pull request; skipped."
         continue
     fi
+    # The collectors merge some of their own pull requests without a review, so a
+    # row of the sink must not add a file to them. No run is launched for them.
+    if [[ "$(jq -r .headRefName <<< "${info}")" == auto-results/* ]]; then
+        note "#${pr} is a pull request of the collectors; skipped."
+        continue
+    fi
     case "$(jq -r .state <<< "${info}")" in
         MERGED)
             clean "${MAIN_CHECKOUT}"
