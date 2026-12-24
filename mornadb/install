@@ -1,0 +1,36 @@
+#!/bin/bash
+# Install morna-db (Linux x86-64, stripped release build with the PostgreSQL
+# wire door) and psql, then make the server's data directory: one
+# standalone database (a single node), its operator the user ./load and
+# ./query sign in as. The binary is the release asset below, checked
+# against its SHA-256 before it is used. MORNA_DB_URL and MORNA_DB_SHA256
+# (or MORNA_CLICKBENCH_URL and MORNA_CLICKBENCH_SHA256) override both
+# together, for example a file:// URL to a local copy; the digest is always
+# checked.
+set -e
+cd "$(dirname "$0")"
+: "${MORNA_DATA:=$PWD/morna-data}"
+: "${MORNA_USER:=clickbench}"
+: "${MORNA_PASSWORD:=clickbench}"
+: "${MORNA_DB_URL:=${MORNA_CLICKBENCH_URL:-https://github.com/MornaDB/ClickBench/releases/download/mornadb-0.1.0/morna-db}}"
+: "${MORNA_DB_SHA256:=${MORNA_CLICKBENCH_SHA256:-6ac82746608f0adbb28ef90f686fe814ef75bd1817bc5f757dd1d8d3a6b933ca}}"
+chmod +x wait_stopped 2>/dev/null || true
+if ! command -v psql >/dev/null; then
+    sudo apt-get update -y >/dev/null && sudo apt-get install -y postgresql-client >/dev/null
+fi
+if [ ! -x morna-db ]; then
+    curl -fsSL --retry 3 -o morna-db.tmp "$MORNA_DB_URL"
+    echo "$MORNA_DB_SHA256  morna-db.tmp" | sha256sum -c --strict
+    head -c 4 morna-db.tmp | grep -q ELF || { echo "downloaded file is not a Linux binary" >&2; exit 1; }
+    chmod +x morna-db.tmp && mv morna-db.tmp morna-db
+fi
+if [ ! -f "$MORNA_DATA/morna.conf" ]; then
+    printf '%s\n' "$MORNA_PASSWORD" > .password
+    ./morna-db install --data-dir "$MORNA_DATA" --listen 127.0.0.1 --port 8743 \
+        --username "$MORNA_USER" --password-file .password --standalone
+    rm -f .password
+fi
+./morna-db version
+sha256sum morna-db
+psql --version
+echo "MornaDB: Licensed only for benchmark validation; not for production use. Copyright (c) 2026 Morna Digital Services, LLC (A Michigan Registered Company). All rights reserved."

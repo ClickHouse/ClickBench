@@ -1,0 +1,13 @@
+#!/bin/bash
+# Load as a client: create.sql, then `COPY hits FROM 'hits.parquet'`, both
+# sent through the server's PostgreSQL door with psql (the file is read by
+# the server from its import folder, this one). The COPY returns once its
+# rows are committed (durable in the write-ahead log). No OPTIMIZE, no
+# VACUUM, no cool-down.
+set -e
+cd "$(dirname "$0")"
+export PGPASSWORD="${MORNA_PASSWORD:-clickbench}"
+sql() { psql -h 127.0.0.1 -p 5433 -U "${MORNA_USER:-clickbench}" -d default -X -q -v ON_ERROR_STOP=1 "$@"; }
+sql -f create.sql
+sql -c "COPY hits FROM '${MORNA_COPY_FILES:-hits.parquet}'"
+sync

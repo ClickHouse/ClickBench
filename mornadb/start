@@ -1,0 +1,17 @@
+#!/bin/bash
+# Start morna-db in the background: Flight SQL on 50051, the PostgreSQL wire
+# door on 5433 (plaintext, loopback only); COPY reads files in this folder.
+# Returns at once; the driver waits on ./check. There is no result cache.
+# MORNA_API_PORT (measurement only): also the HTTP API, whose /v1/profile a
+# profile build answers.
+cd "$(dirname "$0")" || exit 1
+: "${MORNA_DATA:=$PWD/morna-data}"
+if [ -f morna-db.pid ] && kill -0 "$(cat morna-db.pid)" 2>/dev/null; then
+    exit 0
+fi
+nohup ./morna-db serve --data-dir "$MORNA_DATA" \
+    --flight-port 50051 --pg-port 5433 --import-dir "${MORNA_IMPORT:-$PWD}" \
+    --max-result-rows none --max-result-bytes none \
+    ${MORNA_API_PORT:+--api-port "$MORNA_API_PORT"} \
+    >>server.log 2>&1 </dev/null &
+echo $! > morna-db.pid
