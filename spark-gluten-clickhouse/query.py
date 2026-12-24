@@ -57,7 +57,8 @@ builder = (
     .config("spark.shuffle.manager", "org.apache.spark.shuffle.sort.ColumnarShuffleManager")
     .config("spark.memory.offHeap.enabled", "true")
     .config("spark.memory.offHeap.size", f"{off_heap}m")
-    .config("spark.driver.extraJavaOptions", "-Dio.netty.tryReflectionSetAccessible=true")
+    # libch.so takes 32 KiB of TLS from every thread stack: too much for the 128 KiB process reaper.
+    .config("spark.driver.extraJavaOptions", "-Dio.netty.tryReflectionSetAccessible=true -Djdk.lang.processReaperUseDefaultStackSize=true")
 
     # ClickHouse backend
     .config("spark.gluten.sql.columnar.backend.lib", "ch")
