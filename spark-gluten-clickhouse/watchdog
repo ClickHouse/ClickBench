@@ -1,0 +1,50 @@
+#!/bin/bash
+# Usage: ./watchdog <session of the query> <seconds>
+#
+# Started by ./query. If the query is still running after <seconds>, print its
+# processes with their Java and native stacks, then kill it.
+#
+# The output goes to file descriptor 9, which benchmark.sh opens on the
+# benchmark log. The driver collects the stderr of ./query and prints it only
+# after ./query ends, so on c6a.metal, where the driver died during the dump,
+# nothing was printed.
+session=$1
+sleep "$2" 9>&-
+
+{ : >&9; } 2>/dev/null || exec 9>&2
+exec >&9 2>&1 </dev/null
+
+# The driver died from a core-dumping signal in two runs. It is bash, which ignores
+# SIGQUIT, so it was another one. Record who sends it.
+events=/sys/kernel/tracing/events/signal/signal_generate
+sudo sh -c "echo 'sig >= 3 && sig <= 11 && sig != 9 && sig != 10' >$events/filter && echo 1 >$events/enable" 9>&-
+
+echo "watchdog: no result after $2 s; processes:"
+procs=$(pgrep -s "$session")
+for p in $procs; do
+    ps -o pid=,ppid=,stat=,etimes=,nlwp=,rss=,wchan=,args= -p "$p" | cut -c1-300
+done
+
+# Each tool has a session of its own and is killed with SIGKILL by a `timeout`
+# that is its direct parent (inside sudo, which does not relay SIGKILL): a gdb
+# attached to a wedged process can ignore SIGTERM.
+for p in $procs; do
+    if [ "$(ps -o comm= -p "$p")" = java ]; then
+        echo "watchdog: Java stacks of $p:"
+        setsid -w timeout -s KILL 120 jcmd "$p" Thread.print 2>&1 9>&- | timeout -s KILL 180 python3 stacks.py
+    fi
+    echo "watchdog: native stacks of $p:"
+    sudo setsid -w timeout -s KILL 300 gdb -p "$p" -batch -nx -iex 'set auto-load off' \
+        -ex 'thread apply all bt 16' 2>/dev/null 9>&- | timeout -s KILL 360 python3 stacks.py
+done
+
+touch query_hung
+pkill -KILL -s "$session"
+
+sleep 1
+if [ -n "$BENCH_DRIVER_PID" ] && ! kill -0 "$BENCH_DRIVER_PID" 2>/dev/null; then
+    echo "watchdog: the benchmark driver $BENCH_DRIVER_PID died; signals sent to it, and the kernel log:"
+    sudo grep " pid=$BENCH_DRIVER_PID " /sys/kernel/tracing/trace | tail -n 5
+    sudo dmesg | tail -n 20
+fi
+sudo sh -c "echo 0 >$events/enable"
