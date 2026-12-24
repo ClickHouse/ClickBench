@@ -1,51 +1,114 @@
-## Disclaimer
+# MornaDB
 
-This entry runs the MornaDB server, `morna-db`, installed as a single node with
-`--standalone`. It is loaded and queried with `psql` over its PostgreSQL
-protocol port. Multi-node support is compiled into the binary but not used,
-and there is no neural code.
+[MornaDB] is a database for applications, analytics and AI, written in Rust. This
+entry runs its server, `morna-db`, as a single node, and loads and queries it
+with `psql` over the PostgreSQL wire protocol.
 
-The engine source is private. `./install` downloads a stripped Linux x86-64
-release binary and checks its SHA-256 before using it. The data is loaded
-with one `COPY hits FROM 'hits.parquet'`. No index is created, and no
-settings were tuned.
+The SQL layer plans and runs queries with [Apache DataFusion][DataFusion]
+55.2.0, including a modified copy of its `datafusion-physical-plan` crate. The
+storage engine, a grouping pushdown and several optimizer rules are MornaDB's
+own. For DataFusion by itself, see [`datafusion/`](../datafusion/).
 
-MornaDB's SQL layer plans and runs queries with
-[Apache DataFusion](https://datafusion.apache.org/). Clients reach it in two
-ways, both of which access data in the cluster and its storage engine:
+The engine is closed source. `./install` downloads a release binary; see
+[Licence](#licence) for what you may do with it. The open-source software in the
+binary and its licences are listed in [THIRD-PARTY-NOTICES.md][notices].
 
-1. **PostgreSQL wire protocol:** as `psql` does in this benchmark.
-2. **MornaWire:** MornaDB's gRPC API.
+[MornaDB]: https://github.com/MornaDB/mornadb-public
+[DataFusion]: https://datafusion.apache.org/
 
-The open-source software in the binary and its licences are listed in
-[THIRD-PARTY-NOTICES.md](https://github.com/MornaDB/ClickBench/releases/download/mornadb-0.1.0/THIRD-PARTY-NOTICES.md),
-published with the release.
-
-Besides the column data, the load keeps a summary per column for every
-stored part: the null count, the minimum and the maximum, and for integer
-columns an exact (128-bit) sum. Like zone maps, they let scans skip parts.
-An aggregate over the whole table with no filter and no grouping
-(`COUNT(*)`, `SUM`, `AVG`, `MIN`, `MAX`) is answered from these summaries
-instead of a scan; in this benchmark that is Q1, Q3, Q4 and Q7. A sum of a
-column plus a constant, `SUM(x + k)`, is rewritten as
-`SUM(x) + k * COUNT(x)`, so Q30 is answered the same way. The summaries are
-made for every table, not for this benchmark.
-
-Licensed only for benchmark validation; not for production use. Copyright (c) 2026 Morna Digital Services, LLC (A Michigan Registered Company). All rights reserved.
-
----
-
-The queries produce correct results and run to completion.
-
-Here are the steps to kick off a run via ssh session after a git clone, from
-the root of the repository:
+## Run
 
 ```
 cd mornadb
 ./benchmark.sh > log.txt 2>&1
 ```
 
-The load time, data size and startup time will be in log.txt, and the raw
-results will be in result.csv. `./make-json.sh c6a.4xlarge log.txt` turns
-them into `results/<YYYYMMDD>/c6a.4xlarge.json`, the format expected for
-files in the results folder.
+`./install` downloads the Linux x86-64 binary of release 0.1.0, checks its
+SHA-256 before using it, and installs `psql` if it is missing. The CPU needs
+AVX2.
+
+The load time, data size and startup time are in `log.txt`, and the query times
+in `result.csv`. To turn them into a result file:
+
+```
+./make-json.sh c6a.4xlarge log.txt
+```
+
+This writes `results/<YYYYMMDD>/c6a.4xlarge.json`.
+
+## Notes
+
+- **Load.** `./load` creates the table and runs one
+  `COPY hits FROM 'hits.parquet'`. It returns once the rows are committed to the
+  write-ahead log. The table has no primary key and no indexes, and there is no
+  `OPTIMIZE`, `VACUUM` or pause afterwards.
+- **Settings.** `./install` passes `--standalone`, which creates one database
+  on one node. Multi-node support is compiled into the binary but not used.
+  `./start` turns off the default limits on the size of a result
+  (`--max-result-rows none --max-result-bytes none`), so that every query
+  returns its full result. No performance setting is changed.
+- **Cold and hot runs.** The server is restarted and the page cache dropped
+  before the first try of each query. Tries 2 and 3 use the running server.
+- **Time.** The reported time is `psql`'s `\timing`: from sending the statement
+  to receiving the last row. Every try is a new connection.
+- **Column summaries.** For every stored part, the load keeps a summary of each
+  column: the null count, the minimum, the maximum, a few flags and, for integer
+  columns, an exact 128-bit sum. Scans use them to skip parts, like
+  zone maps. They also answer some aggregates without reading rows:
+  - `COUNT(*)`, `SUM`, `AVG`, `MIN` and `MAX` over a whole table, with no filter
+    and no grouping. Here that is Q1, Q3, Q4 and Q7.
+  - `SUM(x + k)`, which is rewritten as `SUM(x) + k * COUNT(x)`. Here that is
+    Q30.
+
+  The summaries are kept for every table, not only for this benchmark. Release
+  0.1.0 has no setting to turn these answers off.
+- **Caches.** There is no result cache. A plan cache, keyed by the text of the
+  statement, holds the logical plan before optimization and the schemas of the
+  tables it reads. It holds nothing computed from the data.
+
+## Queries
+
+`queries.sql` is [`datafusion/queries.sql`](../datafusion/queries.sql) without
+the quotes around identifiers, and with the date conversion written inline.
+
+`COPY` keeps the types of the Parquet file, so `EventDate` is a day number and
+`EventTime` is in epoch seconds. The DataFusion entry converts `EventDate` in a
+view; here, Q7 and Q37-Q43 use `CAST(CAST(EventDate AS INTEGER) AS DATE)`
+instead. Q43 also orders by the full `DATE_TRUNC` expression rather than by its
+alias.
+
+## Known issues
+
+- **x86-64 only.** Release 0.1.0 has no ARM build, so there are no results for
+  the `c8g` machines.
+- **Q34 and Q35 fail on `c6a.large` (4 GB) and `t3a.small` (2 GB)**, where they
+  run out of memory. Their results are `null`. The merging described below adds
+  to the shortage.
+- **`c6a.xlarge` (8 GB) is much slower than its size suggests.** The hot runs
+  add up to 360 s, against 32 s on `c6a.2xlarge`.
+- **On machines with 2 vCPUs, the server goes on merging small parts after
+  `COPY` returns.** The load closes parts early when memory is short, and this
+  merge isn't in the load time. With 16 vCPUs or more, there is no background
+  work after the load.
+- **A few queries fail in the concurrent test on some machines.** The error
+  ratio is 0.051 on `c6a.large`, 0.002 on `c6a.metal` and 0.001 on
+  `c7a.metal-48xl`. It is 0 on the others.
+
+## Licence
+
+Licensed only for benchmark validation; not for production use. Copyright (c) 2026 Morna Digital Services, LLC (A Michigan Registered Company). All rights reserved.
+
+Anyone may run the binary, examine its behaviour and publish what they find,
+including criticism. Disassembly and decompiling are not allowed. The full terms
+are in [LICENSE-BINARY.md][licence].
+
+### Third-party software
+
+The binary includes 331 open-source Rust crates, four of them modified copies:
+`datafusion-physical-plan`, `pgwire`, `raft` and `raft-proto`. See
+[THIRD-PARTY-NOTICES.md][notices] for every crate's version, licence and source,
+and for the licence texts. MornaDB's licence does not limit the rights those
+licences give you.
+
+[licence]: https://github.com/MornaDB/mornadb-public/blob/main/LICENSE-BINARY.md
+[notices]: https://github.com/MornaDB/ClickBench/releases/download/mornadb-0.1.0/THIRD-PARTY-NOTICES.md
