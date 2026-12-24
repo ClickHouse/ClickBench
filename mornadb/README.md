@@ -40,8 +40,11 @@ This writes `results/<YYYYMMDD>/c6a.4xlarge.json`.
 
 - **Load.** `./load` creates the table and runs one
   `COPY hits FROM 'hits.parquet'`. It returns once the rows are committed to the
-  write-ahead log. The table has no primary key and no indexes, and there is no
-  `OPTIMIZE`, `VACUUM` or pause afterwards.
+  write-ahead log. The table has no declared primary key and no declared
+  indexes, and there is no `OPTIMIZE`, `VACUUM` or pause afterwards. By default,
+  MornaDB gives such a table a hidden primary key, which decides which partition
+  holds a row when a database is partitioned. That doesn't apply here, because
+  this entry runs as one unpartitioned database on a single node.
 - **Settings.** `./install` passes `--standalone`, which creates one database
   on one node. Multi-node support is compiled into the binary but not used.
   `./start` turns off the default limits on the size of a result
@@ -51,20 +54,25 @@ This writes `results/<YYYYMMDD>/c6a.4xlarge.json`.
   before the first try of each query. Tries 2 and 3 use the running server.
 - **Time.** The reported time is `psql`'s `\timing`: from sending the statement
   to receiving the last row. Every try is a new connection.
-- **Column summaries.** For every stored part, the load keeps a summary of each
-  column: the null count, the minimum, the maximum, a few flags and, for integer
-  columns, an exact 128-bit sum. Scans use them to skip parts, like
-  zone maps. They also answer some aggregates without reading rows:
+- **Caches.** There is no result cache.
+  - A plan cache, keyed by the text of the statement, holds the logical plan
+    before optimization and the schemas of the tables it reads. It holds nothing
+    computed from the data.
+  - The server keeps some table data in memory between queries. Restarting it
+    clears this, so cold runs start without it.
+- **Column summaries.** The load keeps summaries of each column: the null count,
+  the minimum, the maximum, a few flags and, for integer columns, an exact
+  128-bit sum. Scans use them to skip data, like zone maps. They also answer
+  some aggregates without reading rows, including:
   - `COUNT(*)`, `SUM`, `AVG`, `MIN` and `MAX` over a whole table, with no filter
     and no grouping. Here that is Q1, Q3, Q4 and Q7.
   - `SUM(x + k)`, which is rewritten as `SUM(x) + k * COUNT(x)`. Here that is
     Q30.
 
-  The summaries are kept for every table, not only for this benchmark. Release
-  0.1.0 has no setting to turn these answers off.
-- **Caches.** There is no result cache. A plan cache, keyed by the text of the
-  statement, holds the logical plan before optimization and the schemas of the
-  tables it reads. It holds nothing computed from the data.
+  Release 0.1.0 has no setting to turn these answers off.
+- **Storage.** MornaDB's storage format is proprietary, and this README does not
+  describe it in full. It is the same for every table and not specific to this
+  benchmark.
 
 ## Queries
 
