@@ -26,7 +26,7 @@ jobs:
     # hence the state guard.
     if: >-
       github.event.pull_request.state == 'open' &&
-      (github.event.action != 'labeled' || startsWith(github.event.label.name, 'machine:') || startsWith(github.event.label.name, 'json-size:'))
+      (github.event.action != 'labeled' || startsWith(github.event.label.name, 'machine:') || startsWith(github.event.label.name, 'json-size:') || startsWith(github.event.label.name, 'timeseries-size:'))
     runs-on: ubuntu-latest
     permissions:
       pull-requests: read
@@ -34,6 +34,7 @@ jobs:
       systems: ${{ steps.changed.outputs.systems }}
       machines: ${{ steps.changed.outputs.machines }}
       json_sizes: ${{ steps.changed.outputs.json_sizes }}
+      timeseries_sizes: ${{ steps.changed.outputs.timeseries_sizes }}
     steps:
       - id: changed
         env:
@@ -49,10 +50,15 @@ jobs:
           # included and deleted ones are not.
           systems=""
           if [ -n "$HEAD_REPO" ]; then
-              # The JSONBench systems are one level deeper: json/<name>/.
+              # The JSONBench and timeseries systems are one level deeper:
+              # json/<name>/ and timeseries/<name>/. thanos-query-frontend
+              # is a wrapper of timeseries/thanos, so it changes with it.
               dirs=$(gh api "repos/$BASE_REPO/pulls/$PR_NUMBER/files" --paginate --jq '.[].filename' \
                   | grep -v -E '(^|/)results/|\.md$' \
-                  | awk -F/ '$1 == "json" && NF > 2 { print $1 "/" $2; next } NF > 1 { print $1 }' | sort -u || true)
+                  | awk -F/ '
+                      $1 == "timeseries" && $2 == "thanos" && NF > 2 { print "timeseries/thanos-query-frontend" }
+                      ($1 == "json" || $1 == "timeseries") && NF > 2 { print $1 "/" $2; next }
+                      NF > 1 { print $1 }' | sort -u || true)
               for dir in $dirs; do
                   if gh api --silent "repos/$HEAD_REPO/contents/$dir/benchmark.sh?ref=$HEAD_SHA" 2>/dev/null; then
                       systems="$systems $dir"
@@ -102,6 +108,16 @@ jobs:
           echo "JSONBench dataset sizes: $json_sizes"
           echo "json_sizes=$json_sizes" >> "$GITHUB_OUTPUT"
 
+          # The timeseries systems run once per size, each on the machine of
+          # its size profile; "timeseries-size:<size>" labels replace the
+          # default set of all sizes.
+          timeseries_sizes=$(jq -r '[.pull_request.labels[].name
+              | select(startswith("timeseries-size:")) | ltrimstr("timeseries-size:")]
+              | join(" ")' "$GITHUB_EVENT_PATH")
+          timeseries_sizes="${timeseries_sizes:-S M L XL XXL}"
+          echo "Timeseries sizes: $timeseries_sizes"
+          echo "timeseries_sizes=$timeseries_sizes" >> "$GITHUB_OUTPUT"
+
   launch:
     needs: detect
     if: needs.detect.outputs.systems != ''
@@ -120,6 +136,7 @@ jobs:
           systems: ${{ needs.detect.outputs.systems }}
           machines: ${{ needs.detect.outputs.machines }}
           json-sizes: ${{ needs.detect.outputs.json_sizes }}
+          timeseries-sizes: ${{ needs.detect.outputs.timeseries_sizes }}
           # The head repository and branch to benchmark are derived from the
           # PR number by run-benchmark.sh.
           pr: ${{ github.event.pull_request.number }}

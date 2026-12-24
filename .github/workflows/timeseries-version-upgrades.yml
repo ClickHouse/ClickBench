@@ -1,0 +1,50 @@
+name: "Timeseries: Open version upgrade pull requests"
+
+# Launches nothing itself: the pull requests are benchmarked by benchmark-pr.yml
+# after an approval, and timeseries-collect-results.yml commits the results to
+# them. ClickHouse has its own schedule, timeseries-benchmark-automatic-clickhouse.yml.
+on:
+  schedule:
+    - cron: "0 0 * * 2"
+  workflow_dispatch:
+    inputs:
+      product:
+        description: "One product, or ALL"
+        type: choice
+        default: ALL
+        options:
+          - ALL
+          - prometheus
+          - thanos
+          - victoriametrics
+          - mimir
+          - cortex
+          - elasticsearch
+      dry_run:
+        description: "Only report what would be opened"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: timeseries-version-upgrades
+
+jobs:
+  upgrade:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # The branch is pushed and the pull request opened as robot-clickhouse:
+      # a pull request opened with GITHUB_TOKEN starts no workflows, so it
+      # would never be benchmarked.
+      - uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.ROBOT_CLICKHOUSE_COMMIT_TOKEN }}
+      - env:
+          GH_TOKEN: ${{ secrets.ROBOT_CLICKHOUSE_COMMIT_TOKEN }}
+          RELEASES_TOKEN: ${{ github.token }}
+          PRODUCT: ${{ inputs.product || 'ALL' }}
+          DRY_RUN: ${{ inputs.dry_run && '1' || '' }}
+        run: python3 timeseries/tools/open-version-upgrades.py --product "$PRODUCT" ${DRY_RUN:+--dry-run}

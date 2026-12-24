@@ -14,8 +14,8 @@ on:
     - cron: '17 * * * *'
 
 permissions:
-  contents: write       # To push the results branch.
-  pull-requests: write  # To open the automated pull request.
+  contents: write       # To push the results branch and the results of PRs.
+  pull-requests: write  # To open the automated pull request and to comment.
 
 # Two overlapping runs would fetch and publish the same results twice.
 concurrency:
@@ -37,6 +37,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           token: ${{ secrets.ROBOT_CLICKHOUSE_COMMIT_TOKEN }}
+
+      # The results of a pull request are pushed to it with GITHUB_TOKEN: such
+      # a push starts no workflow, so it does not ask to benchmark it again.
+      - uses: actions/checkout@v4
+        with:
+          path: pr-checkout
 
       # Results are read out of the raw sink.data rows with
       # clickhouse-client (see tools/fetch-run-results.sh).
@@ -60,3 +66,16 @@ jobs:
         run: |
           export CONNECTION_PARAMS="--user sink --host play.clickhouse.com --secure"
           tools/collect-new-results.sh
+
+      - name: Collect the results of pull requests
+        if: ${{ !cancelled() }}
+        working-directory: pr-checkout/timeseries
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MAIN_GH_TOKEN: ${{ secrets.ROBOT_CLICKHOUSE_COMMIT_TOKEN }}
+          MAIN_CHECKOUT: ${{ github.workspace }}
+          SINCE_HOURS: ${{ inputs.since_hours || '24' }}
+          DRY_RUN: ${{ inputs.dry_run && '1' || '' }}
+        run: |
+          export CONNECTION_PARAMS="--user sink --host play.clickhouse.com --secure"
+          tools/collect-pr-results.sh

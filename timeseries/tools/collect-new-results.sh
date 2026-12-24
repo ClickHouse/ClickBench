@@ -13,14 +13,14 @@
 #   5. publish the ClickHouse results that passed step 4 on the branch
 #      auto-results/timeseries-clickhouse and merge that pull request,
 #   6. publish every other result on the branch auto-results/timeseries, in one
-#      rolling pull request that a maintainer merges, raising each adapter's
-#      pin in benchmark.sh to the version its result recorded
-#      (tools/bump-adapter-pins.py).
+#      rolling pull request that a maintainer merges.
 #
-# Only ClickHouse results merge on their own. Nothing proves that a sink row
-# comes from a real run, and a forged result of another adapter would raise a
-# pin to a version that may not exist; a ClickHouse result raises no pin and
-# its binary has passed the provenance check.
+# Only ClickHouse results merge on their own: nothing proves that a sink row
+# comes from a real run, but their binary has passed the provenance check.
+#
+# The runs launched for a pull request are not taken, unless PR=<number> asks
+# for them (see tools/collect-pr-results.sh). With PR_HEAD_BRANCH they are
+# committed to that branch, and otherwise they all go to the rolling pull request.
 #
 # While a pull request is open, each run commits on top of its branch, so a
 # result stays in it until it is merged or closed, however old its sink row.
@@ -39,6 +39,8 @@ SINCE_HOURS="${SINCE_HOURS:-24}"
 BRANCH="${BRANCH:-auto-results/timeseries}"
 TRUSTED_BRANCH="${TRUSTED_BRANCH:-auto-results/timeseries-clickhouse}"
 DRY_RUN="${DRY_RUN:-}"
+PR="${PR:-}"
+PR_HEAD_BRANCH="${PR_HEAD_BRANCH:-}"
 BOT_NAME="github-actions[bot]"
 BOT_EMAIL="41898282+github-actions[bot]@users.noreply.github.com"
 
@@ -75,6 +77,7 @@ merge_pr() {
 # request whose merge failed before.
 finish() {
     local url
+    if [ -n "${PR}" ]; then exit 0; fi
     url="$(open_pr "${TRUSTED_BRANCH}")"
     if [ -n "${url}" ]; then
         note "${url} is still open."
@@ -83,9 +86,30 @@ finish() {
     exit 0
 }
 
+worktrees=()
+cleanup() {
+    local w
+    for w in "${worktrees[@]}"; do
+        git worktree remove --force "${w}" 2>/dev/null || rm -rf "${w}"
+    done
+}
+trap cleanup EXIT
+
+PREFIX="$(git rev-parse --show-prefix)"   # "timeseries/"
+
 # --- fetch --------------------------------------------------------------------
 
-SINCE_HOURS="${SINCE_HOURS}" tools/fetch-run-results.sh
+# A pull request can add a system, so its own tree tells which ones exist.
+SYSTEMS_ROOT="${ROOT}"
+if [ -n "${PR_HEAD_BRANCH}" ]; then
+    git fetch -q --depth=1 origin "refs/heads/${PR_HEAD_BRANCH}"
+    pr_wt="$(mktemp -d)"
+    worktrees+=("${pr_wt}")
+    git worktree add -q --detach "${pr_wt}" FETCH_HEAD
+    SYSTEMS_ROOT="${pr_wt}/${PREFIX}"
+fi
+
+SINCE_HOURS="${SINCE_HOURS}" PR="${PR}" SYSTEMS_ROOT="${SYSTEMS_ROOT}" tools/fetch-run-results.sh
 
 mapfile -t changed < <(git ls-files --others --modified --exclude-standard -- '*/results/*.json' | sort -u)
 if [ "${#changed[@]}" -eq 0 ]; then
@@ -200,12 +224,13 @@ fi
 
 # --- split --------------------------------------------------------------------
 
-# A ClickHouse result has passed the provenance check and raises no pin, so it
-# can merge without a review. Every other result waits for a maintainer.
+# A ClickHouse result has passed the provenance check, so it can merge without a
+# review, unless it was measured for a pull request. Every other result waits for
+# a maintainer.
 trusted=()
 review=()
 for f in "${accepted[@]}"; do
-    case "${f}" in
+    case "${PR:+pr/}${f}" in
         clickhouse/results/*) trusted+=("${f}") ;;
         *) review+=("${f}") ;;
     esac
@@ -213,17 +238,7 @@ done
 
 # --- publish ------------------------------------------------------------------
 
-PREFIX="$(git rev-parse --show-prefix)"   # "timeseries/"
 MAIN_SHA="$(git rev-parse HEAD)"
-
-worktrees=()
-cleanup() {
-    local w
-    for w in "${worktrees[@]}"; do
-        git worktree remove --force "${w}" 2>/dev/null || rm -rf "${w}"
-    done
-}
-trap cleanup EXIT
 
 # The files of the pull request at <url> (empty for a new one) plus those of
 # the commit at HEAD of the worktree <wt>, one repo-relative path per line.
@@ -263,7 +278,7 @@ publish() {
     local branch="$1" merge="$2"
     shift 2
     local files=("$@")
-    local url base wt bumped=() runs title body f
+    local url base wt runs title body f
 
     url="$(open_pr "${branch}")"
 
@@ -292,23 +307,7 @@ publish() {
         cp -- "${f}" "${wt}/${PREFIX}${f}"
     done
 
-    if [ -z "${merge}" ]; then
-        # A scheduled run can measure a release newer than the pin in
-        # benchmark.sh, because the scheduler dispatches max(pin, latest
-        # release). A pin only moves up, so the files already on the branch
-        # need no second pass. The assignment carries the exit status, so -e
-        # aborts on a bumper failure rather than publishing results whose pin
-        # did not move.
-        local bump_out
-        bump_out="$(python3 tools/bump-adapter-pins.py --root "${wt}/${PREFIX}" "${files[@]}")"
-        mapfile -t bumped < <(printf '%s' "${bump_out}")
-        if [ "${#bumped[@]}" -gt 0 ]; then
-            note "Raised adapter pins:"
-            for f in "${bumped[@]}"; do note "- \`$f\`"; done
-        fi
-    fi
-
-    git -C "${wt}/${PREFIX}" add -- "${files[@]}" "${bumped[@]}"
+    git -C "${wt}/${PREFIX}" add -- "${files[@]}"
     if git -C "${wt}" diff --cached --quiet; then
         note "Nothing new for ${branch}."
         if [ -n "${url}" ] && [ -n "${merge}" ]; then merge_pr "${url}"; fi
@@ -342,14 +341,6 @@ sent by the machines launched by \`timeseries/run-benchmark.sh\`)."
 
 These are ClickHouse results whose binary passed \`tools/check-board-provenance.py\`, so this pull request is merged by the collector."
     else
-        local pins
-        pins=$(sed -n "s|^${PREFIX}\([^/]*/benchmark\.sh\)\$|\1|p" <<<"${all}" | sort -u)
-        if [ -n "${pins}" ]; then
-            body="${body}
-
-Raise the adapter pins to the versions these results measured:
-$(printf -- '- %s\n' ${pins})"
-        fi
         body="${body}
 
 Nothing proves that a sink row comes from a real run, so a maintainer merges this pull request. Later runs add their results on top of it."
@@ -372,6 +363,35 @@ Nothing proves that a sink row comes from a real run, so a maintainer merges thi
 
     if [ -n "${merge}" ]; then merge_pr "${url}"; fi
 }
+
+# Commit the files to the pull request that they were measured for. No force: a
+# push that races another one fails and is retried next hour.
+publish_pr() {
+    local f
+    for f in "$@"; do
+        mkdir -p "${pr_wt}/${PREFIX}$(dirname "${f}")"
+        cp -- "${f}" "${pr_wt}/${PREFIX}${f}"
+    done
+    git -C "${pr_wt}/${PREFIX}" add -- "$@"
+    if git -C "${pr_wt}" diff --cached --quiet; then
+        note "Nothing new for #${PR}."
+        return 0
+    fi
+    if [ -n "${DRY_RUN}" ]; then
+        note "DRY_RUN: would commit to #${PR}:"
+        git -C "${pr_wt}" diff --cached --stat
+        return 0
+    fi
+    git -C "${pr_wt}" -c user.name="${BOT_NAME}" -c user.email="${BOT_EMAIL}" \
+        commit -q -m "$(title_of "$(git -C "${pr_wt}" diff --cached --name-only | runs_of)")"
+    git -C "${pr_wt}" push -q origin "HEAD:refs/heads/${PR_HEAD_BRANCH}"
+    note "Committed the results to #${PR}."
+}
+
+if [ -n "${PR_HEAD_BRANCH}" ]; then
+    publish_pr "${accepted[@]}"
+    exit 0
+fi
 
 publish "${TRUSTED_BRANCH}" 1 "${trusted[@]}"
 publish "${BRANCH}" "" "${review[@]}"
