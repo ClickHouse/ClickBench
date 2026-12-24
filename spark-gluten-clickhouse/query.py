@@ -36,10 +36,9 @@ libch = os.path.abspath("libch.so")
 # (ep/build-clickhouse/src/resources/bin/gluten.sh). It uses initial-exec TLS,
 # which a lazy dlopen cannot place ("cannot allocate memory in static TLS
 # block"), and its jemalloc must replace malloc for the whole process. In
-# local[*] mode the driver is the executor, and pyspark starts its JVM with a
-# copy of os.environ, so setting it here covers the JVM (not this Python
-# process, which is already running).
-os.environ["LD_PRELOAD"] = libch
+# local[*] mode the driver is the executor. ./jvm/bin/java sets LD_PRELOAD, for
+# the Spark JVM only.
+os.environ["LIBCH_SO"] = libch
 
 builder = (
     SparkSession

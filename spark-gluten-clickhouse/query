@@ -6,8 +6,10 @@ source myenv/bin/activate
 
 # Spark runs under JDK 17; Gluten was built under JDK 8 in ./install.
 arch=$(dpkg --print-architecture)
-export JAVA_HOME="/usr/lib/jvm/java-17-openjdk-${arch}"
-export PATH="$JAVA_HOME/bin:$PATH"
+export REAL_JAVA_HOME="/usr/lib/jvm/java-17-openjdk-${arch}"
+export PATH="$REAL_JAVA_HOME/bin:$PATH"
+# ./jvm/bin/java preloads libch.so into the Spark JVM and nothing else.
+export JAVA_HOME="$PWD/jvm"
 
 # The benchmark driver has no per-query time limit, so a hung query would
 # stall the whole run until the job's limit, with nothing in the log. Kill a

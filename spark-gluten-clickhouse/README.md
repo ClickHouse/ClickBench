@@ -20,7 +20,7 @@ The CH backend is not part of Apache Gluten's release tarball — only the Velox
 ### Configuration
 
 - `spark.gluten.sql.columnar.backend.lib=ch` selects the ClickHouse backend, and `spark.gluten.sql.columnar.libpath` points to `libch.so`.
-- `libch.so` is preloaded into the JVM with `LD_PRELOAD` (set in `query.py` before the JVM starts), as Gluten's own launcher does. It needs static TLS, which a lazy `dlopen` cannot get, and its jemalloc must replace `malloc` for the whole process.
+- `libch.so` is preloaded into the Spark JVM with `LD_PRELOAD`, as Gluten's own launcher does. `./query` points `JAVA_HOME` to `./jvm`, whose `bin/java` sets `LD_PRELOAD` for the Spark JVM only, not for the shell scripts and the small launcher JVM that `spark-submit` runs first. The library needs static TLS, which a lazy `dlopen` cannot get, and its jemalloc must replace `malloc` for the whole process.
 - `spark.gluten.sql.enable.native.validation=false`: the CH backend has no native plan validator, and with validation on, every operator silently falls back to vanilla Spark. Gluten's own CH benchmarks and tests set it the same way.
 - Gluten marks `delta-spark` as `provided`, but the CH backend registers Delta Lake data sources at startup, so `delta-spark` and `delta-storage` (downloaded by the Maven build) are added to the classpath.
 - Memory: 70% of the available RAM, a quarter for the Spark heap and the rest off-heap, because the ClickHouse engine does nearly all the work off-heap and each task's memory limit is `off-heap / cores`.
