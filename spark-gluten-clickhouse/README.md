@@ -28,7 +28,7 @@ The CH backend is not part of Apache Gluten's release tarball — only the Velox
 
 ### Hangs
 
-`./query` starts `./watchdog`, which kills a query after `QUERY_TIMEOUT` seconds (600 by default); the remaining queries then fail at once. Before that, it prints the processes, the Java stacks (`jcmd`) and the native stacks (`gdb`, aggregated by `stacks.py`) directly to the benchmark log. If the benchmark driver dies meanwhile, it also prints which process sent the signal.
+The benchmark driver has no per-query time limit. `./query` kills a query after `QUERY_TIMEOUT` seconds (600 by default), printing the process tree, the Java stacks (`jcmd`) and the native stacks (`gdb`, aggregated by `stacks.py`) to stderr, and then fails the remaining queries at once.
 
 ### Links
 

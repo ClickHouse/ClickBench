@@ -5,7 +5,7 @@ Reads a `jcmd <pid> Thread.print` or `gdb -batch -ex 'thread apply all bt'`
 dump on stdin and prints each distinct stack once, with the number of threads
 that have it, most frequent first. A JVM with libch.so has hundreds of
 threads, most of them identical idle pool workers, so the raw dump is too long
-for the benchmark log. Used by ./watchdog when a query hangs.
+for the benchmark log. Used by ./query when a query hangs.
 """
 
 import collections
