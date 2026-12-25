@@ -130,6 +130,11 @@ stop_prometheus() {
 # Experiment, not for main: no queries and no result file, only diagnostics.
 EXPERIMENT_FLAGS=()
 [[ -n "${BENCH_EXPERIMENT_RELOAD_VERSION:-}" ]] && EXPERIMENT_FLAGS+=( --storage.tsdb.block-reload-interval="$BENCH_EXPERIMENT_RELOAD_VERSION" )
+LOAD_PACE_MS="${BENCH_EXPERIMENT_PACE_VERSION:-$LOAD_PACE_MS}"
+EXPERIMENT_CONFIG="$DATADIR/prometheus.yml"
+cp "$PDIR/config/prometheus.yml" "$EXPERIMENT_CONFIG"
+[[ -n "${BENCH_EXPERIMENT_GOGC_VERSION:-}" ]] && printf '\nruntime:\n  gogc: %s\n' "$BENCH_EXPERIMENT_GOGC_VERSION" >> "$EXPERIMENT_CONFIG"
+echo "[exp] flags=${EXPERIMENT_FLAGS[*]:-none} gogc=${BENCH_EXPERIMENT_GOGC_VERSION:-default} pace_ms=$LOAD_PACE_MS" >&2
 experiment_sampler() {
   local n=0 m base="http://127.0.0.1:$PORT" seen=0 total d
   while sleep 60; do
@@ -154,7 +159,7 @@ start_prometheus() {
   local ready=0 code
   echo "[prometheus] starting prometheus $VERSION (native, whole machine, size=${SIZE_LETTER:-default}, connections=$CONNS, pace_ms=$LOAD_PACE_MS, query_timeout=$QUERY_TIMEOUT, query_max_samples=$QUERY_MAX_SAMPLES)" >&2
   "$BIN" \
-    --config.file="$PDIR/config/prometheus.yml" \
+    --config.file="$EXPERIMENT_CONFIG" \
     --storage.tsdb.path="$DATADIR/tsdb" \
     --storage.tsdb.retention.time=3650d \
     --web.enable-remote-write-receiver \
