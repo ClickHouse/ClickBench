@@ -1,0 +1,18 @@
+#!/bin/bash
+# JAVA_HOME of ./query points to ./jvm, so Spark runs this script instead of java.
+#
+# spark-submit starts java twice: a small launcher that prints the command line
+# (org.apache.spark.launcher.Main), and then Spark itself. Only Spark needs
+# libch.so preloaded. With LD_PRELOAD in the environment of spark-submit,
+# libch.so and its jemalloc also went into every bash and helper process on the
+# way, and into the launcher.
+for arg in "$@"; do
+    case "$arg" in
+        org.apache.spark.launcher.Main)
+            break ;;
+        org.apache.spark.deploy.SparkSubmit)
+            export LD_PRELOAD="$LIBCH_SO"
+            break ;;
+    esac
+done
+exec "$REAL_JAVA_HOME/bin/java" "$@"
