@@ -122,6 +122,19 @@ bench_single_host_settle_max_s() {
   esac
 }
 
+# Whether Prometheus is writing a WAL checkpoint, from its /metrics on stdin.
+# The compactor writes it between the head and the block compactions, so
+# compactions_total stays flat while blocks still wait to be merged. Prometheus
+# cannot interrupt a checkpoint, so a stop waits for it as well. Every
+# checkpoint that starts ends as a WAL truncation or as a failure.
+bench_prometheus_checkpointing() {
+  awk '
+    $1 == "prometheus_tsdb_checkpoint_creations_total" { started = $2 }
+    $1 == "prometheus_tsdb_checkpoint_creations_failed_total" { ended += $2 }
+    $1 == "prometheus_tsdb_wal_truncate_duration_seconds_count" { ended += $2 }
+    END { exit !(started > ended) }'
+}
+
 # Create a run-local directory for adapter data.
 # Parent is BENCH_DATA_PARENT when set (EC2 data volume at /mnt/timeseries),
 # otherwise /var/tmp/timeseries so local runs survive /tmp cleanup on reboot.

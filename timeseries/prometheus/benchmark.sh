@@ -14,6 +14,8 @@
 #                          compaction-idle wait (default 10800)
 #   BENCH_PROM_SETTLE_QUIET_S  seconds compactions_total must stay flat to
 #                          count as idle (default 300)
+#   BENCH_PROM_START_MAX_S  startup timeout, including the WAL replay, which
+#                          can be hundreds of GiB at XL (default 7200)
 #   BENCH_PROM_STOP_MAX_S  graceful stop timeout (default 600)
 #   BENCH_SETTLE           0 to skip the post-load settle entirely
 #   BENCH_MACHINE          machine label for the results file (default: hostname)
@@ -138,7 +140,7 @@ start_prometheus() {
     --query.max-samples="$QUERY_MAX_SAMPLES" \
     > "$DATADIR/prometheus.log" 2>&1 &
   SERVER_PID=$!
-  for _ in $(seq 1 2400); do
+  for _ in $(seq 1 "$(( ${BENCH_PROM_START_MAX_S:-7200} * 2 ))"); do
     code="$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/-/ready" 2>/dev/null || true)"
     if [[ "$code" == "200" ]]; then ready=1; break; fi
     if ! kill -0 "$SERVER_PID" 2>/dev/null; then
@@ -226,18 +228,23 @@ done
 HEAD_MIN_AT_QUERY="${HEAD_MIN_MS:-}"
 
 # Second settle phase: block compaction. Prometheus has no force-compact API,
-# so wait passively until the compactor goes idle -- no block being populated
-# and the compaction counter flat for a full quiet window (the planner runs
-# every minute, so a flat counter means no runnable work remains). Shares the
-# overall SETTLE_MAX_S cap with the head drain above.
+# so wait passively until the compactor goes idle -- no block being populated,
+# no WAL checkpoint being written, and the compaction counter flat for a full
+# quiet window (the planner runs every minute, so a flat counter means no
+# runnable work remains). Shares the overall SETTLE_MAX_S cap with the head
+# drain above, except that a running checkpoint is always waited for: the
+# first query stops Prometheus, which cannot happen before it ends.
 QUIET_TARGET_S="${BENCH_PROM_SETTLE_QUIET_S:-300}"
 COMPACT_TOTAL=""
 QUIET_S=0
-while (( SETTLE_WAIT_S < SETTLE_MAX_S )); do
+CHECKPOINTING=1
+while (( SETTLE_MAX_S > 0 && (SETTLE_WAIT_S < SETTLE_MAX_S || CHECKPOINTING) )); do
   METRICS="$(curl -s "http://127.0.0.1:$PORT/metrics" 2>/dev/null)"
   POPULATING="$(awk '/^prometheus_tsdb_compaction_populating_block /{printf "%.0f", $2}' <<<"$METRICS")"
   TOTAL="$(awk '/^prometheus_tsdb_compactions_total /{printf "%.0f", $2}' <<<"$METRICS")"
-  if [[ "${POPULATING:-0}" == "0" && -n "$TOTAL" && "$TOTAL" == "$COMPACT_TOTAL" ]]; then
+  CHECKPOINTING=0
+  bench_prometheus_checkpointing <<<"$METRICS" && CHECKPOINTING=1
+  if [[ "$CHECKPOINTING" == "0" && "${POPULATING:-0}" == "0" && -n "$TOTAL" && "$TOTAL" == "$COMPACT_TOTAL" ]]; then
     QUIET_S=$(( QUIET_S + 15 ))
     if (( QUIET_S >= QUIET_TARGET_S )); then
       SETTLE_WAIT_S=$(( $(date +%s) - SETTLE_T0 ))
@@ -253,7 +260,7 @@ while (( SETTLE_WAIT_S < SETTLE_MAX_S )); do
   SETTLE_WAIT_S=$(( $(date +%s) - SETTLE_T0 ))
   if (( SETTLE_WAIT_S % 300 < 15 )); then
     bench_log_settle prometheus unknown \
-      "stage=compaction-idle compactions_total=${TOTAL:-unknown} populating=${POPULATING:-unknown} quiet_s=$QUIET_S waited_s=$SETTLE_WAIT_S"
+      "stage=compaction-idle compactions_total=${TOTAL:-unknown} populating=${POPULATING:-unknown} checkpointing=$CHECKPOINTING quiet_s=$QUIET_S waited_s=$SETTLE_WAIT_S"
   fi
 done
 if (( SETTLE_WAIT_S >= SETTLE_MAX_S )) && [[ "$SETTLE_MAX_S" -gt 0 ]]; then
@@ -312,7 +319,7 @@ res = {
         "capped": settle_capped == "1",
         "head_min_time_ms_at_query": int(head_min) if head_min else None,
         "compactions_total_at_query": int(compactions) if compactions else None,
-        "note": "post-load wait for the head to drain to steady-state span, then for block compaction to go idle (populating=0, compactions_total flat for the quiet window), before queries",
+        "note": "post-load wait for the head to drain to steady-state span, then for block compaction to go idle (populating=0, no WAL checkpoint in progress, compactions_total flat for the quiet window), before queries",
     },
     "storage_accounting": "prom_live_tsdb_dir",
     "time_shift_s": q.get("time_shift"),

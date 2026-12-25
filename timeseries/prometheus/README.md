@@ -31,9 +31,11 @@ Prometheus is the returned-value reference. The adapter raises
 do not reject suite queries that fit the benchmark host.
 
 Settle is passive. The adapter waits for the head to drain to its steady-state
-span, `prometheus_tsdb_compaction_populating_block` to reach zero, and
-`prometheus_tsdb_compactions_total` to remain unchanged for the quiet window.
-`BENCH_PROM_SETTLE_MAX_S` defaults to 10800 seconds.
+span, `prometheus_tsdb_compaction_populating_block` to reach zero, any WAL
+checkpoint to end, and `prometheus_tsdb_compactions_total` to remain unchanged
+for the quiet window. `BENCH_PROM_SETTLE_MAX_S` defaults to 10800 seconds; only
+a checkpoint that is still being written extends the wait past it, because
+Prometheus cannot stop before it ends.
 
 The true-cold lifecycle restarts Prometheus before each query. Prometheus has
 no configured query result cache. Storage is the complete live TSDB directory,
