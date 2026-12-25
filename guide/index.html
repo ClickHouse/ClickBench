@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>How to Read ClickBench Results — A Worked Example</title>
+    <meta name="description" content="Learn how ClickBench scores analytical databases. Follow two SQL queries from hot and cold runs to the heatmap, per-query ratios and geometric mean.">
+    <meta name="robots" content="max-image-preview:large">
+    <link rel="canonical" href="https://benchmark.clickhouse.com/guide/">
+    <meta property="og:type" content="article">
+    <meta property="og:site_name" content="ClickBench">
+    <meta property="og:url" content="https://benchmark.clickhouse.com/guide/">
+    <meta property="og:title" content="How to Read ClickBench Results — A Worked Example">
+    <meta property="og:description" content="Learn how ClickBench scores analytical databases. Follow two SQL queries from hot and cold runs to the heatmap, per-query ratios and geometric mean.">
+    <meta property="og:image" content="https://benchmark.clickhouse.com/social/guide.png">
+    <meta property="og:image:type" content="image/png">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="ClickBench. How to read the results, with a worked example using two SQL queries.">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="How to Read ClickBench Results — A Worked Example">
+    <meta name="twitter:description" content="Learn how ClickBench scores analytical databases. Follow two SQL queries from hot and cold runs to the heatmap, per-query ratios and geometric mean.">
+    <meta name="twitter:image" content="https://benchmark.clickhouse.com/social/guide.png">
+    <meta name="twitter:image:alt" content="ClickBench. How to read the results, with a worked example using two SQL queries.">
+    <link rel="icon" type="image/png" href="https://benchmark.clickhouse.com/favicon.png">
+    <style>
+        :root { color-scheme: light dark; }
+        body {
+            margin: 2rem auto 4rem;
+            padding: 0 5%;
+            max-width: 44rem;
+            font: 1.1rem/1.55 system-ui, sans-serif;
+            color: #142c37;
+            background: white;
+        }
+        a { color: #006ac4; text-underline-offset: 0.16em; }
+        nav a { display: inline-flex; align-items: center; gap: 0.6rem; font-weight: bold; }
+        h1, h2 { line-height: 1.18; letter-spacing: -0.03em; }
+        h1 { font-size: clamp(2rem, 6vw, 2.8rem); margin-bottom: 0; }
+        h2 { margin: 1.6em 0 0; font-size: 1.4em; }
+        code { font-size: 0.94em; }
+        table { width: 100%; text-align: left; font-variant-numeric: tabular-nums; }
+        th, td { padding: 0.45rem; }
+        td { text-align: center; border-radius: 3px; color: #122732; }
+        th[scope=col] { text-align: center; }
+        .best { background: #8ce4cf; }
+        .twice { background: #ffdc83; }
+        .fourfold { background: #ff9a79; }
+        @media (max-width: 32rem) {
+            table { font-size: 0.88rem; }
+            th, td { padding: 0.4rem 0.15rem; }
+        }
+        @media (prefers-color-scheme: dark) {
+            body { color: #e1edf1; background: #04293a; }
+            a { color: #8cf; }
+        }
+    </style>
+</head>
+<body>
+<nav><a href="../"><img src="../favicon.png" width="36" height="36" alt="">ClickBench</a></nav>
+<main>
+    <h1>How to read ClickBench results</h1>
+    <p>Two databases can each win one query and still finish with different scores. Here’s how to see why, using two of the 43 queries that ClickBench runs on nearly 100 million anonymized web analytics records.</p>
+
+    <h2>Choose the queries that matter to you</h2>
+    <p><a href="../#metric=hot&amp;queries=+1|4">Open the Hot Run comparison for Q1 and Q4</a>. Q1 counts rows that match a filter. Q4 counts distinct users. Scroll to <strong>Detailed Comparison</strong> to see the timings and use the checkboxes to change which queries count toward the score.</p>
+    <p><strong>Hot Run</strong> uses the faster of the second and third runs. Choose <strong>Cold Run</strong> to see the first run after clearing caches, including startup time when measured separately.</p>
+
+    <h2>Read the heatmap</h2>
+    <p>Suppose the two databases returned these times. The numbers are illustrative. Each row compares one query across both databases.</p>
+    <table aria-label="Example hot query times and relative scores">
+        <thead>
+            <tr><th>Query</th><th scope="col">Database A</th><th scope="col">Database B</th></tr>
+        </thead>
+        <tbody>
+            <tr><th scope="row">Q1 · Filter</th><td class="best">90 ms (×1)</td><td class="twice">190 ms (×2)</td></tr>
+            <tr><th scope="row">Q4 · Distinct users</th><td class="fourfold">390 ms (×4)</td><td class="best">90 ms (×1)</td></tr>
+        </tbody>
+    </table>
+    <p>For each query, ClickBench adds 10 ms to each time and divides by the fastest adjusted time. This reduces the influence of tiny differences on very fast queries. On Q1, Database B scores <code>(190 + 10) / (90 + 10) = 2</code>.</p>
+
+    <h2>Compare the scores</h2>
+    <p>ClickBench takes the geometric mean of the ratios. For two queries, multiply the ratios and take the square root. A scores <strong>√(1 × 4) = 2.00</strong> and B scores <strong>√(2 × 1) ≈ 1.41</strong>. Lower is better. B wins overall, but A wins if your workload only needs Q1.</p>
+    <p>The fastest time can come from a different database on each row. Changing the systems or machines in the comparison can therefore change every score. Copy the address after filtering to share the same selection.</p>
+    <p>To explore further, <a href="../playground/">try your own SQL in the playground</a> or read the <a href="https://github.com/ClickHouse/ClickBench/#limitations">benchmark limitations</a> before drawing conclusions.</p>
+</main>
+</body>
+</html>
