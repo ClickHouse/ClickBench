@@ -120,6 +120,8 @@
 #                          the prometheus adapter)
 #   BENCH_THANOS_SETTLE_QUIET_S  seconds compactions_total must stay flat to
 #                          count as idle (default 300)
+#   BENCH_PROM_WAL_COMPRESSION  0 to write the WAL of Prometheus uncompressed
+#                          (default 1; 0 at XL, same as the prometheus adapter)
 #   BENCH_THANOS_PROM_START_MAX_S  startup timeout of Prometheus, including
 #                          the WAL replay (default 7200, same as the
 #                          prometheus adapter)
@@ -172,7 +174,10 @@ SIZE_LETTER="$(bench_size_letter "$DATASET_DIR")"
 # head compaction and grow TSDB head memory past physical RAM (see
 # prometheus/benchmark.sh).
 CONNS="${BENCH_LOAD_CONNECTIONS:-$(bench_single_host_load_connections "$SIZE_LETTER")}"
-LOAD_PACE_MS="${BENCH_LOAD_PACE_MS:-$(bench_single_host_load_pace_ms "$SIZE_LETTER")}"
+LOAD_PACE_MS="${BENCH_LOAD_PACE_MS:-$(bench_prometheus_load_pace_ms "$SIZE_LETTER")}"
+WAL_COMPRESSION="${BENCH_PROM_WAL_COMPRESSION:-$(bench_prometheus_wal_compression "$SIZE_LETTER")}"
+WAL_FLAG=--storage.tsdb.wal-compression
+[[ "$WAL_COMPRESSION" == "1" ]] || WAL_FLAG=--no-storage.tsdb.wal-compression
 QUERY_TIMEOUT="${BENCH_THANOS_QUERY_TIMEOUT:-$(bench_single_host_query_timeout "$SIZE_LETTER")}"
 QUERY_MAX_SAMPLES="${BENCH_PROM_QUERY_MAX_SAMPLES:-$(bench_single_host_query_max_samples "$SIZE_LETTER")}"
 SHIFT_S="${BENCH_TIME_SHIFT_S:-0}"
@@ -363,11 +368,12 @@ wait_thanos_ready() {
 }
 
 start_thanos_topology() {
-  echo "[thanos] starting prometheus $PROM_VERSION (ingest tier, size=${SIZE_LETTER:-default}, connections=$CONNS, pace_ms=$LOAD_PACE_MS, query_timeout=$QUERY_TIMEOUT, query_max_samples=$QUERY_MAX_SAMPLES)" >&2
+  echo "[thanos] starting prometheus $PROM_VERSION (ingest tier, size=${SIZE_LETTER:-default}, connections=$CONNS, pace_ms=$LOAD_PACE_MS, wal_compression=$WAL_COMPRESSION, query_timeout=$QUERY_TIMEOUT, query_max_samples=$QUERY_MAX_SAMPLES)" >&2
   "$PROM_BIN" \
     --config.file="$PDIR/config/prometheus.yml" \
     --storage.tsdb.path="$DATADIR/tsdb" \
     --storage.tsdb.retention.time=3650d \
+    "$WAL_FLAG" \
     --web.enable-remote-write-receiver \
     --web.enable-admin-api \
     --web.listen-address="127.0.0.1:$PROM_PORT" \
@@ -546,6 +552,7 @@ res = {
     "data_size_bytes": int(tsdb_b or 0),
     "data_size_detail": {
         "tsdb_dir_bytes": int(tsdb_b or 0),
+        "wal_compression": "$WAL_COMPRESSION" == "1",
         "note": "Thanos (sidecar topology) size is the ingest Prometheus's live TSDB dir (WAL + head chunks + blocks); the sidecar adds no storage of its own and no object storage is configured.",
     },
     "topology": {

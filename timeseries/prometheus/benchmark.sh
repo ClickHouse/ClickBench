@@ -14,6 +14,8 @@
 #                          compaction-idle wait (default 10800)
 #   BENCH_PROM_SETTLE_QUIET_S  seconds compactions_total must stay flat to
 #                          count as idle (default 300)
+#   BENCH_PROM_WAL_COMPRESSION  0 to write the WAL uncompressed (default 1;
+#                          0 at XL)
 #   BENCH_PROM_START_MAX_S  startup timeout, including the WAL replay, which
 #                          can be hundreds of GiB at XL (default 7200)
 #   BENCH_PROM_STOP_MAX_S  graceful stop timeout (default 600)
@@ -47,7 +49,10 @@ SIZE_LETTER="$(bench_size_letter "$DATASET_DIR")"
 # compaction and drive the process past physical memory before the load
 # completes, without improving throughput.
 CONNS="${BENCH_LOAD_CONNECTIONS:-$(bench_single_host_load_connections "$SIZE_LETTER")}"
-LOAD_PACE_MS="${BENCH_LOAD_PACE_MS:-$(bench_single_host_load_pace_ms "$SIZE_LETTER")}"
+LOAD_PACE_MS="${BENCH_LOAD_PACE_MS:-$(bench_prometheus_load_pace_ms "$SIZE_LETTER")}"
+WAL_COMPRESSION="${BENCH_PROM_WAL_COMPRESSION:-$(bench_prometheus_wal_compression "$SIZE_LETTER")}"
+WAL_FLAG=--storage.tsdb.wal-compression
+[[ "$WAL_COMPRESSION" == "1" ]] || WAL_FLAG=--no-storage.tsdb.wal-compression
 QUERY_TIMEOUT="${BENCH_PROM_QUERY_TIMEOUT:-$(bench_single_host_query_timeout "$SIZE_LETTER")}"
 QUERY_MAX_SAMPLES="${BENCH_PROM_QUERY_MAX_SAMPLES:-$(bench_single_host_query_max_samples "$SIZE_LETTER")}"
 SHIFT_S="${BENCH_TIME_SHIFT_S:-0}"
@@ -128,11 +133,12 @@ stop_prometheus() {
 
 start_prometheus() {
   local ready=0 code
-  echo "[prometheus] starting prometheus $VERSION (native, whole machine, size=${SIZE_LETTER:-default}, connections=$CONNS, pace_ms=$LOAD_PACE_MS, query_timeout=$QUERY_TIMEOUT, query_max_samples=$QUERY_MAX_SAMPLES)" >&2
+  echo "[prometheus] starting prometheus $VERSION (native, whole machine, size=${SIZE_LETTER:-default}, connections=$CONNS, pace_ms=$LOAD_PACE_MS, wal_compression=$WAL_COMPRESSION, query_timeout=$QUERY_TIMEOUT, query_max_samples=$QUERY_MAX_SAMPLES)" >&2
   "$BIN" \
     --config.file="$PDIR/config/prometheus.yml" \
     --storage.tsdb.path="$DATADIR/tsdb" \
     --storage.tsdb.retention.time=3650d \
+    "$WAL_FLAG" \
     --web.enable-remote-write-receiver \
     --web.enable-admin-api \
     --web.listen-address="127.0.0.1:$PORT" \
@@ -307,6 +313,7 @@ res = {
     "data_size_bytes": int(tsdb_b or 0),
     "data_size_detail": {
         "tsdb_dir_bytes": int(tsdb_b or 0),
+        "wal_compression": "$WAL_COMPRESSION" == "1",
         "head_series": head.get("numSeries"),
         "head_samples": head.get("numSamples"),
         "note": "Prometheus size is the live TSDB dir (WAL + head chunks + any blocks); short loads stay in the head and are not block-compacted.",

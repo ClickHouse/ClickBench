@@ -42,6 +42,14 @@ def test_non_xxl_defaults_are_unchanged():
     assert values == ["0", "30m", "5000000000", "10800"]
 
 
+def test_prometheus_keeps_up_at_xl():
+    values = run_common(
+        'for s in L XL XXL; do '
+        'echo "$s $(bench_prometheus_load_pace_ms $s) $(bench_prometheus_wal_compression $s)"; done'
+    ).splitlines()
+    assert values == ["L 0 1", "XL 150 0", "XXL 8000 1"]
+
+
 def test_size_letter_prefers_explicit_size(tmp_path):
     manifest = tmp_path / "manifest.json"
     manifest.write_text('{"scale_size": "XL"}\n')
@@ -68,8 +76,12 @@ def test_adapters_apply_xxl_defaults():
 
     for script in (prometheus, thanos, cortex):
         assert 'bench_single_host_load_connections "$SIZE_LETTER"' in script
-        assert 'bench_single_host_load_pace_ms "$SIZE_LETTER"' in script
         assert '--pace-ms "$LOAD_PACE_MS"' in script
+    assert 'bench_single_host_load_pace_ms "$SIZE_LETTER"' in cortex
+    for script in (prometheus, thanos):
+        assert 'bench_prometheus_load_pace_ms "$SIZE_LETTER"' in script
+        assert 'bench_prometheus_wal_compression "$SIZE_LETTER"' in script
+        assert '    "$WAL_FLAG" \\\n' in script
 
     assert 'BENCH_PROM_QUERY_MAX_SAMPLES' in prometheus
     assert 'BENCH_PROM_QUERY_MAX_SAMPLES' in thanos

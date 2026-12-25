@@ -101,6 +101,25 @@ bench_single_host_load_pace_ms() {
   esac
 }
 
+# One Prometheus thread writes the blocks, collects the head and checkpoints the
+# WAL. At XL a full-speed load brings a two-hour block every 33 s, which is all
+# the time that thread needs. Once it falls behind, the head grows until the
+# memory is full. These two defaults keep it ahead: a short pause per frame, and
+# a WAL that checkpoints do not have to decompress.
+bench_prometheus_load_pace_ms() {
+  case "${1^^}" in
+    XL) echo 150 ;;
+    *) bench_single_host_load_pace_ms "$1" ;;
+  esac
+}
+
+bench_prometheus_wal_compression() {
+  case "${1^^}" in
+    XL) echo 0 ;;
+    *) echo 1 ;;
+  esac
+}
+
 bench_single_host_query_timeout() {
   case "${1^^}" in
     XXL) echo 2h ;;
