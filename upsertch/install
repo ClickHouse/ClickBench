@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")"
+
+: "${UPSERTCH_LICENSE:?Set UPSERTCH_LICENSE to your 90-day / 16-vCPU developer.lic (obtain at https://rysert.com/download/)}"
+test -r "$UPSERTCH_LICENSE"
+
+# Ensure apt index is fresh before lib/download-hits-tsv installs pigz.
+if command -v apt-get >/dev/null 2>&1 && ! command -v pigz >/dev/null 2>&1; then
+  sudo apt-get update -qq
+fi
+
+RELEASE_TAG="v26.10.1.1-20261221"
+ARCHIVE_NAME="upsertch-personal-26.10.1.1-linux-x86_64-291a4fb71ce6aeed.tar.gz"
+ARCHIVE_URL="https://github.com/rysert-llc/upsertch/releases/download/${RELEASE_TAG}/${ARCHIVE_NAME}"
+ARCHIVE_SHA256="291a4fb71ce6aeed02bfbde79b4ab1db5ed408d0817056945fbdc4b676a36419"
+
+BIN_DIR="$PWD/upsertch-bin"
+UPSERTCH_BINARY="${UPSERTCH_BINARY:-$BIN_DIR/upsertch}"
+UPSERTCH_RUN_DIR="${UPSERTCH_RUN_DIR:-$PWD/run}"
+
+if [[ ! -x "$UPSERTCH_BINARY" ]]; then
+  tmp_dir=$(mktemp -d)
+  trap 'rm -rf "$tmp_dir"' EXIT
+  curl --fail --location --retry 5 --retry-all-errors "$ARCHIVE_URL" -o "$tmp_dir/$ARCHIVE_NAME"
+  echo "$ARCHIVE_SHA256  $tmp_dir/$ARCHIVE_NAME" | sha256sum -c -
+  tar -xzf "$tmp_dir/$ARCHIVE_NAME" -C "$tmp_dir"
+  extracted_dir="$tmp_dir/upsertch-developer-26.10.1.1-linux-x86_64"
+  (cd "$extracted_dir" && sha256sum -c SHA256SUMS --quiet)
+  mkdir -p "$(dirname "$UPSERTCH_BINARY")"
+  install -m 755 "$extracted_dir/upsertch" "$UPSERTCH_BINARY"
+fi
+
+mkdir -p "$UPSERTCH_RUN_DIR/data" "$UPSERTCH_RUN_DIR/tmp" "$UPSERTCH_RUN_DIR/access"
+cat > "$UPSERTCH_RUN_DIR/config.xml" <<EOF
+<clickhouse>
+ <logger><level>warning</level><log>$UPSERTCH_RUN_DIR/server.log</log><errorlog>$UPSERTCH_RUN_DIR/server.err.log</errorlog></logger>
+ <path>$UPSERTCH_RUN_DIR/data/</path><tmp_path>$UPSERTCH_RUN_DIR/tmp/</tmp_path>
+ <listen_host>127.0.0.1</listen_host><tcp_port>19283</tcp_port>
+ <profiles><default><use_query_cache>0</use_query_cache></default></profiles>
+ <users><default><password></password><networks><ip>127.0.0.1</ip></networks><profile>default</profile><quota>default</quota></default></users>
+ <quotas><default/></quotas>
+</clickhouse>
+EOF

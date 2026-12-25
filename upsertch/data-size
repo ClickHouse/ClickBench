@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+set -euo pipefail
+UPSERTCH_BINARY="${UPSERTCH_BINARY:-$PWD/upsertch-bin/upsertch}"
+"$UPSERTCH_BINARY" client --host 127.0.0.1 --port 19283 --query 'SELECT count(), uniqExact(WatchID) FROM hits FORMAT TSV' > loaded-validation.tsv 2>/dev/null
+[[ $(cut -f1 loaded-validation.tsv) == 99997497 ]] || { echo 'Unexpected loaded row count' >&2; exit 1; }
+exec "$UPSERTCH_BINARY" client --host 127.0.0.1 --port 19283 --query "SELECT total_bytes FROM system.tables WHERE database = 'default' AND name = 'hits'" 2>/dev/null

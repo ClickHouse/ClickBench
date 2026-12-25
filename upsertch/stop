@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+set -euo pipefail
+UPSERTCH_RUN_DIR="${UPSERTCH_RUN_DIR:-$PWD/run}"
+pidfile="$UPSERTCH_RUN_DIR/server.pid"
+if [[ -f "$pidfile" ]]; then
+  pid=$(cat "$pidfile")
+  if kill -0 "$pid" 2>/dev/null; then
+    kill -TERM "$pid"
+    for _ in {1..120}; do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
+    if kill -0 "$pid" 2>/dev/null; then echo 'server did not stop' >&2; exit 1; fi
+  fi
+  rm "$pidfile"
+fi
