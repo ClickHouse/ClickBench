@@ -83,7 +83,8 @@ mkdir -p "$RESULTS_DIR"
 SERVER_PID=""
 cleanup() {
   local status=$?
-  [[ -n "$SERVER_PID" ]] && kill "$SERVER_PID" >/dev/null 2>&1 || true
+  [[ -n "${SAMPLER_PID:-}" ]] && kill "$SAMPLER_PID" 2>/dev/null || true
+  [[ -n "$SERVER_PID" ]] && kill -KILL "$SERVER_PID" >/dev/null 2>&1 || true
   [[ -n "$SERVER_PID" ]] && wait "$SERVER_PID" 2>/dev/null || true
   bench_log_failure "$status" "$DATADIR"
   if [[ "${BENCH_KEEP:-0}" == "1" || "$QUERY_ONLY" == "1" ]]; then
@@ -126,6 +127,29 @@ stop_prometheus() {
   return 1
 }
 
+# Experiment, not for main: no queries and no result file, only diagnostics.
+EXPERIMENT_FLAGS=()
+[[ -n "${BENCH_EXPERIMENT_RELOAD_VERSION:-}" ]] && EXPERIMENT_FLAGS+=( --storage.tsdb.block-reload-interval="$BENCH_EXPERIMENT_RELOAD_VERSION" )
+experiment_sampler() {
+  local n=0 m base="http://127.0.0.1:$PORT" seen=0 total d
+  while sleep 60; do
+    m="$(curl -s -m 30 "$base/metrics" || true)"
+    echo "[exp] $(awk '/^prometheus_tsdb_head_chunks /{c=$2} /^prometheus_tsdb_head_chunks_storage_size_bytes /{cb=$2/2^30} /^prometheus_tsdb_mmap_chunks_total /{mm=$2} /^prometheus_tsdb_compactions_total /{k=$2} /^prometheus_tsdb_head_min_time_seconds /{a=$2} /^prometheus_tsdb_head_max_time_seconds /{b=$2} /^go_memstats_heap_inuse_bytes /{h=$2/2^30} /^go_memstats_next_gc_bytes /{ng=$2/2^30} /^process_cpu_seconds_total /{u=$2} /^process_resident_memory_bytes /{rs=$2/2^30} /^go_gc_duration_seconds_count /{g=$2} /^prometheus_tsdb_checkpoint_creations_total /{cp=$2} /^prometheus_tsdb_out_of_order_samples_appended_total/{o+=$2} END{printf "head_h=%.1f chunks=%d chunks_gib=%.1f mmapped=%d compactions=%d checkpoints=%d heap=%.1f next_gc=%.1f rss=%.1f gcs=%d cpu_s=%d ooo=%d",(b-a)/3600,c,cb,mm,k,cp,h,ng,rs,g,u,o}' <<<"$m") $(awk '/^MemAvailable/{printf "avail_gib=%.1f ",$2/2^20} /^Cached/{printf "cached_gib=%.1f ",$2/2^20} /^SwapFree/{printf "swapfree_gib=%.1f",$2/2^20}' /proc/meminfo) disk=$(awk '/nvme[0-9]n1 /{printf "%s:r%dG/w%dG ",$3,$6/2^21,$10/2^21}' /proc/diskstats)" >&2
+    total="$(grep -cE 'block completed|Head GC completed|WAL checkpoint complete|Creating checkpoint|level=(WARN|ERROR)' "$DATADIR/prometheus.log" || true)"
+    if (( total > seen )); then
+      grep -E 'block completed|Head GC completed|WAL checkpoint complete|Creating checkpoint|level=(WARN|ERROR)' "$DATADIR/prometheus.log" | tail -n "$(( total - seen < 20 ? total - seen : 20 ))" | cut -c1-230 | sed 's/^/[exp-log] /' >&2
+      seen=$total
+    fi
+    n=$((n + 1))
+    if (( n % 15 == 10 )); then
+      for d in "profile?seconds=20" "heap"; do
+        curl -s -m 60 -o "$DATADIR/exp.pb.gz" "$base/debug/pprof/$d" || continue
+        echo "[exp-prof] $d" >&2
+        go tool pprof -top -cum -nodecount=45 "$BIN" "$DATADIR/exp.pb.gz" 2>&1 | cut -c1-170 | sed 's/^/[exp-prof] /' >&2 || true
+      done
+    fi
+  done
+}
 start_prometheus() {
   local ready=0 code
   echo "[prometheus] starting prometheus $VERSION (native, whole machine, size=${SIZE_LETTER:-default}, connections=$CONNS, pace_ms=$LOAD_PACE_MS, query_timeout=$QUERY_TIMEOUT, query_max_samples=$QUERY_MAX_SAMPLES)" >&2
@@ -138,6 +162,7 @@ start_prometheus() {
     --web.listen-address="127.0.0.1:$PORT" \
     --query.timeout="$QUERY_TIMEOUT" \
     --query.max-samples="$QUERY_MAX_SAMPLES" \
+    ${EXPERIMENT_FLAGS[@]+"${EXPERIMENT_FLAGS[@]}"} \
     > "$DATADIR/prometheus.log" 2>&1 &
   SERVER_PID=$!
   for _ in $(seq 1 "$(( ${BENCH_PROM_START_MAX_S:-7200} * 2 ))"); do
@@ -158,6 +183,8 @@ start_prometheus() {
 }
 
 start_prometheus
+experiment_sampler &
+SAMPLER_PID=$!
 
 LOAD_JSON="$DATADIR/load.json"
 if [[ "$QUERY_ONLY" == "1" ]]; then
@@ -273,7 +300,15 @@ TSDB_BYTES="$(du -sb "$DATADIR/tsdb" 2>/dev/null | awk '{print $1}')"
 [[ -z "$TSDB_BYTES" ]] && TSDB_BYTES=0
 TSDB_STATUS="$(curl -s "http://127.0.0.1:$PORT/api/v1/status/tsdb" 2>/dev/null || echo '{}')"
 
-echo "[prometheus] running queries" >&2
+kill "$SAMPLER_PID" 2>/dev/null || true
+grep -E 'WAL checkpoint|WAL segments' "$DATADIR/prometheus.log" | tail -5 >&2 || true
+echo "[exp] wal_gib=$(du -s -BG "$DATADIR/tsdb/wal" | cut -f1) head_chunks_gib=$(du -s -BG "$DATADIR/tsdb/chunks_head" | cut -f1) tsdb_bytes=$TSDB_BYTES" >&2
+for _ in 1 2; do
+  t0=$(date +%s); BENCH_PROM_STOP_MAX_S=3600 stop_prometheus; t1=$(date +%s); start_prometheus; t2=$(date +%s)
+  echo "[exp] stop_s=$((t1 - t0)) start_s=$((t2 - t1))" >&2
+done
+echo "[exp] done" >&2
+exit 0
 Q_JSON="$DATADIR/prom_queries.json"
 echo "Prometheus:"
 bench_run_true_cold_queries \
