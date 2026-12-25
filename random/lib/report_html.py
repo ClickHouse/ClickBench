@@ -95,13 +95,11 @@ PAGE = r"""<!DOCTYPE html>
 <meta name="color-scheme" content="light dark">
 <script>
     // Apply the theme before the first paint, without waiting for the benchmark data.
-    {
-        let theme;
-        try { theme = localStorage.getItem("theme"); } catch {}
-        if (theme != "light" && theme != "dark")
-            theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-        document.documentElement.dataset.theme = theme;
-    }
+    const systemTheme = matchMedia("(prefers-color-scheme: dark)");
+    let savedTheme;
+    try { savedTheme = localStorage.getItem("theme"); } catch {}
+    if (savedTheme != "light" && savedTheme != "dark") savedTheme = null;
+    document.documentElement.dataset.theme = savedTheme ?? (systemTheme.matches ? "dark" : "light");
 </script>
 <title>Randomized ClickBench: __TITLE__</title>
 <style>
@@ -170,7 +168,10 @@ th { padding-bottom: 0.5rem; }
 #details td.details-query { text-align: left; position: sticky; left: 0; background-color: var(--background-color); }
 .shadow:hover { box-shadow: 0 0 1rem var(--shadow-color); position: relative; }
 #tip { position: fixed; pointer-events: none; display: none; background-color: var(--tooltip-background-color); color: var(--tooltip-text-color); box-shadow: 0 0 1rem var(--shadow-color); padding: 0.5rem 0.75rem; border-radius: 0.5rem; z-index: 2; max-width: 40rem; font-size: 90%; white-space: pre-wrap; font-family: monospace; }
-.theme-switch { position: absolute; top: 1rem; right: 3%; z-index: 1; }
+#theme { float: right; position: relative; z-index: 1; font: inherit; width: 2rem; height: 2rem; padding: 0; border: none;
+  background: none; color: inherit; cursor: pointer; user-select: none; }
+#theme:focus-visible { outline: 2px solid var(--link-color); outline-offset: 2px; }
+[data-theme="light"] #toggle-light, [data-theme="dark"] #toggle-dark { display: none; }
 .query-block { padding: 0.5rem 0; border-top: 1px solid var(--highlight-color); }
 .query-block h3 { margin: 0.5rem 0; }
 pre { background: var(--code-background); padding: 0.5rem; border-radius: 0.5rem; white-space: pre-wrap; word-break: break-word; max-height: 20rem; overflow: auto; }
@@ -203,7 +204,7 @@ footer { padding: 2rem 0; }
 </style>
 </head>
 <body>
-<div class="theme-switch"><a class="selector" id="toggle-light">Light</a><a class="selector" id="toggle-dark">Dark</a></div>
+<button type="button" id="theme" title="Switch the color theme" aria-label="Switch the color theme"><span id="toggle-dark">🌘</span><span id="toggle-light">☀️</span></button>
 <div class="stick-left">
 <h1>Randomized ClickBench</h1>
 <p class="intro" id="intro"></p>
@@ -499,13 +500,20 @@ function renderProduction() {
 }
 renderProduction();
 
-function setTheme(theme) {
+if (!savedTheme) {
+    systemTheme.onchange = e => {
+        document.documentElement.dataset.theme = e.matches ? "dark" : "light";
+        render();
+    };
+}
+
+document.getElementById("theme").addEventListener("click", () => {
+    systemTheme.onchange = null;
+    const theme = document.documentElement.dataset.theme == "dark" ? "light" : "dark";
     document.documentElement.dataset.theme = theme;
     try { localStorage.setItem("theme", theme); } catch {}
     render();
-}
-document.getElementById("toggle-light").addEventListener("click", () => setTheme("light"));
-document.getElementById("toggle-dark").addEventListener("click", () => setTheme("dark"));
+});
 render();
 </script>
 </body>

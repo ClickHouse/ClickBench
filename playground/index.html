@@ -3,6 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<script>
+    const systemTheme = matchMedia('(prefers-color-scheme: dark)');
+    let savedTheme;
+    try { savedTheme = localStorage.getItem('theme'); } catch {}
+    if (savedTheme != 'light' && savedTheme != 'dark') savedTheme = null;
+    document.documentElement.dataset.theme = savedTheme ?? (systemTheme.matches ? 'dark' : 'light');
+</script>
 <title>ClickBench Playground — Run SQL Across Databases</title>
 <meta name="description" content="Run your own SQL on the ClickBench dataset in your browser. Choose multiple database systems to compare their results and execution times side by side.">
 <meta name="robots" content="max-image-preview:large">
@@ -23,10 +31,11 @@
 <meta name="twitter:image" content="https://benchmark.clickhouse.com/social/playground.png">
 <meta name="twitter:image:alt" content="Playground. Run your own SQL on the ClickBench data across multiple databases.">
 <link rel="icon" type="image/png" href="https://benchmark.clickhouse.com/favicon.png">
-<link rel="stylesheet" href="style.css?v=30">
+<link rel="stylesheet" href="style.css?v=31">
 </head>
 <body>
 <header>
+    <button type="button" id="theme" title="Switch the color theme" aria-label="Switch the color theme"><span id="toggle-dark">🌘</span><span id="toggle-light">☀️</span></button>
     <div class="title-row">
         <h1>ClickBench Playground <span class="muted">&mdash; run SQL against 110+ databases</span></h1>
         <a class="github-stars" href="https://github.com/ClickHouse/ClickBench/" target="_blank" rel="noopener noreferrer" aria-label="Star ClickBench on GitHub" title="Star ClickBench on GitHub">
@@ -91,6 +100,20 @@
     </div>
 </main>
 
+<script>
+if (!savedTheme) {
+    systemTheme.onchange = e => {
+        document.documentElement.dataset.theme = e.matches ? 'dark' : 'light';
+    };
+}
+
+document.getElementById('theme').addEventListener('click', () => {
+    systemTheme.onchange = null;
+    const theme = document.documentElement.dataset.theme == 'dark' ? 'light' : 'dark';
+    document.documentElement.dataset.theme = theme;
+    try { localStorage.setItem('theme', theme); } catch {}
+});
+</script>
 <script src="app.js?v=42"></script>
 <script>
 (function () {
