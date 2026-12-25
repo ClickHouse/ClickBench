@@ -10,8 +10,8 @@
 ## What the engine stores at load
 Each immutable Format v2 part stores column data in 8,192-row granules along with the following per-part metadata built during `load`:
 - **Primary key index (`primary.idx`):** First sort-key tuple per 8,192-row granule for binary-search range pruning on `(CounterID, EventDate, UserID, EventTime, WatchID)`.
-- **Per-granule zone maps (`.mm`, `.lmm`):** Min, max, null count, and numeric sum per 8,192-row granule, plus string byte/char length min/max/sum per granule for wide string columns.
-- **Column encodings:** Plain/Zstd/LZ4, Frame-of-Reference / delta / bitpack, RLE, and sorted block-compressed dictionaries (`LDK4` for strings, `IDK1` for integers) with per-code granule spans (`[first_granule, last_granule]`) for granule pruning.
+- **Per-granule zone maps (`.mm`, `.lmm`):** Min, max, null count, and numeric sum per 8,192-row granule, plus string byte/char length min/max/sum per granule for wide string columns (used to answer ungrouped zone-map aggregates and, in Q28, to sum string lengths directly for granules that contain a single `CounterID`).
+- **Column encodings:** Plain/Zstd/LZ4, Frame-of-Reference / delta / bitpack, RLE, and sorted block-compressed dictionaries (`LDK4` for strings, `IDK1` for integers) with per-code granule spans (`[first_granule, last_granule]`) for granule pruning. Unfiltered `COUNT(DISTINCT col)` on a dictionary-encoded column (Q5, Q6) reads the dictionary cardinality without scanning rows.
 - **Token index (`.tidx`):** Trigram inverted index over blocked string dictionaries for substring `LIKE '%...%'` pruning.
 - **Per-dictionary-value row counts (`lamina.dict_code_counts = off`):** Disabled in this entry. No per-code row counts, `top_codes` summaries, or block count/length summaries are written at load or read at query time.
 - **No cross-query result cache:** Only decompressed Format v2 storage blocks are cached in the in-memory block cache (cleared on PostgreSQL restart before every cold run).
