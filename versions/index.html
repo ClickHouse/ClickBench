@@ -3,6 +3,17 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
+    <script>
+        // Apply the theme before the first paint, without waiting for the benchmark data.
+        {
+            let theme;
+            try { theme = localStorage.getItem('theme'); } catch {}
+            if (theme != 'light' && theme != 'dark')
+                theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+            document.documentElement.dataset.theme = theme;
+        }
+    </script>
     <title>ClickHouse Performance Across Versions — ClickBench</title>
     <meta name="description" content="Track how ClickHouse performance changes across releases on the same hardware. Compare individual SQL queries, data loading and storage across datasets.">
     <meta name="robots" content="max-image-preview:large">
@@ -30,6 +41,7 @@
 
     <style>
         :root {
+            color-scheme: light;
             --color: black;
             --title-color: black;
             --background-color: white;
@@ -60,6 +72,7 @@
         }
 
         [data-theme="dark"] {
+            color-scheme: dark;
             --color: #CCC;
             --title-color: white;
             --background-color: #04293A;
@@ -601,28 +614,14 @@ let selectors = {
     "queries": [],
 };
 
-let theme = 'light';
-
-function setTheme(new_theme) {
-    theme = new_theme;
-    document.documentElement.setAttribute('data-theme', theme);
-    window.localStorage.setItem('theme', theme);
+function setTheme(theme) {
+    document.documentElement.dataset.theme = theme;
+    try { localStorage.setItem('theme', theme); } catch {}
     render();
 }
 
 document.getElementById('toggle-light').addEventListener('click', e => setTheme('light'));
 document.getElementById('toggle-dark').addEventListener('click', e => setTheme('dark'));
-
-/// Initial theme: an explicit stored choice wins; otherwise follow the OS preference.
-/// Set the attribute directly here (no render() — the initial render runs at the end).
-let stored_theme = window.localStorage.getItem('theme');
-if (!stored_theme && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
-    stored_theme = 'dark';
-}
-if (stored_theme) {
-    theme = stored_theme;
-    document.documentElement.setAttribute('data-theme', theme);
-}
 
 /// Selectors
 

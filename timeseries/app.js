@@ -27,7 +27,7 @@
     metric: "cold",
     horizons: {},
     systems: {},
-    theme: "dark",
+    theme: document.documentElement.dataset.theme,
   };
 
   function $(id) {
@@ -198,9 +198,8 @@
   }
 
   function applyTheme() {
-    document.documentElement.setAttribute("data-theme", state.theme === "light" ? "light" : "dark");
+    document.documentElement.dataset.theme = state.theme;
     var btn = $("theme-toggle");
-    btn.textContent = state.theme === "light" ? "☾" : "☀";
     btn.setAttribute("aria-label", state.theme === "light" ? "Use dark theme" : "Use light theme");
     btn.setAttribute("aria-pressed", state.theme === "light" ? "true" : "false");
     try {
@@ -679,12 +678,7 @@
   }
 
   function boot() {
-    var stored = null;
-    try {
-      stored = localStorage.getItem(THEME_KEY);
-    } catch (e) {}
     var hash = parseHash();
-    state.theme = hash.theme === "light" || stored === "light" ? "light" : "dark";
     if (hash.metric) {
       var known = METRICS.some(function (m) {
         return m.id === hash.metric;

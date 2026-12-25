@@ -92,10 +92,22 @@ PAGE = r"""<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<script>
+    // Apply the theme before the first paint, without waiting for the benchmark data.
+    {
+        let theme;
+        try { theme = localStorage.getItem("theme"); } catch {}
+        if (theme != "light" && theme != "dark")
+            theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+        document.documentElement.dataset.theme = theme;
+    }
+</script>
 <title>Randomized ClickBench: __TITLE__</title>
 <style>
 /* The style of the ClickBench page (index.html). */
 :root {
+    color-scheme: light;
     --color: black; --title-color: black; --background-color: white;
     --link-color: #08F; --link-hover-color: #F40;
     --selector-text-color: black; --selector-active-text-color: black;
@@ -112,6 +124,7 @@ PAGE = r"""<!DOCTYPE html>
     --rule-color: #DDD;
 }
 [data-theme="dark"] {
+    color-scheme: dark;
     --color: #CCC; --title-color: white; --background-color: #04293A;
     --link-color: #8CF; --link-hover-color: #FFF;
     --selector-text-color: white; --selector-background-color: #444;
@@ -157,7 +170,7 @@ th { padding-bottom: 0.5rem; }
 #details td.details-query { text-align: left; position: sticky; left: 0; background-color: var(--background-color); }
 .shadow:hover { box-shadow: 0 0 1rem var(--shadow-color); position: relative; }
 #tip { position: fixed; pointer-events: none; display: none; background-color: var(--tooltip-background-color); color: var(--tooltip-text-color); box-shadow: 0 0 1rem var(--shadow-color); padding: 0.5rem 0.75rem; border-radius: 0.5rem; z-index: 2; max-width: 40rem; font-size: 90%; white-space: pre-wrap; font-family: monospace; }
-.theme-switch { position: absolute; top: 1rem; right: 3%; }
+.theme-switch { position: absolute; top: 1rem; right: 3%; z-index: 1; }
 .query-block { padding: 0.5rem 0; border-top: 1px solid var(--highlight-color); }
 .query-block h3 { margin: 0.5rem 0; }
 pre { background: var(--code-background); padding: 0.5rem; border-radius: 0.5rem; white-space: pre-wrap; word-break: break-word; max-height: 20rem; overflow: auto; }
@@ -486,11 +499,13 @@ function renderProduction() {
 }
 renderProduction();
 
-let theme = window.localStorage.getItem("theme") || (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
-function setTheme(t) { theme = t; document.documentElement.setAttribute("data-theme", t); window.localStorage.setItem("theme", t); render(); }
+function setTheme(theme) {
+    document.documentElement.dataset.theme = theme;
+    try { localStorage.setItem("theme", theme); } catch {}
+    render();
+}
 document.getElementById("toggle-light").addEventListener("click", () => setTheme("light"));
 document.getElementById("toggle-dark").addEventListener("click", () => setTheme("dark"));
-document.documentElement.setAttribute("data-theme", theme);
 render();
 </script>
 </body>

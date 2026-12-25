@@ -13,7 +13,7 @@
     dataPath: "",
     metric: "cold",
     horizons: {},
-    theme: "dark",
+    theme: document.documentElement.dataset.theme,
   };
 
   function $(id) {
@@ -130,9 +130,8 @@
   }
 
   function applyTheme() {
-    document.documentElement.setAttribute("data-theme", state.theme === "light" ? "light" : "dark");
+    document.documentElement.dataset.theme = state.theme;
     var button = $("theme-toggle");
-    button.textContent = state.theme === "light" ? "☾" : "☀";
     button.setAttribute("aria-label", state.theme === "light" ? "Use dark theme" : "Use light theme");
     button.setAttribute("aria-pressed", state.theme === "light" ? "true" : "false");
     try {
@@ -349,11 +348,6 @@
 
   function boot() {
     var hash = parseHash();
-    var stored = null;
-    try {
-      stored = localStorage.getItem(THEME_KEY);
-    } catch (error) {}
-    state.theme = hash.theme === "light" || stored === "light" ? "light" : "dark";
     state.metric = hash.metric === "warm" ? "warm" : "cold";
     state.dataPath = hash.data || "";
     applyTheme();

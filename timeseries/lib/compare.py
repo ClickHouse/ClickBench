@@ -1070,9 +1070,13 @@ def write_sizes_catalog(results_dir):
 
 def render_size_redirect(size):
     dest = f"../index.html#size={html.escape(str(size), quote=True)}"
+    # Match the board while the browser waits for the redirect target.
     return (
-        "<!doctype html><html><head><meta charset='utf-8'>"
+        "<!doctype html><html class='dark'><head><meta charset='utf-8'>"
         f"<meta http-equiv='refresh' content='0;url={dest}'>"
+        "<style>.dark { color-scheme: dark; background: #04293a; }</style>"
+        "<script>try { if (localStorage.getItem('clockbench-theme') === 'light') "
+        "document.documentElement.classList.remove('dark'); } catch {}</script>"
         f"<title>ClickBench timeseries ({html.escape(str(size))})</title>"
         f"</head><body><p>Open the <a href='{dest}'>results board</a> "
         f"for size {html.escape(str(size))}.</p></body></html>\n"
