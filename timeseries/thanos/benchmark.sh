@@ -173,6 +173,11 @@ SIZE_LETTER="$(bench_size_letter "$DATASET_DIR")"
 # prometheus/benchmark.sh).
 CONNS="${BENCH_LOAD_CONNECTIONS:-$(bench_single_host_load_connections "$SIZE_LETTER")}"
 LOAD_PACE_MS="${BENCH_LOAD_PACE_MS:-$(bench_single_host_load_pace_ms "$SIZE_LETTER")}"
+# Experiment, not for main: no queries and no result file.
+LOAD_PACE_MS="${BENCH_EXPERIMENT_PACE_VERSION:-$LOAD_PACE_MS}"
+EXPERIMENT_FLAGS=()
+[[ -n "${BENCH_EXPERIMENT_NOWALCOMPRESSION_VERSION:-}" ]] && EXPERIMENT_FLAGS+=( --no-storage.tsdb.wal-compression )
+echo "[exp] flags=${EXPERIMENT_FLAGS[*]:-none} pace_ms=$LOAD_PACE_MS" >&2
 QUERY_TIMEOUT="${BENCH_THANOS_QUERY_TIMEOUT:-$(bench_single_host_query_timeout "$SIZE_LETTER")}"
 QUERY_MAX_SAMPLES="${BENCH_PROM_QUERY_MAX_SAMPLES:-$(bench_single_host_query_max_samples "$SIZE_LETTER")}"
 SHIFT_S="${BENCH_TIME_SHIFT_S:-0}"
@@ -373,6 +378,7 @@ start_thanos_topology() {
     --web.listen-address="127.0.0.1:$PROM_PORT" \
     --query.timeout="$QUERY_TIMEOUT" \
     --query.max-samples="$QUERY_MAX_SAMPLES" \
+    ${EXPERIMENT_FLAGS[@]+"${EXPERIMENT_FLAGS[@]}"} \
     > "$DATADIR/prometheus.log" 2>&1 &
   PROM_PID=$!
   wait_thanos_ready prometheus "$PROM_PORT" "$PROM_PID" "$DATADIR/prometheus.log" \
@@ -506,6 +512,10 @@ COMPACTIONS_AT_QUERY="${COMPACT_TOTAL:-}"
 
 TSDB_BYTES="$(du -sb "$DATADIR/tsdb" 2>/dev/null | awk '{print $1}')"
 [[ -z "$TSDB_BYTES" ]] && TSDB_BYTES=0
+grep -cE 'WAL checkpoint complete' "$DATADIR/prometheus.log" >&2 || true
+echo "[exp] wal_gib=$(du -s -BG "$DATADIR/tsdb/wal" | cut -f1) tsdb_bytes=$TSDB_BYTES" >&2
+echo "[exp] done" >&2
+exit 0
 
 if [[ "$FRONTEND" == "1" ]]; then
   echo "[thanos] running queries (query-frontend :$FRONTEND_PORT -> query :$QUERY_PORT -> sidecar StoreAPI)" >&2
