@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-const maxFrameSkew = 8
+const maxFrameSkew = 4 // experiment, not for main
 
 // errShardAborted is the sentinel a shard records when it stops because
 // another shard already failed. Aggregation prefers a real shard error over
