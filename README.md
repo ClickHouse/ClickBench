@@ -2,6 +2,8 @@
 
 https://benchmark.clickhouse.com/
 
+[How to read the results](https://benchmark.clickhouse.com/guide/) · [Try your own SQL](https://benchmark.clickhouse.com/playground/)
+
 Discussion on Hackernews: https://news.ycombinator.com/item?id=32084571
 
 ## Overview
