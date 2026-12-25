@@ -131,9 +131,6 @@
 
   function applyTheme() {
     document.documentElement.dataset.theme = state.theme;
-    var button = $("theme-toggle");
-    button.setAttribute("aria-label", state.theme === "light" ? "Use dark theme" : "Use light theme");
-    button.setAttribute("aria-pressed", state.theme === "light" ? "true" : "false");
     try {
       localStorage.setItem(THEME_KEY, state.theme);
     } catch (error) {}
@@ -351,7 +348,7 @@
     state.metric = hash.metric === "warm" ? "warm" : "cold";
     state.dataPath = hash.data || "";
     applyTheme();
-    $("theme-toggle").addEventListener("click", function () {
+    $("theme").addEventListener("click", function () {
       state.theme = state.theme === "light" ? "dark" : "light";
       applyTheme();
       writeHash();

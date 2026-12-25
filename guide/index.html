@@ -4,6 +4,13 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="color-scheme" content="light dark">
+    <script>
+        const systemTheme = matchMedia('(prefers-color-scheme: dark)');
+        let savedTheme;
+        try { savedTheme = localStorage.getItem('theme'); } catch {}
+        if (savedTheme != 'light' && savedTheme != 'dark') savedTheme = null;
+        document.documentElement.dataset.theme = savedTheme ?? (systemTheme.matches ? 'dark' : 'light');
+    </script>
     <title>How to Read ClickBench Results — A Worked Example</title>
     <meta name="description" content="Learn how ClickBench scores analytical databases. Follow two SQL queries from hot and cold runs to the heatmap, per-query ratios and geometric mean.">
     <meta name="robots" content="max-image-preview:large">
@@ -25,16 +32,23 @@
     <meta name="twitter:image:alt" content="ClickBench. How to read the results, with a worked example using two SQL queries.">
     <link rel="icon" type="image/png" href="https://benchmark.clickhouse.com/favicon.png">
     <style>
-        :root { color-scheme: light dark; }
+        :root { color-scheme: light dark; --link: light-dark(#006ac4, #8cf); }
+        [data-theme="light"] { color-scheme: light; }
+        [data-theme="dark"] { color-scheme: dark; }
+        :root:not([data-theme]) #theme { display: none; }
+        #theme { float: right; font: inherit; width: 2rem; height: 2rem; padding: 0; border: none;
+          background: none; color: inherit; cursor: pointer; user-select: none; }
+        #theme:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+        [data-theme="light"] #toggle-light, [data-theme="dark"] #toggle-dark { display: none; }
         body {
             margin: 2rem auto 4rem;
             padding: 0 5%;
             max-width: 44rem;
             font: 1.1rem/1.55 system-ui, sans-serif;
-            color: #142c37;
-            background: white;
+            color: light-dark(#142c37, #e1edf1);
+            background: light-dark(white, #04293a);
         }
-        a { color: #006ac4; text-underline-offset: 0.16em; }
+        a { color: var(--link); text-underline-offset: 0.16em; }
         nav a { display: inline-flex; align-items: center; gap: 0.6rem; font-weight: bold; }
         h1, h2 { line-height: 1.18; letter-spacing: -0.03em; }
         h1 { font-size: clamp(2rem, 6vw, 2.8rem); margin-bottom: 0; }
@@ -51,13 +65,10 @@
             table { font-size: 0.88rem; }
             th, td { padding: 0.4rem 0.15rem; }
         }
-        @media (prefers-color-scheme: dark) {
-            body { color: #e1edf1; background: #04293a; }
-            a { color: #8cf; }
-        }
     </style>
 </head>
 <body>
+<button type="button" id="theme" title="Switch the color theme" aria-label="Switch the color theme"><span id="toggle-dark">🌘</span><span id="toggle-light">☀️</span></button>
 <nav><a href="../"><img src="../favicon.png" width="36" height="36" alt="">ClickBench</a></nav>
 <main>
     <h1>How to read ClickBench results</h1>
@@ -85,5 +96,19 @@
     <p>The fastest time can come from a different database on each row. Changing the systems or machines in the comparison can therefore change every score. Copy the address after filtering to share the same selection.</p>
     <p>To explore further, <a href="../playground/">try your own SQL in the playground</a> or read the <a href="https://github.com/ClickHouse/ClickBench/#limitations">benchmark limitations</a> before drawing conclusions.</p>
 </main>
+<script>
+if (!savedTheme) {
+    systemTheme.onchange = e => {
+        document.documentElement.dataset.theme = e.matches ? 'dark' : 'light';
+    };
+}
+
+document.getElementById('theme').addEventListener('click', () => {
+    systemTheme.onchange = null;
+    const theme = document.documentElement.dataset.theme == 'dark' ? 'light' : 'dark';
+    document.documentElement.dataset.theme = theme;
+    try { localStorage.setItem('theme', theme); } catch {}
+});
+</script>
 </body>
 </html>

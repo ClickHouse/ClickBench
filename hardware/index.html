@@ -6,13 +6,11 @@
     <meta name="color-scheme" content="light dark">
     <script>
         // Apply the theme before the first paint, without waiting for the benchmark data.
-        {
-            let theme;
-            try { theme = localStorage.getItem('theme'); } catch {}
-            if (theme != 'light' && theme != 'dark')
-                theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-            document.documentElement.dataset.theme = theme;
-        }
+        const systemTheme = matchMedia('(prefers-color-scheme: dark)');
+        let savedTheme;
+        try { savedTheme = localStorage.getItem('theme'); } catch {}
+        if (savedTheme != 'light' && savedTheme != 'dark') savedTheme = null;
+        document.documentElement.dataset.theme = savedTheme ?? (systemTheme.matches ? 'dark' : 'light');
     </script>
     <title>ClickHouse Hardware Benchmark — ClickBench</title>
     <meta name="description" content="Compare ClickHouse query times across cloud instances and physical machines. Filter by hardware and inspect individual query results.">
@@ -369,25 +367,27 @@
             margin-left: 0.5rem;
         }
 
-        .nowrap {
-            text-wrap: none;
-        }
-
-        .themes {
+        #theme {
             float: right;
-            font-size: 200%;
+            margin-top: 1.4rem;
+            font: inherit;
+            width: 2rem;
+            height: 2rem;
+            padding: 0;
+            border: none;
+            background: none;
+            color: inherit;
             cursor: pointer;
+            user-select: none;
         }
 
-        #toggle-dark, #toggle-light {
-            padding-right: 0.5rem;
-            cursor: pointer;
+        #theme:focus-visible {
+            outline: 2px solid var(--link-color);
+            outline-offset: 2px;
         }
 
-        #toggle-dark:hover, #toggle-light:hover {
-            display: inline-block;
-            transform: translate(1px, 1px);
-            filter: brightness(125%);
+        [data-theme="light"] #toggle-light, [data-theme="dark"] #toggle-dark {
+            display: none;
         }
 
         .comments {
@@ -669,7 +669,7 @@ const data = [
 <body>
 
 <div class="header stick-left">
-    <span class="nowrap themes"><span id="toggle-dark">🌚</span><span id="toggle-light">🌞</span></span>
+    <button type="button" id="theme" title="Switch the color theme" aria-label="Switch the color theme"><span id="toggle-dark">🌘</span><span id="toggle-light">☀️</span></button>
     <div class="title-row">
         <h1>ClickHouse Hardware Benchmark</h1>
         <a class="github-stars" href="https://github.com/ClickHouse/ClickBench/" target="_blank" rel="noopener noreferrer" aria-label="Star ClickBench on GitHub" title="Star ClickBench on GitHub">
@@ -819,14 +819,20 @@ let selectors = {
     "queries": [],
 };
 
-function setTheme(theme) {
+if (!savedTheme) {
+    systemTheme.onchange = e => {
+        document.documentElement.dataset.theme = e.matches ? 'dark' : 'light';
+        render();
+    };
+}
+
+document.getElementById('theme').addEventListener('click', () => {
+    systemTheme.onchange = null;
+    const theme = document.documentElement.dataset.theme == 'dark' ? 'light' : 'dark';
     document.documentElement.dataset.theme = theme;
     try { localStorage.setItem('theme', theme); } catch {}
     render();
-}
-
-document.getElementById('toggle-light').addEventListener('click', e => setTheme('light'));
-document.getElementById('toggle-dark').addEventListener('click', e => setTheme('dark'));
+});
 
 /// Generate selectors
 
