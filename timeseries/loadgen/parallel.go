@@ -127,18 +127,20 @@ func chunkSpecs(specs []spec, k int) [][]spec {
 }
 
 type shardResult struct {
-	frames  int
-	postS   float64
-	samples int64
-	stats   remoteWriteStats
-	err     error
+	frames int
+	postS  float64
+	// Time spent waiting for the head of Prometheus (see headgate.go).
+	headWait time.Duration
+	samples  int64
+	stats    remoteWriteStats
+	err      error
 }
 
 // runParallelLoad loads all frames over n connections and returns the wall
 // time of the POST region plus per-shard post seconds. reqsPerFrame > 1
 // subdivides each connection's frame into that many series-chunked requests,
 // posted sequentially; the skew barrier still advances per whole frame.
-func runParallelLoad(m *model, specs []spec, k knobs, ranges []frameRange, shiftMS int64, n int, url string, reqsPerFrame, paceMS, maxSkewMinutes, httpTimeoutS int, proto remoteWriteProto) (wallS float64, results []shardResult, err error) {
+func runParallelLoad(m *model, specs []spec, k knobs, ranges []frameRange, shiftMS int64, n int, url, headMetricsURL string, reqsPerFrame, paceMS, maxSkewMinutes, httpTimeoutS int, proto remoteWriteProto) (wallS, headWaitS float64, results []shardResult, err error) {
 	shards := shardSpecs(specs, n)
 	barrier := newSkewBarrier(n, frameSkew(maxSkewMinutes, int64(ranges[0].b-ranges[0].a)*k.Step))
 	results = make([]shardResult, n)
@@ -150,6 +152,7 @@ func runParallelLoad(m *model, specs []spec, k knobs, ranges []frameRange, shift
 	progress := newProgressMilestones(os.Stderr, "parallel", "shard-frames", totalFrames)
 
 	wall0 := time.Now()
+	gate := newHeadGate(headMetricsURL)
 	var wg sync.WaitGroup
 	for si := 0; si < n; si++ {
 		wg.Add(1)
@@ -193,6 +196,7 @@ func runParallelLoad(m *model, specs []spec, k knobs, ranges []frameRange, shift
 					results[si].err = errShardAborted
 					return
 				}
+				results[si].headWait += gate.wait()
 				t0 := time.Now()
 				stats, postErr := postRemoteWriteMeasured(client, url, b.body, proto, b.samples)
 				results[si].stats.Requests += stats.Requests
@@ -230,6 +234,10 @@ func runParallelLoad(m *model, specs []spec, k knobs, ranges []frameRange, shift
 	}
 	wg.Wait()
 	wallS = time.Since(wall0).Seconds()
+	gate.stop()
+	for _, r := range results {
+		headWaitS += r.headWait.Seconds() / float64(n)
+	}
 
 	// Prefer a real shard error over the bystander abort sentinel, so the
 	// surfaced error names the shard that actually failed and its response.
@@ -244,10 +252,10 @@ func runParallelLoad(m *model, specs []spec, k knobs, ranges []frameRange, shift
 			}
 			continue
 		}
-		return wallS, results, r.err
+		return wallS, headWaitS, results, r.err
 	}
 	if aborted != nil {
-		return wallS, results, aborted
+		return wallS, headWaitS, results, aborted
 	}
-	return wallS, results, nil
+	return wallS, headWaitS, results, nil
 }

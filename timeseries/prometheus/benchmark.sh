@@ -11,13 +11,13 @@
 #   BENCH_TIME_SHIFT_S     seconds added to sample + query times (default 0)
 #   BENCH_PROM_PORT        listen port (default 19090)
 #   BENCH_PROM_SETTLE_MAX_S  post-load settle cap covering head drain AND the
-#                          compaction-idle wait (default 10800)
+#                          compaction-idle wait (default 43200)
 #   BENCH_PROM_SETTLE_QUIET_S  seconds compactions_total must stay flat to
 #                          count as idle (default 300)
-#   BENCH_PROM_WAL_COMPRESSION  0 to write the WAL uncompressed (default 1;
-#                          0 at XL)
+#   BENCH_PROM_WAL_COMPRESSION  1 to compress the WAL, the default of Prometheus
+#                          (default 0)
 #   BENCH_PROM_START_MAX_S  startup timeout, including the WAL replay, which
-#                          can be hundreds of GiB at XL (default 7200)
+#                          can be hundreds of GiB (default 7200)
 #   BENCH_PROM_STOP_MAX_S  graceful stop timeout (default 600)
 #   BENCH_SETTLE           0 to skip the post-load settle entirely
 #   BENCH_MACHINE          machine label for the results file (default: hostname)
@@ -42,19 +42,18 @@ RESULTS_DIR="$(bench_results_dir prometheus)"
 
 VERSION="${BENCH_PROM_VERSION:-3.17.0}"
 PORT="${BENCH_PROM_PORT:-19090}"
-SIZE_LETTER="$(bench_size_letter "$DATASET_DIR")"
-# Quarter of the host cores: ingest is head-append bound well below this
+# A quarter of the host cores, at most eight: ingest is head-append bound well below this
 # point, and on multi-week backfills cumulative TSDB head growth (not
 # throughput) is the binding constraint -- higher counts outrun head
 # compaction and drive the process past physical memory before the load
 # completes, without improving throughput.
-CONNS="${BENCH_LOAD_CONNECTIONS:-$(bench_single_host_load_connections "$SIZE_LETTER")}"
-LOAD_PACE_MS="${BENCH_LOAD_PACE_MS:-$(bench_prometheus_load_pace_ms "$SIZE_LETTER")}"
-WAL_COMPRESSION="${BENCH_PROM_WAL_COMPRESSION:-$(bench_prometheus_wal_compression "$SIZE_LETTER")}"
+CONNS="${BENCH_LOAD_CONNECTIONS:-$(bench_ingest_connections)}"
+LOAD_PACE_MS="${BENCH_LOAD_PACE_MS:-0}"
+WAL_COMPRESSION="${BENCH_PROM_WAL_COMPRESSION:-0}"
 WAL_FLAG=--storage.tsdb.wal-compression
 [[ "$WAL_COMPRESSION" == "1" ]] || WAL_FLAG=--no-storage.tsdb.wal-compression
-QUERY_TIMEOUT="${BENCH_PROM_QUERY_TIMEOUT:-$(bench_single_host_query_timeout "$SIZE_LETTER")}"
-QUERY_MAX_SAMPLES="${BENCH_PROM_QUERY_MAX_SAMPLES:-$(bench_single_host_query_max_samples "$SIZE_LETTER")}"
+QUERY_TIMEOUT="${BENCH_PROM_QUERY_TIMEOUT:-$BENCH_QUERY_TIMEOUT_DEFAULT}"
+QUERY_MAX_SAMPLES="${BENCH_PROM_QUERY_MAX_SAMPLES:-$BENCH_PROM_QUERY_MAX_SAMPLES_DEFAULT}"
 SHIFT_S="${BENCH_TIME_SHIFT_S:-0}"
 SHIFT_MS=$(( SHIFT_S * 1000 ))
 RW_VERSION="$(bench_remote_write_version 2)"
@@ -133,7 +132,7 @@ stop_prometheus() {
 
 start_prometheus() {
   local ready=0 code
-  echo "[prometheus] starting prometheus $VERSION (native, whole machine, size=${SIZE_LETTER:-default}, connections=$CONNS, pace_ms=$LOAD_PACE_MS, wal_compression=$WAL_COMPRESSION, query_timeout=$QUERY_TIMEOUT, query_max_samples=$QUERY_MAX_SAMPLES)" >&2
+  echo "[prometheus] starting prometheus $VERSION (native, whole machine, connections=$CONNS, pace_ms=$LOAD_PACE_MS, wal_compression=$WAL_COMPRESSION, query_timeout=$QUERY_TIMEOUT, query_max_samples=$QUERY_MAX_SAMPLES)" >&2
   "$BIN" \
     --config.file="$PDIR/config/prometheus.yml" \
     --storage.tsdb.path="$DATADIR/tsdb" \
@@ -178,6 +177,7 @@ else
     --write-url "http://127.0.0.1:$PORT/api/v1/write" \
     --connections "$CONNS" \
     --max-skew-minutes "$BENCH_PROM_HEAD_MAX_SKEW_MIN" \
+    --head-metrics-url "http://127.0.0.1:$PORT/metrics" \
     --pace-ms "$LOAD_PACE_MS" \
     --requests-per-frame "${BENCH_PROM_REQUESTS_PER_FRAME:-16}" \
     --remote-write-version "$RW_VERSION" \
@@ -199,7 +199,7 @@ fi
 # recorded in the result JSON.
 END_UNIX="$(python3 -c "import json;print(json.load(open('$DATASET_DIR/manifest.json'))['end_unix'])")"
 HEAD_TARGET_MS=$(( (END_UNIX + SHIFT_S - 3*3600) * 1000 ))
-SETTLE_MAX_S="${BENCH_PROM_SETTLE_MAX_S:-$(bench_single_host_settle_max_s "$SIZE_LETTER")}"
+SETTLE_MAX_S="${BENCH_PROM_SETTLE_MAX_S:-$BENCH_PROM_SETTLE_MAX_S_DEFAULT}"
 # A kept TSDB was already settled by its original run; an empty replayed head
 # would also report a sentinel min time that confuses the drain check.
 SETTLE_SKIPPED=0

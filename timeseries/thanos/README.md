@@ -16,7 +16,7 @@ bench_loader --(remote write)--> prometheus :19090  (ingest tier, own TSDB)
 - **Ingest** goes to Prometheus's native remote-write receiver with the
   exact posture of the `prometheus/` adapter: same pinned release (3.1.0),
   same config (plus the `replica="0"` external label the sidecar requires),
-  same loader parallelism (quarter of the host cores), and Remote Write 2.0
+  same loader parallelism (a quarter of the host cores, at most 8), and Remote Write 2.0
   by default (`BENCH_REMOTE_WRITE_VERSION` overrides). The load numbers
   therefore mirror the Prometheus entry by construction; they are recorded
   for completeness, not as a Thanos-differentiating measurement.
@@ -75,7 +75,7 @@ Two non-default flags turn host-threatening queries into recorded errors:
 Ingest and settle are inherited from the
 [`prometheus`](../prometheus/) adapter. Settle waits for the Prometheus head
 to drain and compaction to become idle. `BENCH_THANOS_SETTLE_MAX_S` defaults
-to 10800 seconds.
+to 43200 seconds.
 
 The true-cold lifecycle restarts Prometheus, sidecar, and query before each
 request. No Thanos result cache is configured.
@@ -103,7 +103,7 @@ interesting ones:
 | `BENCH_THANOS_PROMQL_ENGINE` | `thanos` | S2 smoke A/B on a settled scale-8 dataset: 0.68x cold / 0.67x warm geomean vs the prometheus engine, up to 2.4x faster on heavy range aggregations, worst regression 1.14x on a trivial instant query, 29/29 fingerprints identical. Per-query fallback to the prometheus engine for unsupported expressions |
 | `BENCH_THANOS_STORE_SAMPLES_LIMIT` | `1000000000` | Refuse-not-die guard, see above. `0` disables |
 | `BENCH_THANOS_STORE_RESPONSE_TIMEOUT` | `5m` | Abort a query whose store sends no frame for this long, see above. `0` disables |
-| `BENCH_THANOS_SETTLE_MAX_S` | `10800` | Same cap as the prometheus adapter; the settle IS the prometheus settle (the store is a stock Prometheus TSDB) |
+| `BENCH_THANOS_SETTLE_MAX_S` | `43200` | Same cap as the prometheus adapter; the settle IS the prometheus settle (the store is a stock Prometheus TSDB) |
 | `BENCH_THANOS_STOP_MAX_S` | `600` | Graceful stop timeout for each topology process before forced cleanup |
 
 ## Running

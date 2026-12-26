@@ -116,12 +116,12 @@
 #                          seconds), so 5m of total silence means stuck,
 #                          not slow
 #   BENCH_THANOS_SETTLE_MAX_S  post-load settle cap covering head drain AND
-#                          the compaction-idle wait (default 10800, same as
+#                          the compaction-idle wait (default 43200, same as
 #                          the prometheus adapter)
 #   BENCH_THANOS_SETTLE_QUIET_S  seconds compactions_total must stay flat to
 #                          count as idle (default 300)
-#   BENCH_PROM_WAL_COMPRESSION  0 to write the WAL of Prometheus uncompressed
-#                          (default 1; 0 at XL, same as the prometheus adapter)
+#   BENCH_PROM_WAL_COMPRESSION  1 to compress the WAL of Prometheus (default 0,
+#                          same as the prometheus adapter)
 #   BENCH_THANOS_PROM_START_MAX_S  startup timeout of Prometheus, including
 #                          the WAL replay (default 7200, same as the
 #                          prometheus adapter)
@@ -168,18 +168,17 @@ PROMQL_ENGINE="${BENCH_THANOS_PROMQL_ENGINE:-thanos}"
 QUERY_MAX_CONCURRENT="${BENCH_THANOS_QUERY_MAX_CONCURRENT:-20}"
 STORE_SAMPLES_LIMIT="${BENCH_THANOS_STORE_SAMPLES_LIMIT:-1000000000}"
 STORE_RESPONSE_TIMEOUT="${BENCH_THANOS_STORE_RESPONSE_TIMEOUT:-5m}"
-SIZE_LETTER="$(bench_size_letter "$DATASET_DIR")"
-# Quarter of the host cores, the prometheus adapter's tuned default: ingest
+# A quarter of the host cores, at most eight, the prometheus adapter's tuned default: ingest
 # is head-append bound, and on multi-week backfills higher counts outrun
 # head compaction and grow TSDB head memory past physical RAM (see
 # prometheus/benchmark.sh).
-CONNS="${BENCH_LOAD_CONNECTIONS:-$(bench_single_host_load_connections "$SIZE_LETTER")}"
-LOAD_PACE_MS="${BENCH_LOAD_PACE_MS:-$(bench_prometheus_load_pace_ms "$SIZE_LETTER")}"
-WAL_COMPRESSION="${BENCH_PROM_WAL_COMPRESSION:-$(bench_prometheus_wal_compression "$SIZE_LETTER")}"
+CONNS="${BENCH_LOAD_CONNECTIONS:-$(bench_ingest_connections)}"
+LOAD_PACE_MS="${BENCH_LOAD_PACE_MS:-0}"
+WAL_COMPRESSION="${BENCH_PROM_WAL_COMPRESSION:-0}"
 WAL_FLAG=--storage.tsdb.wal-compression
 [[ "$WAL_COMPRESSION" == "1" ]] || WAL_FLAG=--no-storage.tsdb.wal-compression
-QUERY_TIMEOUT="${BENCH_THANOS_QUERY_TIMEOUT:-$(bench_single_host_query_timeout "$SIZE_LETTER")}"
-QUERY_MAX_SAMPLES="${BENCH_PROM_QUERY_MAX_SAMPLES:-$(bench_single_host_query_max_samples "$SIZE_LETTER")}"
+QUERY_TIMEOUT="${BENCH_THANOS_QUERY_TIMEOUT:-$BENCH_QUERY_TIMEOUT_DEFAULT}"
+QUERY_MAX_SAMPLES="${BENCH_PROM_QUERY_MAX_SAMPLES:-$BENCH_PROM_QUERY_MAX_SAMPLES_DEFAULT}"
 SHIFT_S="${BENCH_TIME_SHIFT_S:-0}"
 SHIFT_MS=$(( SHIFT_S * 1000 ))
 RW_VERSION="$(bench_remote_write_version 2)"
@@ -368,7 +367,7 @@ wait_thanos_ready() {
 }
 
 start_thanos_topology() {
-  echo "[thanos] starting prometheus $PROM_VERSION (ingest tier, size=${SIZE_LETTER:-default}, connections=$CONNS, pace_ms=$LOAD_PACE_MS, wal_compression=$WAL_COMPRESSION, query_timeout=$QUERY_TIMEOUT, query_max_samples=$QUERY_MAX_SAMPLES)" >&2
+  echo "[thanos] starting prometheus $PROM_VERSION (ingest tier, connections=$CONNS, pace_ms=$LOAD_PACE_MS, wal_compression=$WAL_COMPRESSION, query_timeout=$QUERY_TIMEOUT, query_max_samples=$QUERY_MAX_SAMPLES)" >&2
   "$PROM_BIN" \
     --config.file="$PDIR/config/prometheus.yml" \
     --storage.tsdb.path="$DATADIR/tsdb" \
@@ -423,6 +422,7 @@ else
     --write-url "http://127.0.0.1:$PROM_PORT/api/v1/write" \
     --connections "$CONNS" \
     --max-skew-minutes "$BENCH_PROM_HEAD_MAX_SKEW_MIN" \
+    --head-metrics-url "http://127.0.0.1:$PROM_PORT/metrics" \
     --pace-ms "$LOAD_PACE_MS" \
     --requests-per-frame "${BENCH_THANOS_REQUESTS_PER_FRAME:-16}" \
     --remote-write-version "$RW_VERSION" \
@@ -440,11 +440,11 @@ fi
 # waits for the head to drain to its steady-state span; phase 2 waits for
 # block compaction to go idle (no block being populated, no WAL checkpoint
 # being written, and the compaction counter flat for a full quiet window).
-# Same default cap (10800s) as the prometheus adapter so the two entries sit
+# Same default cap (43200s) as the prometheus adapter so the two entries sit
 # on comparably settled stores.
 END_UNIX="$(python3 -c "import json;print(json.load(open('$DATASET_DIR/manifest.json'))['end_unix'])")"
 HEAD_TARGET_MS=$(( (END_UNIX + SHIFT_S - 3*3600) * 1000 ))
-SETTLE_MAX_S="${BENCH_THANOS_SETTLE_MAX_S:-$(bench_single_host_settle_max_s "$SIZE_LETTER")}"
+SETTLE_MAX_S="${BENCH_THANOS_SETTLE_MAX_S:-$BENCH_PROM_SETTLE_MAX_S_DEFAULT}"
 SETTLE_SKIPPED=0
 [[ "$QUERY_ONLY" == "1" ]] && { SETTLE_MAX_S=0; SETTLE_SKIPPED=1; }
 [[ "${BENCH_SETTLE:-1}" != "1" ]] && { SETTLE_MAX_S=0; SETTLE_SKIPPED=1; }

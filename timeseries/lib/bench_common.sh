@@ -66,17 +66,6 @@ bench_quarter_cpus() {
   echo "$q"
 }
 
-bench_size_letter() {
-  local dataset_dir="${1:-}"
-  if [[ -n "${BENCH_SIZE:-}" ]]; then
-    echo "$BENCH_SIZE"
-  elif [[ -n "${BENCH_SIZE_PATH:-}" ]]; then
-    echo "$BENCH_SIZE_PATH"
-  elif [[ -n "$dataset_dir" && -f "$dataset_dir/manifest.json" ]]; then
-    python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("scale_size") or "")' "$dataset_dir/manifest.json"
-  fi
-}
-
 # ClickHouse source revision of a resolved binary. BENCH_CH_GIT_HASH overrides.
 bench_clickhouse_git_hash() {
   local bin="${1:?}"
@@ -87,59 +76,21 @@ bench_clickhouse_git_hash() {
   "$bin" local --query "SELECT value FROM system.build_options WHERE name = 'GIT_HASH'" | tr -d '\r'
 }
 
-bench_single_host_load_connections() {
-  case "${1^^}" in
-    XXL) echo 8 ;;
-    *) bench_quarter_cpus ;;
-  esac
+# Load connections of the systems with a Prometheus-style ingest path: a quarter
+# of the host cores, at most eight. With sixteen on 64 cores, Cortex and Mimir
+# load more slowly, and Prometheus no faster.
+bench_ingest_connections() {
+  local n
+  n="$(bench_quarter_cpus)"
+  echo "$(( n < 8 ? n : 8 ))"
 }
 
-bench_single_host_load_pace_ms() {
-  case "${1^^}" in
-    XXL) echo 8000 ;;
-    *) echo 0 ;;
-  esac
-}
-
-# One Prometheus thread writes the blocks, collects the head and checkpoints the
-# WAL. At XL a full-speed load brings a two-hour block every 33 s, which is all
-# the time that thread needs. Once it falls behind, the head grows until the
-# memory is full. These two defaults keep it ahead: a short pause per frame, and
-# a WAL that checkpoints do not have to decompress.
-bench_prometheus_load_pace_ms() {
-  case "${1^^}" in
-    XL) echo 150 ;;
-    *) bench_single_host_load_pace_ms "$1" ;;
-  esac
-}
-
-bench_prometheus_wal_compression() {
-  case "${1^^}" in
-    XL) echo 0 ;;
-    *) echo 1 ;;
-  esac
-}
-
-bench_single_host_query_timeout() {
-  case "${1^^}" in
-    XXL) echo 2h ;;
-    *) echo 30m ;;
-  esac
-}
-
-bench_single_host_query_max_samples() {
-  case "${1^^}" in
-    XXL) echo 20000000000 ;;
-    *) echo 5000000000 ;;
-  esac
-}
-
-bench_single_host_settle_max_s() {
-  case "${1^^}" in
-    XXL) echo 21600 ;;
-    *) echo 10800 ;;
-  esac
-}
+# Limits of the Prometheus-compatible systems. They only have to be high enough
+# for the largest size, so every size gets the same ones. The cost of a query
+# then shows as latency and not as an error (see FAIRNESS.md).
+BENCH_QUERY_TIMEOUT_DEFAULT=2h
+BENCH_PROM_QUERY_MAX_SAMPLES_DEFAULT=20000000000
+BENCH_PROM_SETTLE_MAX_S_DEFAULT=43200
 
 # Whether Prometheus is writing a WAL checkpoint, from its /metrics on stdin.
 # The compactor writes it between the head and the block compactions, so

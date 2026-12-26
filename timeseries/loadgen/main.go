@@ -33,6 +33,9 @@ type loadStats struct {
 	GenWorkers    int     `json:"gen_workers"`
 	Connections   int     `json:"connections"`
 	PaceMS        int     `json:"pace_ms"`
+	// Seconds a connection waited, on average, for Prometheus to write its
+	// blocks (--head-metrics-url). They count in load_time_s.
+	HeadWaitS float64 `json:"head_wait_s,omitempty"`
 	// Requests each connection's frame was split into (parallel mode only;
 	// 1 = one frame per request, the historical behavior).
 	RequestsPerFrame int `json:"requests_per_frame,omitempty"`
@@ -123,6 +126,7 @@ func main() {
 	reqsPerFrame := flag.Int("requests-per-frame", 1, "split each connection's frame into this many series-chunked remote-write requests, posted sequentially (same samples, smaller HTTP bodies; for receivers that prefer smaller bulks)")
 	paceMS := flag.Int("pace-ms", envInt("BENCH_LOAD_PACE_MS", 0), "sleep this many milliseconds after each completed frame per connection (parallel mode); throttles backfill so receivers that compact inline (Prometheus head/WAL) keep pace and do not OOM")
 	maxSkewMinutes := flag.Int("max-skew-minutes", 0, "parallel mode: keep the samples of all connections within this many minutes of data; for Prometheus, which takes samples older than one hour behind the newest as out of order. 0: only the bound of 8 frames")
+	headMetricsURL := flag.String("head-metrics-url", "", "parallel mode: /metrics URL of the Prometheus that takes the samples; the load waits when its head falls behind (see headgate.go)")
 	httpTimeoutS := flag.Int("http-timeout-s", envInt("BENCH_HTTP_TIMEOUT_S", 0), "per-request HTTP client timeout in seconds for remote-write (parallel mode); 0 = no client-imposed timeout")
 	dryRun := flag.Bool("dry-run", false, "build the dataset, print a summary, and exit without loading")
 	framesOut := flag.String("frames-out", "", "write frames to this file (4-byte BE length + snappy body per frame) instead of POSTing")
@@ -240,7 +244,7 @@ func main() {
 		fmt.Fprintf(os.Stderr, "Load mode: parallel (connections=%d, frames_per_request=%d, requests_per_frame=%d, shift=%dms, samples=%d, requests=%d/conn)\n",
 			n, frameBatch, *reqsPerFrame, *timeShiftMS, totalSamples, len(requestRanges))
 		cpuUser0, cpuSys0 := cpuTimes()
-		wallS, shardResults, err := runParallelLoad(model, specs, k, requestRanges, *timeShiftMS, n, *writeURL, *reqsPerFrame, *paceMS, *maxSkewMinutes, *httpTimeoutS, proto)
+		wallS, headWaitS, shardResults, err := runParallelLoad(model, specs, k, requestRanges, *timeShiftMS, n, *writeURL, *headMetricsURL, *reqsPerFrame, *paceMS, *maxSkewMinutes, *httpTimeoutS, proto)
 		loadErr := err
 		cpuUser1, cpuSys1 := cpuTimes()
 		cpuUser, cpuSys := cpuUser1-cpuUser0, cpuSys1-cpuSys0
@@ -264,6 +268,9 @@ func main() {
 		}
 		fmt.Fprintf(os.Stderr, "Load time: %.3f  (%d samples, %.0f samples/sec, %d request windows x %d connections x %d requests/window, %d frames/request, shift=%dms, mode=parallel)\n",
 			wallS, totalSamples, sps, len(requestRanges), n, *reqsPerFrame, frameBatch, *timeShiftMS)
+		if *headMetricsURL != "" {
+			logHeadGate(headWaitS, wallS)
+		}
 		fmt.Fprintf(os.Stderr, "Loader CPU: user=%.1fs sys=%.1fs total=%.1fs over %.1fs wall (%.2f cores avg)\n",
 			cpuUser, cpuSys, cpuUser+cpuSys, wallS, avgCores)
 		enc := json.NewEncoder(os.Stdout)
@@ -277,6 +284,7 @@ func main() {
 			GenWorkers:         genWorkers,
 			Connections:        n,
 			PaceMS:             *paceMS,
+			HeadWaitS:          headWaitS,
 			RequestsPerFrame:   *reqsPerFrame,
 			FramesPerRequest:   frameBatch,
 			ShardPostS:         shardPost,

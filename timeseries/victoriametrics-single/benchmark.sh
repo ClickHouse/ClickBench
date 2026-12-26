@@ -84,23 +84,10 @@ trap cleanup EXIT
 # that would refuse an otherwise-answerable query are raised so the cost shows
 # up as latency, not as an error (see FAIRNESS.md).
 #
-# XL/XXL datasets are ~3x/6x the L sample count (higher scale and denser step),
-# so the L-tuned 5e9 cap rejects the class-C 30d scans with HTTP 422. Scale the
-# cap with size; BENCH_VM_MAX_SAMPLES_PER_QUERY overrides.
-SIZE_LETTER="${BENCH_SIZE:-${BENCH_SIZE_PATH:-}}"
-if [[ -z "$SIZE_LETTER" && -f "$DATASET_DIR/manifest.json" ]]; then
-  SIZE_LETTER="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("scale_size") or "")' "$DATASET_DIR/manifest.json")"
-fi
-case "${SIZE_LETTER^^}" in
-  XXL) MAX_SAMPLES_DEFAULT=50000000000 ;;
-  XL)  MAX_SAMPLES_DEFAULT=20000000000 ;;
-  *)   MAX_SAMPLES_DEFAULT=5000000000 ;;
-esac
-MAX_SAMPLES="${BENCH_VM_MAX_SAMPLES_PER_QUERY:-$MAX_SAMPLES_DEFAULT}"
-VM_SEARCH_WORKERS_ARGS=()
-if [[ "${SIZE_LETTER^^}" == "XXL" ]]; then
-  VM_SEARCH_WORKERS_ARGS+=(-search.maxWorkersPerQuery=64)
-fi
+# The class-C 30d scans need the most of them at XXL. The cap only has to be high
+# enough, so every size gets the same one; BENCH_VM_MAX_SAMPLES_PER_QUERY
+# overrides.
+MAX_SAMPLES="${BENCH_VM_MAX_SAMPLES_PER_QUERY:-500000000000}"
 VM_MEM_ARGS=()
 [[ -n "${BENCH_VM_MEMORY_ALLOWED_PERCENT:-}" ]] && \
   VM_MEM_ARGS+=(-memory.allowedPercent="$BENCH_VM_MEMORY_ALLOWED_PERCENT")
@@ -129,14 +116,14 @@ stop_victoriametrics() {
 
 start_victoriametrics() {
   local ready=0 code
-  echo "[victoriametrics-single] starting victoria-metrics $VERSION (native, whole machine, maxSamplesPerQuery=$MAX_SAMPLES size=${SIZE_LETTER:-default})" >&2
+  echo "[victoriametrics-single] starting victoria-metrics $VERSION (native, whole machine, maxSamplesPerQuery=$MAX_SAMPLES)" >&2
   "$BIN" \
     -storageDataPath="$DATADIR/storage" \
     -retentionPeriod=100y \
     -search.latencyOffset=0s \
     -search.disableCache \
     -search.maxSamplesPerQuery="$MAX_SAMPLES" \
-    "${VM_SEARCH_WORKERS_ARGS[@]}" \
+    -search.maxWorkersPerQuery="$(bench_host_cpus)" \
     -search.maxQueryDuration=30m \
     -maxInsertRequestSize=134217728 \
     "${VM_MEM_ARGS[@]}" \
