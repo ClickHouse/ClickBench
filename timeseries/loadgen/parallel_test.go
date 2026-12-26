@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/golang/snappy"
 	"github.com/prometheus/prometheus/prompb"
@@ -233,4 +234,41 @@ func TestRemoteWriteRetryStats(t *testing.T) {
 	if stats.Requests != 2 || stats.Retries != 1 || stats.Responses5xx != 1 {
 		t.Fatalf("unexpected retry stats: %+v", stats)
 	}
+}
+
+func TestFrameSkewStaysBelowPrometheusInOrderLimit(t *testing.T) {
+	for _, c := range []struct {
+		name         string
+		maxMinutes   int
+		frameSeconds int64
+		want         int
+	}{
+		{"no time bound", 0, 30 * 15, maxFrameSkew},
+		{"S, M, L: 15 s step", 45, 30 * 15, 5},
+		{"XL, XXL: 10 s step", 45, 30 * 10, maxFrameSkew},
+		{"a frame longer than the bound", 45, 3600, 1},
+	} {
+		if got := frameSkew(c.maxMinutes, c.frameSeconds); got != c.want {
+			t.Errorf("%s: frameSkew = %d, want %d", c.name, got, c.want)
+		}
+	}
+}
+
+func TestSkewBarrierHoldsAtItsBound(t *testing.T) {
+	b := newSkewBarrier(2, 5)
+	for j := 0; j <= 5; j++ {
+		if !b.wait(0, j) {
+			t.Fatal("aborted")
+		}
+		b.complete(0)
+	}
+	passed := make(chan struct{})
+	go func() { b.wait(0, 6); close(passed) }()
+	select {
+	case <-passed:
+		t.Fatal("frame 6 started while the other shard had completed none")
+	case <-time.After(50 * time.Millisecond):
+	}
+	b.complete(1)
+	<-passed
 }
