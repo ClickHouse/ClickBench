@@ -6,9 +6,9 @@ package main
 // increasing timestamps (the only ordering TSDBs require).
 //
 // A bounded-skew barrier keeps connections within maxFrameSkew frames of the
-// slowest one. Without it, a lagging shard can fall behind the head-compaction
-// watermark that the fast shards advance in Prometheus/Mimir, and its samples
-// get rejected as out-of-bounds.
+// slowest one, or fewer with --max-skew-minutes. Without it, a lagging shard can
+// fall behind the head-compaction watermark that the fast shards advance in
+// Prometheus/Mimir, and its samples get rejected as out-of-bounds.
 
 import (
 	"errors"
@@ -20,22 +20,34 @@ import (
 
 const maxFrameSkew = 8
 
+// frameSkew returns how many frames a connection may run ahead of the slowest
+// one. While the slowest connection sends frame i, the fastest may send frame
+// i+skew, so their samples are up to skew+1 frames apart; maxMinutes bounds that
+// distance in data time. 0 keeps the plain bound of maxFrameSkew frames.
+func frameSkew(maxMinutes int, frameSeconds int64) int {
+	if maxMinutes <= 0 || frameSeconds <= 0 {
+		return maxFrameSkew
+	}
+	return max(1, min(maxFrameSkew, int(int64(maxMinutes)*60/frameSeconds)-1))
+}
+
 // errShardAborted is the sentinel a shard records when it stops because
 // another shard already failed. Aggregation prefers a real shard error over
 // this bystander value, so the surfaced error names the true cause.
 var errShardAborted = errors.New("aborted (another shard failed)")
 
 // skewBarrier blocks a shard from starting frame j until every shard has
-// completed at least frame j-maxFrameSkew.
+// completed at least frame j-skew.
 type skewBarrier struct {
 	mu   sync.Mutex
 	cond *sync.Cond
+	skew int
 	done []int // frames completed per shard
 	dead bool  // another shard failed; wake everyone up
 }
 
-func newSkewBarrier(n int) *skewBarrier {
-	b := &skewBarrier{done: make([]int, n)}
+func newSkewBarrier(n, skew int) *skewBarrier {
+	b := &skewBarrier{skew: skew, done: make([]int, n)}
 	b.cond = sync.NewCond(&b.mu)
 	return b
 }
@@ -55,7 +67,7 @@ func (b *skewBarrier) minDone() int {
 func (b *skewBarrier) wait(i, j int) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	for !b.dead && j-b.minDone() > maxFrameSkew {
+	for !b.dead && j-b.minDone() > b.skew {
 		b.cond.Wait()
 	}
 	return !b.dead
@@ -126,9 +138,9 @@ type shardResult struct {
 // time of the POST region plus per-shard post seconds. reqsPerFrame > 1
 // subdivides each connection's frame into that many series-chunked requests,
 // posted sequentially; the skew barrier still advances per whole frame.
-func runParallelLoad(m *model, specs []spec, k knobs, ranges []frameRange, shiftMS int64, n int, url string, reqsPerFrame, paceMS, httpTimeoutS int, proto remoteWriteProto) (wallS float64, results []shardResult, err error) {
+func runParallelLoad(m *model, specs []spec, k knobs, ranges []frameRange, shiftMS int64, n int, url string, reqsPerFrame, paceMS, maxSkewMinutes, httpTimeoutS int, proto remoteWriteProto) (wallS float64, results []shardResult, err error) {
 	shards := shardSpecs(specs, n)
-	barrier := newSkewBarrier(n)
+	barrier := newSkewBarrier(n, frameSkew(maxSkewMinutes, int64(ranges[0].b-ranges[0].a)*k.Step))
 	results = make([]shardResult, n)
 
 	pace := time.Duration(paceMS) * time.Millisecond

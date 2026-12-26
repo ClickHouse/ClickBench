@@ -87,7 +87,9 @@ Adapters use the Go loader in `loadgen/`. It rebuilds the dataset from
 Remote-write adapters use `--write-url` and `--connections`. Series are
 sharded round-robin across connections. Each connection sends frames in
 timestamp order. A bounded-skew barrier keeps shards within eight frames of
-the slowest shard.
+the slowest shard. The systems that ingest through Prometheus (Prometheus
+and both Thanos systems) also pass `--max-skew-minutes 45`: Prometheus takes
+samples more than one hour behind the newest one as out of order.
 
 `--remote-write-version` selects the protobuf. The loader default is `1`
 (`prometheus.WriteRequest`). Adapters that advertise Remote Write 2.0 pass
