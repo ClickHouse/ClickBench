@@ -1,6 +1,6 @@
 # ZillionEngine: benchmarking and evaluation licence
 
-Publisher: Gridzillion.
+Publisher: 12117606 Canada Inc. (Gridzillion).
 
 This licence covers the `gridz` command-line binary and its `gridz-worker` worker as downloaded by this folder's `install`
 script (the "Software"), and the evaluation key that `install` writes: the release this version of `install` names, and every later release that a
@@ -58,7 +58,7 @@ standard error, after its answer. The notice never asks for anything and never s
 
 The scripts in this folder (`install`, `load`, `query`, `benchmark.sh` and the others) are under the MIT licence:
 
-> Copyright (c) 2026 Gridzillion
+> Copyright (c) 2026 12117606 Canada Inc. (Gridzillion)
 >
 > Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation
 > files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy,
@@ -83,4 +83,4 @@ authors are not liable for any damage arising from their use.
 
 ## 6. Contact
 
-Gridzillion. Contact: licensing@gridzillion.com
+12117606 Canada Inc. (Gridzillion). Contact: licensing@gridzillion.com
