@@ -121,6 +121,7 @@ VM_MEM_ARGS=()
 
 # See victoriametrics-single for this cap.
 MAX_SAMPLES="${BENCH_VM_MAX_SAMPLES_PER_QUERY:-500000000000}"
+QUERY_TIMEOUT="${BENCH_VM_QUERY_TIMEOUT:-$BENCH_QUERY_TIMEOUT_DEFAULT}"
 
 stop_vm_cluster() {
   local pid
@@ -178,7 +179,7 @@ start_vm_cluster() {
     -search.disableCache \
     -search.maxSamplesPerQuery="$MAX_SAMPLES" \
     -search.maxWorkersPerQuery="$(bench_host_cpus)" \
-    -search.maxQueryDuration=30m \
+    -search.maxQueryDuration="$QUERY_TIMEOUT" \
     "${VM_MEM_ARGS[@]}" \
     > "$DATADIR/vmselect.log" 2>&1 &
   SELECT_PID=$!

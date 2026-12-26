@@ -22,7 +22,7 @@ default 30s latency offset (keeps 30d point counts aligned with Prometheus).
 unpacked at scale 16) are accepted. `-search.maxSamplesPerQuery` defaults to
 `500000000000` at every size
 (override with `BENCH_VM_MAX_SAMPLES_PER_QUERY`), with
-`-search.maxQueryDuration=30m`, so the class-C 30d scans are answered instead
+`-search.maxQueryDuration=2h` (override with `BENCH_VM_QUERY_TIMEOUT`), so the class-C 30d scans are answered instead
 of rejected with HTTP 422. This follows the protective-cap policy in
 [`FAIRNESS.md`](../FAIRNESS.md).
 `-search.maxWorkersPerQuery` is the number of vCPUs. The default is the same up to

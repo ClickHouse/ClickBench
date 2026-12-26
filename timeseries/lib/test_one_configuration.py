@@ -35,6 +35,13 @@ def test_limits_reach_the_committed_configs():
         assert "s|30m|$QUERY_TIMEOUT|g" in script
 
 
+def test_victoriametrics_gets_the_shared_query_timeout():
+    for name in ("victoriametrics-single", "victoriametrics-cluster"):
+        script = (ROOT / name / "benchmark.sh").read_text()
+        assert "${BENCH_VM_QUERY_TIMEOUT:-$BENCH_QUERY_TIMEOUT_DEFAULT}" in script
+        assert '-search.maxQueryDuration="$QUERY_TIMEOUT"' in script
+
+
 def test_ingest_connections_follow_the_cores():
     for cpus, expected in ((2, "1"), (8, "2"), (16, "4"), (32, "8"), (64, "8")):
         out = subprocess.run(

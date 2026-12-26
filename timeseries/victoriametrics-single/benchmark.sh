@@ -88,6 +88,7 @@ trap cleanup EXIT
 # enough, so every size gets the same one; BENCH_VM_MAX_SAMPLES_PER_QUERY
 # overrides.
 MAX_SAMPLES="${BENCH_VM_MAX_SAMPLES_PER_QUERY:-500000000000}"
+QUERY_TIMEOUT="${BENCH_VM_QUERY_TIMEOUT:-$BENCH_QUERY_TIMEOUT_DEFAULT}"
 VM_MEM_ARGS=()
 [[ -n "${BENCH_VM_MEMORY_ALLOWED_PERCENT:-}" ]] && \
   VM_MEM_ARGS+=(-memory.allowedPercent="$BENCH_VM_MEMORY_ALLOWED_PERCENT")
@@ -116,7 +117,7 @@ stop_victoriametrics() {
 
 start_victoriametrics() {
   local ready=0 code
-  echo "[victoriametrics-single] starting victoria-metrics $VERSION (native, whole machine, maxSamplesPerQuery=$MAX_SAMPLES)" >&2
+  echo "[victoriametrics-single] starting victoria-metrics $VERSION (native, whole machine, maxSamplesPerQuery=$MAX_SAMPLES, query_timeout=$QUERY_TIMEOUT)" >&2
   "$BIN" \
     -storageDataPath="$DATADIR/storage" \
     -retentionPeriod=100y \
@@ -124,7 +125,7 @@ start_victoriametrics() {
     -search.disableCache \
     -search.maxSamplesPerQuery="$MAX_SAMPLES" \
     -search.maxWorkersPerQuery="$(bench_host_cpus)" \
-    -search.maxQueryDuration=30m \
+    -search.maxQueryDuration="$QUERY_TIMEOUT" \
     -maxInsertRequestSize=134217728 \
     "${VM_MEM_ARGS[@]}" \
     -httpListenAddr="127.0.0.1:$PORT" \

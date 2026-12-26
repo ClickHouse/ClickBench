@@ -23,7 +23,8 @@ waits for merges to finish. The completion checks are under
 vmselect flags mirror the single-node query guards: `-search.latencyOffset=0s`,
 `-search.maxSamplesPerQuery` defaults to `500000000000` at every size
 (override `BENCH_VM_MAX_SAMPLES_PER_QUERY`). `-search.maxWorkersPerQuery` is the
-number of vCPUs, which differs from the default only above 32 vCPUs. `-search.maxQueryDuration=30m` sets the query timeout.
+number of vCPUs, which differs from the default only above 32 vCPUs. `-search.maxQueryDuration=2h`
+sets the query timeout (override `BENCH_VM_QUERY_TIMEOUT`).
 vminsert uses `-maxInsertRequestSize=134217728` for the same frame-size reason
 as single-node. MetricsQL `rate()` semantics still differ from PromQL; those show
 as `≈` in the compare matrix.
