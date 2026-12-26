@@ -122,6 +122,7 @@ func main() {
 	framesPerRequest := flag.Int("frames-per-request", 1, "frames batched into one remote-write request")
 	reqsPerFrame := flag.Int("requests-per-frame", 1, "split each connection's frame into this many series-chunked remote-write requests, posted sequentially (same samples, smaller HTTP bodies; for receivers that prefer smaller bulks)")
 	paceMS := flag.Int("pace-ms", envInt("BENCH_LOAD_PACE_MS", 0), "sleep this many milliseconds after each completed frame per connection (parallel mode); throttles backfill so receivers that compact inline (Prometheus head/WAL) keep pace and do not OOM")
+	maxSkewMinutes := flag.Int("max-skew-minutes", 0, "parallel mode: keep the samples of all connections within this many minutes of data; for receivers with a Prometheus head, which takes samples older than one hour behind the newest as out of order. 0: only the bound of 8 frames")
 	httpTimeoutS := flag.Int("http-timeout-s", envInt("BENCH_HTTP_TIMEOUT_S", 0), "per-request HTTP client timeout in seconds for remote-write (parallel mode); 0 = no client-imposed timeout")
 	dryRun := flag.Bool("dry-run", false, "build the dataset, print a summary, and exit without loading")
 	framesOut := flag.String("frames-out", "", "write frames to this file (4-byte BE length + snappy body per frame) instead of POSTing")
@@ -239,7 +240,7 @@ func main() {
 		fmt.Fprintf(os.Stderr, "Load mode: parallel (connections=%d, frames_per_request=%d, requests_per_frame=%d, shift=%dms, samples=%d, requests=%d/conn)\n",
 			n, frameBatch, *reqsPerFrame, *timeShiftMS, totalSamples, len(requestRanges))
 		cpuUser0, cpuSys0 := cpuTimes()
-		wallS, shardResults, err := runParallelLoad(model, specs, k, requestRanges, *timeShiftMS, n, *writeURL, *reqsPerFrame, *paceMS, *httpTimeoutS, proto)
+		wallS, shardResults, err := runParallelLoad(model, specs, k, requestRanges, *timeShiftMS, n, *writeURL, *reqsPerFrame, *paceMS, *maxSkewMinutes, *httpTimeoutS, proto)
 		loadErr := err
 		cpuUser1, cpuSys1 := cpuTimes()
 		cpuUser, cpuSys := cpuUser1-cpuUser0, cpuSys1-cpuSys0

@@ -313,6 +313,13 @@ bench_remote_write_version() {
   esac
 }
 
+# Prometheus, Thanos, Cortex and Mimir append to the same kind of head block. It
+# takes a sample more than one hour behind the newest one as out of order, which
+# costs memory and extra blocks. The loader keeps its connections closer together
+# than that. At a 15 s step (S, M, L) this allows 5 frames; at a 10 s step (XL,
+# XXL) it allows the 8 frames of the loader's own bound, so nothing changes there.
+BENCH_PROM_HEAD_MAX_SKEW_MIN="${BENCH_PROM_HEAD_MAX_SKEW_MIN:-45}"
+
 bench_loader() {
   # Run the Go remote-write loader (loadgen/). The build is unconditional: an
   # up-to-date build is a no-op, and a checkout that outlives one run must never

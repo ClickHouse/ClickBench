@@ -412,6 +412,7 @@ else
     --dataset-dir "$DATASET_DIR" \
     --write-url "http://127.0.0.1:$PROM_PORT/api/v1/write" \
     --connections "$CONNS" \
+    --max-skew-minutes "$BENCH_PROM_HEAD_MAX_SKEW_MIN" \
     --pace-ms "$LOAD_PACE_MS" \
     --requests-per-frame "${BENCH_THANOS_REQUESTS_PER_FRAME:-16}" \
     --remote-write-version "$RW_VERSION" \

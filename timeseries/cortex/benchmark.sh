@@ -195,6 +195,7 @@ else
     --dataset-dir "$DATASET_DIR" \
     --write-url "$WRITE_URL" \
     --connections "$CONNS" \
+    --max-skew-minutes "$BENCH_PROM_HEAD_MAX_SKEW_MIN" \
     --pace-ms "$LOAD_PACE_MS" \
     --remote-write-version "$RW_VERSION" \
     --time-shift-ms "$SHIFT_MS" > "$LOAD_JSON"
