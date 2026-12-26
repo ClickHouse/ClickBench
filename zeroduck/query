@@ -1,0 +1,15 @@
+#!/bin/bash
+set -e
+
+# The partitioned benchmark supplies all 100 file names.
+if [ "$#" -eq 0 ]; then
+    set -- hits.parquet
+fi
+query=$(cat)
+
+# Use the native SQL reader as in upstream's benchmarks/sql/bench.sh.
+# The empty arguments are placeholders before the input paths.
+start=${EPOCHREALTIME/[^0-9]/}
+.clickbench/zeroduck --sql "$query" '' '' "$@"
+elapsed=$(( ${EPOCHREALTIME/[^0-9]/} - start ))
+printf '%d.%06d\n' $((elapsed / 1000000)) $((elapsed % 1000000)) >&2
