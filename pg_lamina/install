@@ -2,7 +2,7 @@
 set -eu
 
 PGVERSION=${PGVERSION:-17}
-PG_LAMINA_VERSION=${PG_LAMINA_VERSION:-v0.4.0}
+PG_LAMINA_VERSION=${PG_LAMINA_VERSION:-v0.5.1}
 PG_LAMINA_RELEASE_BASE_URL=${PG_LAMINA_RELEASE_BASE_URL:-https://github.com/justusepostgres/pg_lamina/releases/download/${PG_LAMINA_VERSION}}
 
 export DEBIAN_FRONTEND=noninteractive
@@ -38,8 +38,9 @@ LimitNOFILE=65536
 EOF
 sudo systemctl daemon-reload
 
-# Scale shared_buffers conservatively with host RAM (safe from t3a.small 2 GiB up to metal);
-# all pg_lamina settings stay at their built-in untuned defaults.
+# Scale shared_buffers conservatively with host RAM (safe from t3a.small 2 GiB up to metal).
+# Per-dictionary-value row counts are disabled via lamina.dict_code_counts = off so every
+# GROUP BY / filter / point lookup scans column rows rather than reading load-time counts.
 memory=$(awk '/MemTotal/ {print $2}' /proc/meminfo)
 shared_buffers=$((memory / 4))
 if [ "$shared_buffers" -gt 1048576 ]; then
@@ -50,6 +51,7 @@ sudo tee "/etc/postgresql/${PGVERSION}/main/conf.d/clickbench.conf" >/dev/null <
 shared_preload_libraries = 'pg_lamina'
 shared_buffers = ${shared_buffers}kB
 max_worker_processes = 32
+lamina.dict_code_counts = off
 EOF
 
 sudo systemctl restart "postgresql@${PGVERSION}-main"
