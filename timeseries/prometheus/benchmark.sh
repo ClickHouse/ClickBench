@@ -176,7 +176,8 @@ else
     --time-shift-ms "$SHIFT_MS" > "$LOAD_JSON"
 fi
 
-if [[ "${BENCH_LOAD_ONLY:-0}" == "1" ]]; then
+if [[ "${BENCH_LOAD_ONLY:-1}" == "1" ]]; then
+  echo "[exp] ooo_blocks=$(grep -c 'ooo=true' "$DATADIR/prometheus.log") blocks=$(grep -c 'write block completed' "$DATADIR/prometheus.log")" >&2
   echo "[prometheus] BENCH_LOAD_ONLY=1: skipping settle/queries/results" >&2
   cat "$LOAD_JSON"
   exit 0

@@ -201,7 +201,7 @@ else
     --time-shift-ms "$SHIFT_MS" > "$LOAD_JSON"
 fi
 
-if [[ "${BENCH_LOAD_ONLY:-0}" == "1" ]]; then
+if [[ "${BENCH_LOAD_ONLY:-1}" == "1" ]]; then
   echo "[cortex] BENCH_LOAD_ONLY=1: skipping queries/results" >&2
   cat "$LOAD_JSON"
   exit 0
