@@ -41,8 +41,8 @@
 #
 # Env knobs:
 #   BENCH_THANOS_VERSION   pinned thanos release (default 0.42.5)
-#   BENCH_THANOS_PROM_VERSION  pinned prometheus release for the ingest tier
-#                          (default 3.1.0, same as the prometheus adapter)
+#   BENCH_THANOS_PROM_VERSION  pinned prometheus release (default 3.17.0) for
+#                          the ingest tier, same as the prometheus adapter
 #   BENCH_REMOTE_WRITE_VERSION  1 or 2 (default 2)
 #   BENCH_TIME_SHIFT_S     seconds added to sample + query times (default 0)
 #   BENCH_THANOS_PROM_PORT     prometheus listen port (default 19090, same
@@ -120,6 +120,11 @@
 #                          the prometheus adapter)
 #   BENCH_THANOS_SETTLE_QUIET_S  seconds compactions_total must stay flat to
 #                          count as idle (default 300)
+#   BENCH_PROM_WAL_COMPRESSION  0 to write the WAL of Prometheus uncompressed
+#                          (default 1; 0 at XL, same as the prometheus adapter)
+#   BENCH_THANOS_PROM_START_MAX_S  startup timeout of Prometheus, including
+#                          the WAL replay (default 7200, same as the
+#                          prometheus adapter)
 #   BENCH_THANOS_STOP_MAX_S  graceful stop timeout for each topology process
 #                          (default 600, same as the prometheus adapter)
 #   BENCH_SETTLE           0 to skip the post-load settle entirely
@@ -169,7 +174,10 @@ SIZE_LETTER="$(bench_size_letter "$DATASET_DIR")"
 # head compaction and grow TSDB head memory past physical RAM (see
 # prometheus/benchmark.sh).
 CONNS="${BENCH_LOAD_CONNECTIONS:-$(bench_single_host_load_connections "$SIZE_LETTER")}"
-LOAD_PACE_MS="${BENCH_LOAD_PACE_MS:-$(bench_single_host_load_pace_ms "$SIZE_LETTER")}"
+LOAD_PACE_MS="${BENCH_LOAD_PACE_MS:-$(bench_prometheus_load_pace_ms "$SIZE_LETTER")}"
+WAL_COMPRESSION="${BENCH_PROM_WAL_COMPRESSION:-$(bench_prometheus_wal_compression "$SIZE_LETTER")}"
+WAL_FLAG=--storage.tsdb.wal-compression
+[[ "$WAL_COMPRESSION" == "1" ]] || WAL_FLAG=--no-storage.tsdb.wal-compression
 QUERY_TIMEOUT="${BENCH_THANOS_QUERY_TIMEOUT:-$(bench_single_host_query_timeout "$SIZE_LETTER")}"
 QUERY_MAX_SAMPLES="${BENCH_PROM_QUERY_MAX_SAMPLES:-$(bench_single_host_query_max_samples "$SIZE_LETTER")}"
 SHIFT_S="${BENCH_TIME_SHIFT_S:-0}"
@@ -360,11 +368,12 @@ wait_thanos_ready() {
 }
 
 start_thanos_topology() {
-  echo "[thanos] starting prometheus $PROM_VERSION (ingest tier, size=${SIZE_LETTER:-default}, connections=$CONNS, pace_ms=$LOAD_PACE_MS, query_timeout=$QUERY_TIMEOUT, query_max_samples=$QUERY_MAX_SAMPLES)" >&2
+  echo "[thanos] starting prometheus $PROM_VERSION (ingest tier, size=${SIZE_LETTER:-default}, connections=$CONNS, pace_ms=$LOAD_PACE_MS, wal_compression=$WAL_COMPRESSION, query_timeout=$QUERY_TIMEOUT, query_max_samples=$QUERY_MAX_SAMPLES)" >&2
   "$PROM_BIN" \
     --config.file="$PDIR/config/prometheus.yml" \
     --storage.tsdb.path="$DATADIR/tsdb" \
     --storage.tsdb.retention.time=3650d \
+    "$WAL_FLAG" \
     --web.enable-remote-write-receiver \
     --web.enable-admin-api \
     --web.listen-address="127.0.0.1:$PROM_PORT" \
@@ -372,7 +381,8 @@ start_thanos_topology() {
     --query.max-samples="$QUERY_MAX_SAMPLES" \
     > "$DATADIR/prometheus.log" 2>&1 &
   PROM_PID=$!
-  wait_thanos_ready prometheus "$PROM_PORT" "$PROM_PID" "$DATADIR/prometheus.log" 2400 || return
+  wait_thanos_ready prometheus "$PROM_PORT" "$PROM_PID" "$DATADIR/prometheus.log" \
+    "$(( ${BENCH_THANOS_PROM_START_MAX_S:-7200} * 2 ))" || return
 
   echo "[thanos] starting thanos sidecar $VERSION" >&2
   "$THANOS_BIN" sidecar "${SIDECAR_FLAGS[@]}" > "$DATADIR/sidecar.log" 2>&1 &
@@ -427,9 +437,10 @@ fi
 # Post-load settle: identical two-phase wait to the prometheus adapter,
 # against the ingest Prometheus's /metrics -- it owns the TSDB here. Phase 1
 # waits for the head to drain to its steady-state span; phase 2 waits for
-# block compaction to go idle (no block being populated and the compaction
-# counter flat for a full quiet window). Same default cap (10800s) as the
-# prometheus adapter so the two entries sit on comparably settled stores.
+# block compaction to go idle (no block being populated, no WAL checkpoint
+# being written, and the compaction counter flat for a full quiet window).
+# Same default cap (10800s) as the prometheus adapter so the two entries sit
+# on comparably settled stores.
 END_UNIX="$(python3 -c "import json;print(json.load(open('$DATASET_DIR/manifest.json'))['end_unix'])")"
 HEAD_TARGET_MS=$(( (END_UNIX + SHIFT_S - 3*3600) * 1000 ))
 SETTLE_MAX_S="${BENCH_THANOS_SETTLE_MAX_S:-$(bench_single_host_settle_max_s "$SIZE_LETTER")}"
@@ -467,11 +478,14 @@ HEAD_MIN_AT_QUERY="${HEAD_MIN_MS:-}"
 QUIET_TARGET_S="${BENCH_THANOS_SETTLE_QUIET_S:-300}"
 COMPACT_TOTAL=""
 QUIET_S=0
-while (( SETTLE_WAIT_S < SETTLE_MAX_S )); do
+CHECKPOINTING=1
+while (( SETTLE_MAX_S > 0 && (SETTLE_WAIT_S < SETTLE_MAX_S || CHECKPOINTING) )); do
   METRICS="$(curl -s "http://127.0.0.1:$PROM_PORT/metrics" 2>/dev/null)"
   POPULATING="$(awk '/^prometheus_tsdb_compaction_populating_block /{printf "%.0f", $2}' <<<"$METRICS")"
   TOTAL="$(awk '/^prometheus_tsdb_compactions_total /{printf "%.0f", $2}' <<<"$METRICS")"
-  if [[ "${POPULATING:-0}" == "0" && -n "$TOTAL" && "$TOTAL" == "$COMPACT_TOTAL" ]]; then
+  CHECKPOINTING=0
+  bench_prometheus_checkpointing <<<"$METRICS" && CHECKPOINTING=1
+  if [[ "$CHECKPOINTING" == "0" && "${POPULATING:-0}" == "0" && -n "$TOTAL" && "$TOTAL" == "$COMPACT_TOTAL" ]]; then
     QUIET_S=$(( QUIET_S + 15 ))
     if (( QUIET_S >= QUIET_TARGET_S )); then
       SETTLE_WAIT_S=$(( $(date +%s) - SETTLE_T0 ))
@@ -487,7 +501,7 @@ while (( SETTLE_WAIT_S < SETTLE_MAX_S )); do
   SETTLE_WAIT_S=$(( $(date +%s) - SETTLE_T0 ))
   if (( SETTLE_WAIT_S % 300 < 15 )); then
     bench_log_settle thanos unknown \
-      "stage=compaction-idle compactions_total=${TOTAL:-unknown} populating=${POPULATING:-unknown} quiet_s=$QUIET_S waited_s=$SETTLE_WAIT_S"
+      "stage=compaction-idle compactions_total=${TOTAL:-unknown} populating=${POPULATING:-unknown} checkpointing=$CHECKPOINTING quiet_s=$QUIET_S waited_s=$SETTLE_WAIT_S"
   fi
 done
 if (( SETTLE_WAIT_S >= SETTLE_MAX_S )) && [[ "$SETTLE_MAX_S" -gt 0 ]]; then
@@ -538,6 +552,7 @@ res = {
     "data_size_bytes": int(tsdb_b or 0),
     "data_size_detail": {
         "tsdb_dir_bytes": int(tsdb_b or 0),
+        "wal_compression": "$WAL_COMPRESSION" == "1",
         "note": "Thanos (sidecar topology) size is the ingest Prometheus's live TSDB dir (WAL + head chunks + blocks); the sidecar adds no storage of its own and no object storage is configured.",
     },
     "topology": {
@@ -557,7 +572,7 @@ res = {
         "capped": settle_capped == "1",
         "head_min_time_ms_at_query": int(head_min) if head_min else None,
         "compactions_total_at_query": int(compactions) if compactions else None,
-        "note": "post-load wait for the ingest Prometheus's head to drain to steady-state span, then for block compaction to go idle (populating=0, compactions_total flat for the quiet window), before queries; identical posture and cap to the prometheus adapter",
+        "note": "post-load wait for the ingest Prometheus's head to drain to steady-state span, then for block compaction to go idle (populating=0, no WAL checkpoint in progress, compactions_total flat for the quiet window), before queries; identical posture and cap to the prometheus adapter",
     },
     "storage_accounting": "prom_live_tsdb_dir",
     "time_shift_s": q.get("time_shift"),

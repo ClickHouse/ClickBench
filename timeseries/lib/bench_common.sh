@@ -101,6 +101,25 @@ bench_single_host_load_pace_ms() {
   esac
 }
 
+# One Prometheus thread writes the blocks, collects the head and checkpoints the
+# WAL. At XL a full-speed load brings a two-hour block every 33 s, which is all
+# the time that thread needs. Once it falls behind, the head grows until the
+# memory is full. These two defaults keep it ahead: a short pause per frame, and
+# a WAL that checkpoints do not have to decompress.
+bench_prometheus_load_pace_ms() {
+  case "${1^^}" in
+    XL) echo 150 ;;
+    *) bench_single_host_load_pace_ms "$1" ;;
+  esac
+}
+
+bench_prometheus_wal_compression() {
+  case "${1^^}" in
+    XL) echo 0 ;;
+    *) echo 1 ;;
+  esac
+}
+
 bench_single_host_query_timeout() {
   case "${1^^}" in
     XXL) echo 2h ;;
@@ -120,6 +139,19 @@ bench_single_host_settle_max_s() {
     XXL) echo 21600 ;;
     *) echo 10800 ;;
   esac
+}
+
+# Whether Prometheus is writing a WAL checkpoint, from its /metrics on stdin.
+# The compactor writes it between the head and the block compactions, so
+# compactions_total stays flat while blocks still wait to be merged. Prometheus
+# cannot interrupt a checkpoint, so a stop waits for it as well. Every
+# checkpoint that starts ends as a WAL truncation or as a failure.
+bench_prometheus_checkpointing() {
+  awk '
+    $1 == "prometheus_tsdb_checkpoint_creations_total" { started = $2 }
+    $1 == "prometheus_tsdb_checkpoint_creations_failed_total" { ended += $2 }
+    $1 == "prometheus_tsdb_wal_truncate_duration_seconds_count" { ended += $2 }
+    END { exit !(started > ended) }'
 }
 
 # Create a run-local directory for adapter data.

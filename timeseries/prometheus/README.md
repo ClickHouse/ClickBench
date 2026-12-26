@@ -26,14 +26,24 @@ Pinned release: `prometheus 3.13.2`, native linux binary for the host architectu
 
 ## Fairness notes
 
+At XL the loader pauses 150 ms after each frame (`loader.pace_ms`) and the WAL
+is written uncompressed (`--no-storage.tsdb.wal-compression`). One Prometheus
+thread writes the blocks, collects the head and checkpoints the WAL, and a
+full-speed load at XL needs all of its time. Prometheus 3.17.0 fell behind
+there: the head grew to more than 100 GiB, and the load took 9 hours or failed.
+The uncompressed WAL is part of the reported data size. The other sizes keep the
+default. The Thanos systems ingest through the same Prometheus settings.
+
 Prometheus is the returned-value reference. The adapter raises
 `--query.timeout` and `--query.max-samples` so protective shared-server limits
 do not reject suite queries that fit the benchmark host.
 
 Settle is passive. The adapter waits for the head to drain to its steady-state
-span, `prometheus_tsdb_compaction_populating_block` to reach zero, and
-`prometheus_tsdb_compactions_total` to remain unchanged for the quiet window.
-`BENCH_PROM_SETTLE_MAX_S` defaults to 10800 seconds.
+span, `prometheus_tsdb_compaction_populating_block` to reach zero, any WAL
+checkpoint to end, and `prometheus_tsdb_compactions_total` to remain unchanged
+for the quiet window. `BENCH_PROM_SETTLE_MAX_S` defaults to 10800 seconds; only
+a checkpoint that is still being written extends the wait past it, because
+Prometheus cannot stop before it ends.
 
 The true-cold lifecycle restarts Prometheus before each query. Prometheus has
 no configured query result cache. Storage is the complete live TSDB directory,
