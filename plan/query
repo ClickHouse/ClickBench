@@ -1,0 +1,21 @@
+#!/bin/bash
+set -e
+query=$(cat)
+export DB_PATH="$PWD/.clickbench/hits.db"
+printf '%s\n' "$query" > .clickbench/q1.sql
+rm -f .clickbench/q1.txt
+
+start=${EPOCHREALTIME/[^0-9]/}
+# tester reports failed queries in its log even when it exits with zero.
+.clickbench/tester tpch1g --query_id 1 > .clickbench/query.log
+if ! grep -q '^Query 1 took .* success$' .clickbench/query.log; then
+    cat .clickbench/query.log >&2
+    exit 1
+fi
+# A global aggregate must return a row even if no rows match the filter.
+case "$query" in
+    'SELECT COUNT(*) FROM hits'*) test -s .clickbench/q1.txt ;;
+esac
+cat .clickbench/q1.txt
+elapsed=$(( ${EPOCHREALTIME/[^0-9]/} - start ))
+printf '%d.%06d\n' $((elapsed / 1000000)) $((elapsed % 1000000)) >&2
