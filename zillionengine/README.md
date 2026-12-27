@@ -122,7 +122,7 @@ Two things to know when judging `tuned: no`:
 
 - **Stored sums and counts.** By default the program may answer from them. Our `query` script switches that off with
   `GRIDZ_NO_MEMO=1` (see Settings), for every query.
-- **The 500 seconds under Limits.** This default was chosen with ClickBench's limit of 600 seconds a query in mind.
+- **The 500 seconds under Limits.** This default was chosen with the limit of 600 seconds a query in `random/` in mind.
   `GRIDZ_WAIT_SECONDS` changes it; the scripts here don't set it.
 
 ## SQL
