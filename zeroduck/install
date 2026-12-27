@@ -1,0 +1,21 @@
+#!/bin/bash
+set -e
+
+if [ "$(uname -sm)" != "Linux aarch64" ]; then
+    echo "ZeroDuck requires Linux ARM64. Use a Graviton machine such as c8g.4xlarge." >&2
+    exit 1
+fi
+
+revision=5f97ac9b77f11319b39c7956045887d653d7bdbe
+git init -q .clickbench
+cd .clickbench
+if ! git cat-file -e "$revision" 2>/dev/null; then
+    git fetch -q --depth=1 https://github.com/kamikaz1k/zeroduck.git "$revision"
+fi
+git checkout -q "$revision" -- engine examples/setup.sh examples/orders.parquet
+
+# Upstream's setup verifies the ZeroLang packer. Build the default SQL reader
+# here so no download or packing happens in a timed query.
+bash examples/setup.sh
+bash engine/sql/join/source.sh --shared > reader.hex
+.tools/zero pack --file reader.hex --out zeroduck --executable
