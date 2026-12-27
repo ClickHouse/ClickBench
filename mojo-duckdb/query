@@ -1,0 +1,13 @@
+#!/bin/bash
+set -e
+query=$(cat)
+# Comments preserve unsupported query slots in the 43-line input.
+if [[ $query == '-- '* ]]; then
+    echo "Unsupported query: $query" >&2
+    exit 1
+fi
+
+start=${EPOCHREALTIME/[^0-9]/}
+PYTHONPATH=.clickbench/python .clickbench/venv/bin/python run.py "$query"
+elapsed=$(( ${EPOCHREALTIME/[^0-9]/} - start ))
+printf '%d.%06d\n' $((elapsed / 1000000)) $((elapsed % 1000000)) >&2
