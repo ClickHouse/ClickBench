@@ -1,0 +1,10 @@
+#!/bin/bash
+set -e
+query=$(cat)
+source_sql=$(<source.sql)
+query=${query/ FROM hits/ FROM "$source_sql"}
+
+start=${EPOCHREALTIME/[^0-9]/}
+.clickbench/target/release/duckdb-rust -c "$query"
+elapsed=$(( ${EPOCHREALTIME/[^0-9]/} - start ))
+printf '%d.%06d\n' $((elapsed / 1000000)) $((elapsed % 1000000)) >&2
