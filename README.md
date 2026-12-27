@@ -392,8 +392,10 @@ Systems that have been identified to have known limitations or issues and could 
 - Cassandra (see [discussion](https://github.com/ClickHouse/ClickBench/issues/384))
 - csvq (see [README](https://github.com/ClickHouse/ClickBench/tree/main/csvq))
 - dsq (see [README](https://github.com/ClickHouse/ClickBench/tree/main/dsq))
+- duckdb-go by YANGGMM (see [README](duckdb-go/README.md))
 - Hydrolix (see [README](https://github.com/ClickHouse/ClickBench/tree/main/hydrolix))
 - LoctusDB (see [README](https://github.com/ClickHouse/ClickBench/tree/main/locustdb))
+- loup-duckdb (see [README](loup-duckdb/README.md))
 - ScyllaDB (see [discussion](https://github.com/ClickHouse/ClickBench/issues/384))
 - S3 select command in AWS (see [README](https://github.com/ClickHouse/ClickBench/tree/main/s3select))
 
