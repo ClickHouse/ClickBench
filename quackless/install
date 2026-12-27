@@ -1,0 +1,19 @@
+#!/bin/bash
+set -e
+sudo apt-get install -y build-essential git curl
+
+revision=a6961b891d62b416a7ec81c4200399a12210f4d3
+git init -q .clickbench
+cd .clickbench
+if ! git cat-file -e "$revision" 2>/dev/null; then
+    git fetch -q --depth=1 https://github.com/omerfaizan10/quackless.git "$revision"
+fi
+git checkout -q --detach "$revision"
+
+export PATH="$HOME/.cargo/bin:$PATH"
+if ! command -v rustup >/dev/null; then
+    curl -fsSL https://sh.rustup.rs -o rustup-init.sh
+    sh rustup-init.sh -y --profile minimal --default-toolchain none
+fi
+rustup toolchain install stable --profile minimal
+cargo +stable build --release --locked -j 8 --bin quackless
