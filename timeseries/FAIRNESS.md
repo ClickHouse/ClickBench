@@ -61,6 +61,8 @@ Each query runs three times. Before each query, the adapter:
 5. Runs `sync` and drops host caches again.
 
 Run one is cold. Warm latency is the lower latency from runs two and three.
+The answer of every run is checked after its timer stops. A failed run has no
+latency, and its query has an error.
 A failed stop, cache drop, restart, or health check invalidates the run.
 The query runner writes a UTC timestamp after each logical query completes.
 
