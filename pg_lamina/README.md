@@ -1,9 +1,9 @@
-# pg_lamina (v0.5.1, untuned)
+# pg_lamina (v0.5.2, untuned)
 
-[pg_lamina](https://github.com/justusepostgres/pg_lamina) v0.5.1 is a pure-Rust granular columnar storage (Format v2) and vectorized SIMD query engine running natively inside PostgreSQL 17, 18, and 19 (zero external services, zero DataFusion).
+[pg_lamina](https://github.com/justusepostgres/pg_lamina) v0.5.2 is a pure-Rust granular columnar storage (Format v2) and vectorized SIMD query engine running natively inside PostgreSQL 17, 18, and 19 (zero external services, zero DataFusion).
 
 ## Benchmark Setup
-- **Version:** `v0.5.1` (`shared_preload_libraries = 'pg_lamina'`, RAM-scaled `shared_buffers`, `max_worker_processes = 32`, `lamina.dict_code_counts = off`)
+- **Version:** `v0.5.2` (`shared_preload_libraries = 'pg_lamina'`, RAM-scaled `shared_buffers`, `max_worker_processes = 32`, `lamina.dict_code_counts = off`)
 - **Dataset:** Official ClickBench `hits.parquet` (99,997,497 rows × 105 columns) ingested via `lamina.ingest_parquet()` sorted by `(CounterID, EventDate, UserID, EventTime, WatchID)`
 - **Execution:** Standard 43 ClickBench queries via `lamina.query(...)` using `psql` per run (`Cold` after full PostgreSQL restart + `drop_caches`, followed by `Hot1` and `Hot2`).
 
