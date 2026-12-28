@@ -1,0 +1,17 @@
+#!/bin/bash
+set -eu
+. ./env.sh
+
+./check
+if [ ! -s hits.tsv ]; then
+    echo "Missing or empty hits.tsv" >&2
+    exit 1
+fi
+sql -c 'DROP TABLE IF EXISTS hits' -f create.sql
+copied=$(sql -v file="$PWD/hits.tsv" <<< "COPY hits FROM :'file';")
+echo "$copied"
+if [ "$copied" != "COPY 99997497" ]; then
+    echo "Expected 99997497 rows in hits" >&2
+    exit 1
+fi
+rm hits.tsv

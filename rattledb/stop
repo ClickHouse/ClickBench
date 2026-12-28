@@ -1,0 +1,17 @@
+#!/bin/bash
+set -eu
+. ./env.sh
+
+if running; then
+    # SIGTERM checkpoints the cluster. Wait for it to release the data directory.
+    kill -TERM "$pid"
+    for _ in {1..1200}; do
+        running || break
+        sleep 0.1
+    done
+    if running; then
+        echo "rattled did not stop within 120 seconds" >&2
+        exit 1
+    fi
+fi
+rm -f server.pid

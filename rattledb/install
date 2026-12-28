@@ -1,0 +1,19 @@
+#!/bin/bash
+set -eu
+
+if [ "$(uname -sm)" != "Linux x86_64" ]; then
+    echo "rattleDB requires Linux x86-64." >&2
+    exit 1
+fi
+
+if ! command -v psql >/dev/null || ! command -v curl >/dev/null; then
+    sudo apt-get update
+    sudo apt-get install -y ca-certificates curl postgresql-client
+fi
+
+mkdir -p .clickbench
+cd .clickbench
+curl -fsSL --retry 3 -o rattled.tmp https://github.com/Dampish0/rattledb/releases/download/v0.5.1-alpha/rattled
+echo '0c85b89164819a112f3925903b604fa7243dcb7bfbf7658fc098ebe308a6df86  rattled.tmp' | sha256sum -c -
+chmod +x rattled.tmp
+mv rattled.tmp rattled

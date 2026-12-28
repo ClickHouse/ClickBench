@@ -1,0 +1,13 @@
+#!/bin/bash
+set -eu
+. ./env.sh
+
+# psql reports client round-trip time after the last result row.
+out=$(sql -qAt -c '\timing on' -c "$(cat)")
+timing=${out##*$'\n'}
+if [[ ! $timing =~ ^Time:\ ([0-9]+\.[0-9]+)\ ms ]]; then
+    echo "Missing psql timing" >&2
+    exit 1
+fi
+printf '%s\n' "$out" | sed '$d'
+awk -v ms="${BASH_REMATCH[1]}" 'BEGIN { printf "%.6f\n", ms / 1000 }' >&2
