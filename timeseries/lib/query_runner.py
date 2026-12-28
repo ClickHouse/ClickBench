@@ -306,6 +306,7 @@ def run_repetitions(
     reject_partial=False,
     extra_params=None,
     auth=None,
+    keep_data=False,
 ):
     latencies = [None] * runs
     data = None
@@ -317,12 +318,18 @@ def run_repetitions(
             latency, response = run_once(
                 api_base, query, times, extra_params=extra_params, auth=auth
             )
+            # Check every run, after its timer has stopped: a server that has
+            # died or rejects the query answers fast, and must not count as fast.
+            response_data = prom_io.extract_data_from_http_api_response(
+                response, reject_partial=reject_partial
+            )
             latencies[run_idx] = latency
             if run_idx == 0:
-                data = prom_io.extract_data_from_http_api_response(
-                    response, reject_partial=reject_partial
-                )
-                fingerprint = fingerprint_data(data, eps, rel_eps)
+                fingerprint = fingerprint_data(response_data, eps, rel_eps)
+                if keep_data:
+                    data = response_data
+            # Two parsed answers of a large query may not fit in memory.
+            del response, response_data
         except Exception as exc:
             message = str(exc)
             if error is None:
@@ -519,6 +526,7 @@ def main():
             reject_partial=args.reject_partial,
             extra_params=extra_params,
             auth=http_auth,
+            keep_data=args.store_full_data,
         )
         triple = "[" + ", ".join("null" if l is None else f"{l:.4f}" for l in latencies) + "],"
         print(f"{triple}  -- {q['name']}")

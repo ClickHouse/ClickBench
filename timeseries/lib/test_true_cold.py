@@ -274,11 +274,50 @@ class FragmentMergeTest(unittest.TestCase):
         self.assertNotIn("ebs", json.dumps(result["query_posture"]).lower())
 
 
+class FakeResponse:
+    def __init__(self, status_code=200, body=None):
+        self.status_code = status_code
+        self.body = body or {"status": "success", "data": {"resultType": "vector", "result": []}}
+        self.text = json.dumps(self.body)
+
+    def json(self):
+        return self.body
+
+
 class RunRepetitionsTest(unittest.TestCase):
+    def run_with(self, *responses):
+        runs = [(float(i), response) for i, response in enumerate(responses, 1)]
+        with mock.patch("lib.query_runner.run_once", side_effect=runs):
+            return run_repetitions("http://example", {"name": "q"}, {}, 3, reject_partial=True)
+
+    def test_three_good_runs(self):
+        latencies, _data, fingerprint, error, run_errors = self.run_with(
+            FakeResponse(), FakeResponse(), FakeResponse()
+        )
+        self.assertEqual([1.0, 2.0, 3.0], latencies)
+        self.assertEqual("vector", fingerprint["result_type"])
+        self.assertIsNone(error)
+        self.assertEqual([], run_errors)
+
+    def test_failed_warm_run_is_an_error_and_has_no_latency(self):
+        partial = {"status": "success", "isPartial": True, "data": {"resultType": "vector", "result": []}}
+        for bad in (
+            FakeResponse(422, {"status": "error"}),
+            FakeResponse(200, {"status": "error"}),
+            FakeResponse(200, partial),
+        ):
+            latencies, _data, fingerprint, error, run_errors = self.run_with(
+                FakeResponse(), FakeResponse(), bad
+            )
+            self.assertEqual([1.0, 2.0, None], latencies)
+            self.assertIsNotNone(fingerprint)
+            self.assertIsNotNone(error)
+            self.assertEqual([3], [item["run"] for item in run_errors])
+
     def test_failed_run_keeps_null_latency_slot(self):
         with mock.patch(
             "lib.query_runner.run_once",
-            side_effect=[RuntimeError("cold failed"), (2.0, {}), (3.0, {})],
+            side_effect=[RuntimeError("cold failed"), (2.0, FakeResponse()), (3.0, FakeResponse())],
         ):
             latencies, _data, _fingerprint, error, run_errors = run_repetitions(
                 "http://example", {"name": "q"}, {}, 3
