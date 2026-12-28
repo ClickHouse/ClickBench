@@ -9,12 +9,62 @@ mysql -h127.0.0.1 -P9030 -uroot -e "CREATE DATABASE hits"
 sleep 5
 mysql -h127.0.0.1 -P9030 -uroot hits < "$ROOT/create.sql"
 
-curl --location-trusted \
-    -u root: \
-    -T "hits.tsv" \
-    -H "label:hits_$(date +%s)" \
-    -H "columns: WatchID,JavaEnable,Title,GoodEvent,EventTime,EventDate,CounterID,ClientIP,RegionID,UserID,CounterClass,OS,UserAgent,URL,Referer,IsRefresh,RefererCategoryID,RefererRegionID,URLCategoryID,URLRegionID,ResolutionWidth,ResolutionHeight,ResolutionDepth,FlashMajor,FlashMinor,FlashMinor2,NetMajor,NetMinor,UserAgentMajor,UserAgentMinor,CookieEnable,JavascriptEnable,IsMobile,MobilePhone,MobilePhoneModel,Params,IPNetworkID,TraficSourceID,SearchEngineID,SearchPhrase,AdvEngineID,IsArtifical,WindowClientWidth,WindowClientHeight,ClientTimeZone,ClientEventTime,SilverlightVersion1,SilverlightVersion2,SilverlightVersion3,SilverlightVersion4,PageCharset,CodeVersion,IsLink,IsDownload,IsNotBounce,FUniqID,OriginalURL,HID,IsOldCounter,IsEvent,IsParameter,DontCountHits,WithHash,HitColor,LocalEventTime,Age,Sex,Income,Interests,Robotness,RemoteIP,WindowName,OpenerName,HistoryLength,BrowserLanguage,BrowserCountry,SocialNetwork,SocialAction,HTTPError,SendTiming,DNSTiming,ConnectTiming,ResponseStartTiming,ResponseEndTiming,FetchTiming,SocialSourceNetworkID,SocialSourcePage,ParamPrice,ParamOrderID,ParamCurrency,ParamCurrencyID,OpenstatServiceName,OpenstatCampaignID,OpenstatAdID,OpenstatSourceID,UTMSource,UTMMedium,UTMCampaign,UTMContent,UTMTerm,FromTag,HasGCLID,RefererHash,URLHash,CLID" \
-    http://localhost:8030/api/hits/hits/_stream_load
+# Doris is not capable of loading a file larger than 100 GiB with a stream
+# load: the BE refuses a request whose body is over `streaming_load_max_mb`
+# (102400 by default), the same limit as in StarRocks. For the 760 GB file of
+# one billion rows, the answer would be:
+#
+#   "Status": "Fail",
+#   "Message": "body size 759546199533 exceed BE's conf `streaming_load_max_mb`
+#       107374182400. increase it if you are sure this load is reasonable"
+#
+# The refusal comes with the HTTP status 200, so `curl` succeeds, and the
+# queries would run on an empty table.
+#
+# The workaround: a file over the limit is loaded in pieces, one stream load
+# after another, and the status of every stream load is checked.
+MAX_BODY_BYTES=$((102400 * 1024 * 1024))
+
+# About a third of the original file (75 GB), which is loaded in one request.
+PIECE_BYTES=$((25 * 1024 * 1024 * 1024))
+
+LABEL="hits_$(date +%s)"
+export LABEL
+
+# Loads a file, or the standard input if the file is "-", with one stream load
+# under the given label. Fails unless Doris reports that the data is loaded:
+# "Publish Timeout" means loaded as well, but visible with a delay.
+#
+# The data from the standard input cannot be sent twice, so `curl` has to wait
+# for the redirect from the FE to the BE before it sends anything: by default
+# it waits for one second only.
+stream_load() {
+    local response
+    response=$(curl --silent --show-error --location-trusted \
+        --expect100-timeout 300 \
+        -u root: \
+        -T "$1" \
+        -H "Expect: 100-continue" \
+        -H "label:$2" \
+        -H "columns: WatchID,JavaEnable,Title,GoodEvent,EventTime,EventDate,CounterID,ClientIP,RegionID,UserID,CounterClass,OS,UserAgent,URL,Referer,IsRefresh,RefererCategoryID,RefererRegionID,URLCategoryID,URLRegionID,ResolutionWidth,ResolutionHeight,ResolutionDepth,FlashMajor,FlashMinor,FlashMinor2,NetMajor,NetMinor,UserAgentMajor,UserAgentMinor,CookieEnable,JavascriptEnable,IsMobile,MobilePhone,MobilePhoneModel,Params,IPNetworkID,TraficSourceID,SearchEngineID,SearchPhrase,AdvEngineID,IsArtifical,WindowClientWidth,WindowClientHeight,ClientTimeZone,ClientEventTime,SilverlightVersion1,SilverlightVersion2,SilverlightVersion3,SilverlightVersion4,PageCharset,CodeVersion,IsLink,IsDownload,IsNotBounce,FUniqID,OriginalURL,HID,IsOldCounter,IsEvent,IsParameter,DontCountHits,WithHash,HitColor,LocalEventTime,Age,Sex,Income,Interests,Robotness,RemoteIP,WindowName,OpenerName,HistoryLength,BrowserLanguage,BrowserCountry,SocialNetwork,SocialAction,HTTPError,SendTiming,DNSTiming,ConnectTiming,ResponseStartTiming,ResponseEndTiming,FetchTiming,SocialSourceNetworkID,SocialSourcePage,ParamPrice,ParamOrderID,ParamCurrency,ParamCurrencyID,OpenstatServiceName,OpenstatCampaignID,OpenstatAdID,OpenstatSourceID,UTMSource,UTMMedium,UTMCampaign,UTMContent,UTMTerm,FromTag,HasGCLID,RefererHash,URLHash,CLID" \
+        http://localhost:8030/api/hits/hits/_stream_load) || { echo "$response"; return 1; }
+    echo "$response"
+    if ! grep -qE '"Status": "(Success|Publish Timeout)"' <<< "$response"; then
+        echo "Doris did not load the data (label $2)" >&2
+        return 1
+    fi
+}
+
+if [ "$(stat -L -c %s hits.tsv)" -le "$MAX_BODY_BYTES" ]; then
+    stream_load hits.tsv "$LABEL"
+else
+    # `split` cuts the file at the ends of lines and runs the filter with $SHELL
+    # for every piece: the function is exported for bash. A failed piece makes
+    # `split`, and the load, fail.
+    export -f stream_load
+    SHELL=/bin/bash split --line-bytes="$PIECE_BYTES" --numeric-suffixes \
+        --filter='stream_load - "${LABEL}_${FILE}"' hits.tsv piece_
+fi
 
 rm -f hits.tsv hits.tsv.gz
 sync
