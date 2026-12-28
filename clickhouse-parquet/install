@@ -2,7 +2,11 @@
 set -e -o pipefail
 
 if [ ! -x ./clickhouse ]; then
-    curl -fsSL --retry 10 --retry-delay 60 --retry-all-errors https://clickhouse.com/ | sh
+    # Not for merge: the CI release build of https://github.com/ClickHouse/ClickHouse/pull/144238
+    case "$(uname -m)" in x86_64) arch=amd ;; aarch64) arch=arm ;; *) echo "No build for $(uname -m)" >&2; exit 1 ;; esac
+    curl -fsSL --retry 10 --retry-delay 60 --retry-all-errors -o clickhouse \
+        "https://clickhouse-builds.s3.amazonaws.com/PRs/144238/a926e02ace290f3bfe1fc86754da61862c2d4b5c/pr/build_${arch}_release/clickhouse"
+    chmod +x clickhouse
 fi
 # The binary is self-extracting: it decompresses itself on the first run.
 # Do it here, rather than when ./start and ./check run it at the same time.
