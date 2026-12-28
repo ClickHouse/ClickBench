@@ -1,0 +1,13 @@
+#!/bin/bash
+set -eu
+. ./env.sh
+
+sql --data-binary @create.sql
+mv hits_*.parquet .clickbench/input/
+sql -d "INSERT INTO hits FROM INFILE 'hits_*.parquet' FORMAT Parquet"
+rows=$(sql -d 'SELECT count() FROM hits')
+if [ "$rows" != 99997497 ]; then
+    echo "Expected 99997497 rows in hits, got $rows" >&2
+    exit 1
+fi
+rm .clickbench/input/hits_*.parquet
