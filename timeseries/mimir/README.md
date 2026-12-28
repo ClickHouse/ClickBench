@@ -5,7 +5,7 @@ Pinned release: `mimir 2.14.0`, native linux binary for the host architecture (o
 
 - Mode: monolithic (`-target=all`), filesystem blocks, `multitenancy_enabled: false`
 - Write: `POST /api/v1/push` with Remote Write 2.0 by default. Override with
-  `BENCH_REMOTE_WRITE_VERSION=1`. Series-sharded parallel connections; default a quarter of the host cores (override with `BENCH_LOAD_CONNECTIONS`; long jittered backfills are memory-bound and may need fewer). `limits.out_of_order_time_window: 6h` covers the bounded cross-shard skew
+  `BENCH_REMOTE_WRITE_VERSION=1`. Series-sharded parallel connections; default a quarter of the host cores, at most 8 (override with `BENCH_LOAD_CONNECTIONS`; long jittered backfills are memory-bound and may need fewer). `limits.out_of_order_time_window: 6h` covers the bounded cross-shard skew
 - Query: `/prometheus/api/v1/query[_range]`
 - Storage accounting: `mimir_filesystem_blocks` (`du` of the run's data dir)
 - Resources: whole machine, server defaults (no caps)

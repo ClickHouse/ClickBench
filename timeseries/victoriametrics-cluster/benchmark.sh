@@ -119,21 +119,9 @@ VM_MEM_ARGS=()
 [[ -n "${BENCH_VM_MEMORY_ALLOWED_PERCENT:-}" ]] && \
   VM_MEM_ARGS+=(-memory.allowedPercent="$BENCH_VM_MEMORY_ALLOWED_PERCENT")
 
-# Scale -search.maxSamplesPerQuery with size profile (see victoriametrics-single).
-SIZE_LETTER="${BENCH_SIZE:-${BENCH_SIZE_PATH:-}}"
-if [[ -z "$SIZE_LETTER" && -f "$DATASET_DIR/manifest.json" ]]; then
-  SIZE_LETTER="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("scale_size") or "")' "$DATASET_DIR/manifest.json")"
-fi
-case "${SIZE_LETTER^^}" in
-  XXL) MAX_SAMPLES_DEFAULT=500000000000 ;;
-  XL)  MAX_SAMPLES_DEFAULT=20000000000 ;;
-  *)   MAX_SAMPLES_DEFAULT=5000000000 ;;
-esac
-MAX_SAMPLES="${BENCH_VM_MAX_SAMPLES_PER_QUERY:-$MAX_SAMPLES_DEFAULT}"
-VM_SEARCH_WORKERS_ARGS=()
-if [[ "${SIZE_LETTER^^}" == "XXL" ]]; then
-  VM_SEARCH_WORKERS_ARGS+=(-search.maxWorkersPerQuery=64)
-fi
+# See victoriametrics-single for this cap.
+MAX_SAMPLES="${BENCH_VM_MAX_SAMPLES_PER_QUERY:-500000000000}"
+QUERY_TIMEOUT="${BENCH_VM_QUERY_TIMEOUT:-$BENCH_QUERY_TIMEOUT_DEFAULT}"
 
 stop_vm_cluster() {
   local pid
@@ -190,8 +178,8 @@ start_vm_cluster() {
     -search.latencyOffset=0s \
     -search.disableCache \
     -search.maxSamplesPerQuery="$MAX_SAMPLES" \
-    "${VM_SEARCH_WORKERS_ARGS[@]}" \
-    -search.maxQueryDuration=30m \
+    -search.maxWorkersPerQuery="$(bench_host_cpus)" \
+    -search.maxQueryDuration="$QUERY_TIMEOUT" \
     "${VM_MEM_ARGS[@]}" \
     > "$DATADIR/vmselect.log" 2>&1 &
   SELECT_PID=$!

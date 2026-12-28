@@ -89,7 +89,9 @@ sharded round-robin across connections. Each connection sends frames in
 timestamp order. A bounded-skew barrier keeps shards within eight frames of
 the slowest shard. The systems that ingest through Prometheus (Prometheus
 and both Thanos systems) also pass `--max-skew-minutes 45`: Prometheus takes
-samples more than one hour behind the newest one as out of order.
+samples more than one hour behind the newest one as out of order. They also pass
+`--head-metrics-url`, and the loader then waits when Prometheus falls behind
+with writing its blocks. See [the Prometheus adapter](prometheus/README.md#fairness-notes).
 
 `--remote-write-version` selects the protobuf. The loader default is `1`
 (`prometheus.WriteRequest`). Adapters that advertise Remote Write 2.0 pass

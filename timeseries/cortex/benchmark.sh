@@ -14,7 +14,7 @@
 #   BENCH_CORTEX_SETTLE_QUIET_S  compactor quiet window (default 300)
 #   BENCH_CORTEX_BLOCK_SYNC_MAX_S query-only block sync cap (default 1800)
 #   BENCH_CORTEX_GOMEMLIMIT_PCT   Go soft heap cap as a percentage of host RAM
-#                         (default 65)
+#                         (default 85)
 #   BENCH_ONLY_QUERIES    comma-separated query names to rerun; writes the
 #                         subset to its own file and leaves the recorded result
 #                         untouched
@@ -36,18 +36,13 @@ DATASET_DIR="${BENCH_DATASET_DIR:-$ROOT/dataset}"
 RESULTS_DIR="$(bench_results_dir cortex)"
 VERSION="${BENCH_CORTEX_VERSION:-1.22.0}"
 PORT="${BENCH_CORTEX_PORT:-19008}"
-SIZE_LETTER="$(bench_size_letter "$DATASET_DIR")"
-# Quarter of the host cores: Cortex's ingester carries more per-sample overhead
+# A quarter of the host cores, at most eight: Cortex's ingester carries more per-sample overhead
 # than Prometheus (distributor hop + ingester); higher counts grow the heap
 # past physical memory during backfill without improving throughput.
-CONNS="${BENCH_LOAD_CONNECTIONS:-$(bench_single_host_load_connections "$SIZE_LETTER")}"
-LOAD_PACE_MS="${BENCH_LOAD_PACE_MS:-$(bench_single_host_load_pace_ms "$SIZE_LETTER")}"
-QUERY_TIMEOUT="${BENCH_CORTEX_QUERY_TIMEOUT:-$(bench_single_host_query_timeout "$SIZE_LETTER")}"
-case "${SIZE_LETTER^^}" in
-  XXL) QUERY_MSG_DEFAULT=2147483648; GOMEMLIMIT_PCT_DEFAULT=85 ;;
-  *) QUERY_MSG_DEFAULT=1073741824; GOMEMLIMIT_PCT_DEFAULT=65 ;;
-esac
-QUERY_MSG_BYTES="${BENCH_CORTEX_MAX_QUERY_MSG_BYTES:-$QUERY_MSG_DEFAULT}"
+CONNS="${BENCH_LOAD_CONNECTIONS:-$(bench_ingest_connections)}"
+LOAD_PACE_MS="${BENCH_LOAD_PACE_MS:-0}"
+QUERY_TIMEOUT="${BENCH_CORTEX_QUERY_TIMEOUT:-$BENCH_QUERY_TIMEOUT_DEFAULT}"
+QUERY_MSG_BYTES="${BENCH_CORTEX_MAX_QUERY_MSG_BYTES:-2147483648}"
 SHIFT_S="${BENCH_TIME_SHIFT_S:-0}"
 SHIFT_MS=$(( SHIFT_S * 1000 ))
 RW_VERSION="$(bench_remote_write_version 2)"
@@ -106,7 +101,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-GOMEMLIMIT_PCT="${BENCH_CORTEX_GOMEMLIMIT_PCT:-$GOMEMLIMIT_PCT_DEFAULT}"
+GOMEMLIMIT_PCT="${BENCH_CORTEX_GOMEMLIMIT_PCT:-85}"
 GOMEMLIMIT_BYTES=$(( $(awk '/MemTotal/ {print $2}' /proc/meminfo) * 1024 * GOMEMLIMIT_PCT / 100 ))
 # A kept data dir is queried with the same components that served the original
 # run, minus the compactor: its cleaner owns block deletion and would rewrite
@@ -137,7 +132,7 @@ stop_cortex() {
 
 start_cortex() {
   local ready=0 code block_sync_t0 blocks_loaded
-  echo "[cortex] starting cortex $VERSION (native monolithic, whole machine, size=${SIZE_LETTER:-default}, connections=$CONNS, pace_ms=$LOAD_PACE_MS, gomemlimit_pct=$GOMEMLIMIT_PCT, query_timeout=$QUERY_TIMEOUT, query_msg_bytes=$QUERY_MSG_BYTES)" >&2
+  echo "[cortex] starting cortex $VERSION (native monolithic, whole machine, connections=$CONNS, pace_ms=$LOAD_PACE_MS, gomemlimit_pct=$GOMEMLIMIT_PCT, query_timeout=$QUERY_TIMEOUT, query_msg_bytes=$QUERY_MSG_BYTES)" >&2
   ( cd "$DATADIR" && exec env GOMEMLIMIT="$GOMEMLIMIT_BYTES" "$BIN" -config.file="$CONFIG" -target="$TARGET" -distributor.remote-writev2-enabled=true ) \
     > "$DATADIR/cortex.log" 2>&1 &
   SERVER_PID=$!

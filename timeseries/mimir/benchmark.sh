@@ -6,7 +6,7 @@
 #   BENCH_REMOTE_WRITE_VERSION  1 or 2 (default 2)
 #   BENCH_MIMIR_PORT     listen port (default 19009)
 #   BENCH_MIMIR_MAX_QUERY_MSG_BYTES  query-path gRPC message cap (default
-#                        scales with the size profile letter)
+#                        2147483648)
 #   BENCH_ONLY_QUERIES   comma-separated query names to rerun; writes the
 #                        subset to BENCH_QUERY_OUT and leaves the full result
 #                        file untouched
@@ -34,10 +34,10 @@ DATASET_DIR="${BENCH_DATASET_DIR:-$ROOT/dataset}"
 RESULTS_DIR="$(bench_results_dir mimir)"
 VERSION="${BENCH_MIMIR_VERSION:-3.2.7}"
 PORT="${BENCH_MIMIR_PORT:-19009}"
-# Quarter of the host cores: Mimir's ingester carries more per-sample overhead
+# A quarter of the host cores, at most eight: Mimir's ingester carries more per-sample overhead
 # than Prometheus (distributor hop + ingester); higher counts grow the heap
 # past physical memory during backfill without improving throughput.
-CONNS="${BENCH_LOAD_CONNECTIONS:-$(bench_quarter_cpus)}"
+CONNS="${BENCH_LOAD_CONNECTIONS:-$(bench_ingest_connections)}"
 SHIFT_S="${BENCH_TIME_SHIFT_S:-0}"
 SHIFT_MS=$(( SHIFT_S * 1000 ))
 RW_VERSION="$(bench_remote_write_version 2)"
@@ -70,22 +70,16 @@ mkdir -p "$DATADIR"/{data/tsdb,data/blocks,data/rules,data/compactor} "$RESULTS_
 # Wide per-pod panels return a response that grows with the pod count: the
 # s14_24h_iops_by_pod payload is ~282 MB at L and ~485 MB at XL, over the
 # committed 300 MB query-path gRPC cap (HTTP 413 too_large_entry). That cap is
-# a transport limit, not a capability limit, so scale it with the size profile;
-# BENCH_MIMIR_MAX_QUERY_MSG_BYTES overrides.
-SIZE_LETTER="$(bench_size_letter "$DATASET_DIR")"
-case "${SIZE_LETTER^^}" in
-  XXL) QUERY_MSG_DEFAULT=2147483648 ;;
-  XL)  QUERY_MSG_DEFAULT=1073741824 ;;
-  *)   QUERY_MSG_DEFAULT=314572800 ;;
-esac
-QUERY_MSG_BYTES="${BENCH_MIMIR_MAX_QUERY_MSG_BYTES:-$QUERY_MSG_DEFAULT}"
-QUERY_TIMEOUT="${BENCH_MIMIR_QUERY_TIMEOUT:-$(bench_single_host_query_timeout "$SIZE_LETTER")}"
+# a transport limit, not a capability limit, so it is raised to fit the largest
+# size; BENCH_MIMIR_MAX_QUERY_MSG_BYTES overrides.
+QUERY_MSG_BYTES="${BENCH_MIMIR_MAX_QUERY_MSG_BYTES:-2147483648}"
+QUERY_TIMEOUT="${BENCH_MIMIR_QUERY_TIMEOUT:-$BENCH_QUERY_TIMEOUT_DEFAULT}"
 # The push-path caps must stay at least as large as the query-path cap so the
 # shared server/ingester gRPC limits never become the smaller bound.
 GRPC_MSG_BYTES=1073741824
 (( QUERY_MSG_BYTES > GRPC_MSG_BYTES )) && GRPC_MSG_BYTES="$QUERY_MSG_BYTES"
 
-# The committed config uses /data paths, ports 9009/9095, and the L-sized
+# The committed config uses /data paths, ports 9009/9095, and smaller
 # message caps; rewrite all three for this run.
 # gRPC defaults to 9095 and collides with other leftovers; keep it 100 above
 # the HTTP port (19009 -> 19109).
@@ -150,7 +144,7 @@ stop_mimir() {
 
 start_mimir() {
   local ready=0 code block_sync_t0 blocks_loaded
-  echo "[mimir] starting mimir $VERSION (native monolithic, whole machine, query_msg_bytes=$QUERY_MSG_BYTES, query_timeout=$QUERY_TIMEOUT, size=${SIZE_LETTER:-default})" >&2
+  echo "[mimir] starting mimir $VERSION (native monolithic, whole machine, query_msg_bytes=$QUERY_MSG_BYTES, query_timeout=$QUERY_TIMEOUT)" >&2
   ( cd "$DATADIR" && exec env GOMEMLIMIT="$GOMEMLIMIT_BYTES" "$BIN" -config.file="$CONFIG" -target="$MIMIR_TARGET" ) \
     > "$DATADIR/mimir.log" 2>&1 &
   SERVER_PID=$!
