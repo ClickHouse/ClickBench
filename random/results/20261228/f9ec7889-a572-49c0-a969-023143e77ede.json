@@ -7119,14 +7119,22 @@
      "reported_time": 2.981646
     }
    ]
-  }
- ],
- "missing": [
+  },
   {
    "directory": "duckdb",
+   "system": "DuckDB",
    "machine": "c6a.4xlarge",
-   "error": "no result and no log yet",
-   "pending": true,
+   "proprietary": "no",
+   "tuned": "no",
+   "tags": [
+    "C++",
+    "column-oriented",
+    "DuckDB derivative",
+    "embedded"
+   ],
+   "repo": "ClickHouse/ClickBench",
+   "branch": "main",
+   "commit": "31447f178c9aae85650f85e699a12c9441e79008",
    "translator": "anthropic:claude-opus-5-5",
    "translations": {
     "q001": "WITH u AS (SELECT UserID, COUNT(*) AS hit_count, COUNT(DISTINCT ClientIP) AS ips, SUM(IsRefresh) AS refreshes, SUM(CASE WHEN JavascriptEnable = 0 THEN 1 ELSE 0 END) AS nojs, SUM(CASE WHEN EXTRACT(HOUR FROM LocalEventTime) < 5 THEN 1 ELSE 0 END) AS night_hits, COUNT(DISTINCT URL) AS urls FROM hits GROUP BY UserID HAVING COUNT(*) >= 10), scored AS (SELECT UserID, hit_count, (CASE WHEN refreshes * 2 > hit_count THEN 1 ELSE 0 END) + (CASE WHEN ips >= 5 THEN 1 ELSE 0 END) + (CASE WHEN nojs * 2 > hit_count THEN 1 ELSE 0 END) + (CASE WHEN night_hits * 2 > hit_count THEN 1 ELSE 0 END) + (CASE WHEN urls * 10 < hit_count THEN 1 ELSE 0 END) AS score FROM u), ranked AS (SELECT score, UserID, hit_count, ROW_NUMBER() OVER (PARTITION BY score ORDER BY hit_count DESC, UserID) AS rn, COUNT(*) OVER (PARTITION BY score) AS users_with_score FROM scored) SELECT score, users_with_score, UserID AS top_user, hit_count AS top_user_hits FROM ranked WHERE rn = 1 ORDER BY score",
@@ -7229,9 +7237,2828 @@
     "q098": "WITH user_day AS (SELECT UserID, EventDate, COUNT(*) AS c FROM hits GROUP BY UserID, EventDate), user_stats AS (SELECT UserID, SUM(c) AS total, MAX(c) AS peak, COUNT(*) AS active_days FROM user_day GROUP BY UserID HAVING SUM(c) >= 20), bucketed AS (SELECT FLOOR(CAST(peak AS DOUBLE) * 10 / CAST(total AS DOUBLE)) AS decile, active_days FROM user_stats) SELECT decile, COUNT(*) AS users, ROUND(AVG(active_days), 2) AS avg_active_days FROM bucketed GROUP BY decile ORDER BY decile",
     "q099": "SELECT h.Sex, COUNT(*) AS search_hits, COUNT(DISTINCT h.UserID) AS users FROM hits h WHERE h.SearchPhrase <> '' AND NOT EXISTS (SELECT 1 FROM hits n WHERE n.UserID = h.UserID AND n.IsNotBounce = 1) GROUP BY h.Sex ORDER BY h.Sex",
     "q100": "SELECT IsMobile, FlashMinor2, u, rn FROM (SELECT IsMobile, FlashMinor2, u, ROW_NUMBER() OVER (PARTITION BY IsMobile ORDER BY u DESC, FlashMinor2) AS rn FROM (SELECT IsMobile, FlashMinor2, COUNT(DISTINCT UserID) AS u FROM hits WHERE FlashMinor2 <> '' GROUP BY IsMobile, FlashMinor2) a) b WHERE rn <= 5 ORDER BY IsMobile, rn"
-   }
+   },
+   "load_time": 594.547,
+   "data_size": 176707874816,
+   "data_size_after": 176707874816,
+   "total_time": 13399.853,
+   "penalized_time": 24799.853,
+   "geomean": 18.2985,
+   "counts": {
+    "ok": 224,
+    "error": 63,
+    "timeout": 13
+   },
+   "revalidated": true,
+   "error_rate": 0.2533,
+   "restarts": 37,
+   "reference": {
+    "q001": {
+     "status": "ok",
+     "time": 103.876
+    },
+    "q002": {
+     "status": "ok",
+     "time": 7.365
+    },
+    "q003": {
+     "status": "ok",
+     "time": 1.042
+    },
+    "q004": {
+     "status": "ok",
+     "time": 5.133
+    },
+    "q005": {
+     "status": "ok",
+     "time": 0.598
+    },
+    "q006": {
+     "status": "ok",
+     "time": 9.537
+    },
+    "q007": {
+     "status": "ok",
+     "time": 1.668
+    },
+    "q008": {
+     "status": "ok",
+     "time": 1.053
+    },
+    "q009": {
+     "status": "ok",
+     "time": 1.899
+    },
+    "q010": {
+     "status": "ok",
+     "time": 5.998
+    },
+    "q011": {
+     "status": "ok",
+     "time": 0.654
+    },
+    "q012": {
+     "status": "ok",
+     "time": 4.527
+    },
+    "q013": {
+     "status": "ok",
+     "time": 6.649
+    },
+    "q014": {
+     "status": "ok",
+     "time": 198.801
+    },
+    "q015": {
+     "status": "ok",
+     "time": 26.952
+    },
+    "q016": {
+     "status": "ok",
+     "time": 43.414
+    },
+    "q017": {
+     "status": "ok",
+     "time": 8.229
+    },
+    "q018": {
+     "status": "ok",
+     "time": 3.898
+    },
+    "q019": {
+     "status": "ok",
+     "time": 85.416
+    },
+    "q020": {
+     "status": "ok",
+     "time": 60.39
+    },
+    "q021": {
+     "status": "ok",
+     "time": 9.887
+    },
+    "q022": {
+     "status": "ok",
+     "time": 0.842
+    },
+    "q023": {
+     "status": "ok",
+     "time": 15.99
+    },
+    "q024": {
+     "status": "ok",
+     "time": 20.592
+    },
+    "q025": {
+     "status": "ok",
+     "time": 4.987
+    },
+    "q026": {
+     "status": "ok",
+     "time": 23.489
+    },
+    "q027": {
+     "status": "ok",
+     "time": 18.4
+    },
+    "q028": {
+     "status": "ok",
+     "time": 0.528
+    },
+    "q029": {
+     "status": "ok",
+     "time": 1.309
+    },
+    "q030": {
+     "status": "ok",
+     "time": 1.429
+    },
+    "q031": {
+     "status": "ok",
+     "time": 1.222
+    },
+    "q032": {
+     "status": "ok",
+     "time": 0.767
+    },
+    "q033": {
+     "status": "ok",
+     "time": 3.989
+    },
+    "q034": {
+     "status": "ok",
+     "time": 1.646
+    },
+    "q035": {
+     "status": "ok",
+     "time": 8.01
+    },
+    "q036": {
+     "status": "ok",
+     "time": 13.188
+    },
+    "q037": {
+     "status": "ok",
+     "time": 69.869
+    },
+    "q038": {
+     "status": "ok",
+     "time": 5.124
+    },
+    "q039": {
+     "status": "ok",
+     "time": 1.248
+    },
+    "q040": {
+     "status": "ok",
+     "time": 8.195
+    },
+    "q041": {
+     "status": "ok",
+     "time": 0.528
+    },
+    "q042": {
+     "status": "ok",
+     "time": 66.695
+    },
+    "q043": {
+     "status": "ok",
+     "time": 1.768
+    },
+    "q044": {
+     "status": "ok",
+     "time": 0.628
+    },
+    "q045": {
+     "status": "ok",
+     "time": 20.966
+    },
+    "q046": {
+     "status": "ok",
+     "time": 1.022
+    },
+    "q047": {
+     "status": "ok",
+     "time": 1.54
+    },
+    "q048": {
+     "status": "ok",
+     "time": 4.116
+    },
+    "q049": {
+     "status": "ok",
+     "time": 13.266
+    },
+    "q050": {
+     "status": "ok",
+     "time": 5.627
+    },
+    "q051": {
+     "status": "ok",
+     "time": 1.622
+    },
+    "q052": {
+     "status": "ok",
+     "time": 21.504
+    },
+    "q053": {
+     "status": "ok",
+     "time": 1.645
+    },
+    "q054": {
+     "status": "ok",
+     "time": 2.702
+    },
+    "q055": {
+     "status": "ok",
+     "time": 0.638
+    },
+    "q056": {
+     "status": "ok",
+     "time": 24.904
+    },
+    "q057": {
+     "status": "ok",
+     "time": 119.042
+    },
+    "q058": {
+     "status": "ok",
+     "time": 2.768
+    },
+    "q059": {
+     "status": "ok",
+     "time": 32.649
+    },
+    "q060": {
+     "status": "ok",
+     "time": 3.062
+    },
+    "q061": {
+     "status": "ok",
+     "time": 1.303
+    },
+    "q062": {
+     "status": "ok",
+     "time": 34.711
+    },
+    "q063": {
+     "status": "ok",
+     "time": 1.561
+    },
+    "q064": {
+     "status": "ok",
+     "time": 1.428
+    },
+    "q065": {
+     "status": "ok",
+     "time": 6.485
+    },
+    "q066": {
+     "status": "ok",
+     "time": 61.407
+    },
+    "q067": {
+     "status": "error",
+     "time": 18.214
+    },
+    "q068": {
+     "status": "ok",
+     "time": 3.395
+    },
+    "q069": {
+     "status": "ok",
+     "time": 12.039
+    },
+    "q070": {
+     "status": "ok",
+     "time": 0.629
+    },
+    "q071": {
+     "status": "ok",
+     "time": 0.707
+    },
+    "q072": {
+     "status": "ok",
+     "time": 8.397
+    },
+    "q073": {
+     "status": "ok",
+     "time": 35.04
+    },
+    "q074": {
+     "status": "ok",
+     "time": 2.728
+    },
+    "q075": {
+     "status": "ok",
+     "time": 53.022
+    },
+    "q076": {
+     "status": "ok",
+     "time": 8.522
+    },
+    "q077": {
+     "status": "ok",
+     "time": 1.935
+    },
+    "q078": {
+     "status": "ok",
+     "time": 2.019
+    },
+    "q079": {
+     "status": "ok",
+     "time": 160.399
+    },
+    "q080": {
+     "status": "ok",
+     "time": 0.819
+    },
+    "q081": {
+     "status": "ok",
+     "time": 1.576
+    },
+    "q082": {
+     "status": "ok",
+     "time": 7.137
+    },
+    "q083": {
+     "status": "ok",
+     "time": 32.29
+    },
+    "q084": {
+     "status": "ok",
+     "time": 1.968
+    },
+    "q085": {
+     "status": "ok",
+     "time": 121.239
+    },
+    "q086": {
+     "status": "ok",
+     "time": 3.01
+    },
+    "q087": {
+     "status": "ok",
+     "time": 2.466
+    },
+    "q088": {
+     "status": "ok",
+     "time": 5.947
+    },
+    "q089": {
+     "status": "ok",
+     "time": 1.0
+    },
+    "q090": {
+     "status": "ok",
+     "time": 21.509
+    },
+    "q091": {
+     "status": "ok",
+     "time": 50.703
+    },
+    "q092": {
+     "status": "ok",
+     "time": 0.647
+    },
+    "q093": {
+     "status": "ok",
+     "time": 6.366
+    },
+    "q094": {
+     "status": "ok",
+     "time": 1.332
+    },
+    "q095": {
+     "status": "ok",
+     "time": 50.617
+    },
+    "q096": {
+     "status": "ok",
+     "time": 16.331
+    },
+    "q097": {
+     "status": "ok",
+     "time": 14.357
+    },
+    "q098": {
+     "status": "ok",
+     "time": 36.014
+    },
+    "q099": {
+     "status": "ok",
+     "time": 4.317
+    },
+    "q100": {
+     "status": "ok",
+     "time": 9.259
+    }
+   },
+   "runs": [
+    {
+     "id": "q011",
+     "repeat": 3,
+     "status": "ok",
+     "start": 0.0,
+     "time": 2.249,
+     "reported_time": 1.937
+    },
+    {
+     "id": "q095",
+     "repeat": 2,
+     "status": "ok",
+     "start": 0.0,
+     "time": 259.972,
+     "reported_time": 249.717
+    },
+    {
+     "id": "q046",
+     "repeat": 1,
+     "status": "ok",
+     "start": 0.001,
+     "time": 6.508,
+     "reported_time": 6.006
+    },
+    {
+     "id": "q074",
+     "repeat": 2,
+     "status": "error",
+     "start": 0.001,
+     "time": 249.961,
+     "reported_time": null
+    },
+    {
+     "id": "q085",
+     "repeat": 2,
+     "status": "error",
+     "start": 2.253,
+     "time": 247.348,
+     "reported_time": null
+    },
+    {
+     "id": "q026",
+     "repeat": 3,
+     "status": "ok",
+     "start": 6.509,
+     "time": 405.835,
+     "reported_time": 396.879
+    },
+    {
+     "id": "q008",
+     "repeat": 1,
+     "status": "ok",
+     "start": 249.741,
+     "time": 8.596,
+     "reported_time": 8.005
+    },
+    {
+     "id": "q066",
+     "repeat": 1,
+     "status": "ok",
+     "start": 250.078,
+     "time": 163.124,
+     "reported_time": 142.347
+    },
+    {
+     "id": "q069",
+     "repeat": 2,
+     "status": "ok",
+     "start": 258.37,
+     "time": 157.501,
+     "reported_time": 153.502
+    },
+    {
+     "id": "q091",
+     "repeat": 2,
+     "status": "ok",
+     "start": 259.973,
+     "time": 158.704,
+     "reported_time": 137.403
+    },
+    {
+     "id": "q087",
+     "repeat": 3,
+     "status": "error",
+     "start": 412.371,
+     "time": 248.112,
+     "reported_time": null
+    },
+    {
+     "id": "q047",
+     "repeat": 3,
+     "status": "ok",
+     "start": 413.203,
+     "time": 34.074,
+     "reported_time": 24.856
+    },
+    {
+     "id": "q020",
+     "repeat": 3,
+     "status": "timeout",
+     "start": 415.872,
+     "time": 600.121,
+     "reported_time": null
+    },
+    {
+     "id": "q004",
+     "repeat": 1,
+     "status": "ok",
+     "start": 418.678,
+     "time": 286.175,
+     "reported_time": 264.194
+    },
+    {
+     "id": "q068",
+     "repeat": 2,
+     "status": "ok",
+     "start": 447.303,
+     "time": 80.377,
+     "reported_time": 80.027
+    },
+    {
+     "id": "q100",
+     "repeat": 1,
+     "status": "ok",
+     "start": 527.683,
+     "time": 379.194,
+     "reported_time": 311.344
+    },
+    {
+     "id": "q041",
+     "repeat": 3,
+     "status": "ok",
+     "start": 660.61,
+     "time": 4.14,
+     "reported_time": 3.794
+    },
+    {
+     "id": "q034",
+     "repeat": 3,
+     "status": "ok",
+     "start": 664.763,
+     "time": 137.614,
+     "reported_time": 137.059
+    },
+    {
+     "id": "q004",
+     "repeat": 3,
+     "status": "ok",
+     "start": 704.912,
+     "time": 164.499,
+     "reported_time": 163.511
+    },
+    {
+     "id": "q074",
+     "repeat": 1,
+     "status": "error",
+     "start": 802.397,
+     "time": 418.743,
+     "reported_time": null
+    },
+    {
+     "id": "q063",
+     "repeat": 2,
+     "status": "ok",
+     "start": 869.419,
+     "time": 150.563,
+     "reported_time": 150.059
+    },
+    {
+     "id": "q046",
+     "repeat": 3,
+     "status": "ok",
+     "start": 906.877,
+     "time": 113.913,
+     "reported_time": 88.002
+    },
+    {
+     "id": "q030",
+     "repeat": 2,
+     "status": "ok",
+     "start": 1016.118,
+     "time": 47.642,
+     "reported_time": 47.169
+    },
+    {
+     "id": "q027",
+     "repeat": 1,
+     "status": "ok",
+     "start": 1019.989,
+     "time": 204.024,
+     "reported_time": 200.39
+    },
+    {
+     "id": "q070",
+     "repeat": 2,
+     "status": "ok",
+     "start": 1020.795,
+     "time": 66.628,
+     "reported_time": 66.165
+    },
+    {
+     "id": "q082",
+     "repeat": 1,
+     "status": "ok",
+     "start": 1063.761,
+     "time": 86.496,
+     "reported_time": 85.396
+    },
+    {
+     "id": "q082",
+     "repeat": 3,
+     "status": "ok",
+     "start": 1087.425,
+     "time": 68.876,
+     "reported_time": 68.291
+    },
+    {
+     "id": "q025",
+     "repeat": 1,
+     "status": "ok",
+     "start": 1150.282,
+     "time": 71.578,
+     "reported_time": 70.737
+    },
+    {
+     "id": "q096",
+     "repeat": 3,
+     "status": "error",
+     "start": 1156.301,
+     "time": 247.962,
+     "reported_time": null
+    },
+    {
+     "id": "q012",
+     "repeat": 3,
+     "status": "ok",
+     "start": 1221.213,
+     "time": 133.439,
+     "reported_time": 130.152
+    },
+    {
+     "id": "q010",
+     "repeat": 3,
+     "status": "ok",
+     "start": 1221.863,
+     "time": 8.405,
+     "reported_time": 8.048
+    },
+    {
+     "id": "q003",
+     "repeat": 3,
+     "status": "ok",
+     "start": 1224.016,
+     "time": 129.81,
+     "reported_time": 121.973
+    },
+    {
+     "id": "q052",
+     "repeat": 3,
+     "status": "error",
+     "start": 1230.271,
+     "time": 173.789,
+     "reported_time": null
+    },
+    {
+     "id": "q021",
+     "repeat": 1,
+     "status": "error",
+     "start": 1353.832,
+     "time": 47.628,
+     "reported_time": null
+    },
+    {
+     "id": "q086",
+     "repeat": 1,
+     "status": "ok",
+     "start": 1354.656,
+     "time": 50.232,
+     "reported_time": 49.515
+    },
+    {
+     "id": "q043",
+     "repeat": 1,
+     "status": "ok",
+     "start": 1401.579,
+     "time": 6.428,
+     "reported_time": 5.795
+    },
+    {
+     "id": "q007",
+     "repeat": 3,
+     "status": "ok",
+     "start": 1404.177,
+     "time": 8.31,
+     "reported_time": 7.548
+    },
+    {
+     "id": "q093",
+     "repeat": 3,
+     "status": "ok",
+     "start": 1404.33,
+     "time": 125.384,
+     "reported_time": 113.133
+    },
+    {
+     "id": "q032",
+     "repeat": 2,
+     "status": "ok",
+     "start": 1404.888,
+     "time": 2.697,
+     "reported_time": 2.226
+    },
+    {
+     "id": "q049",
+     "repeat": 1,
+     "status": "ok",
+     "start": 1407.589,
+     "time": 209.978,
+     "reported_time": 200.823
+    },
+    {
+     "id": "q056",
+     "repeat": 3,
+     "status": "ok",
+     "start": 1408.009,
+     "time": 306.852,
+     "reported_time": 277.517
+    },
+    {
+     "id": "q053",
+     "repeat": 1,
+     "status": "ok",
+     "start": 1412.488,
+     "time": 29.208,
+     "reported_time": 28.897
+    },
+    {
+     "id": "q015",
+     "repeat": 1,
+     "status": "ok",
+     "start": 1441.697,
+     "time": 116.575,
+     "reported_time": 115.841
+    },
+    {
+     "id": "q077",
+     "repeat": 1,
+     "status": "ok",
+     "start": 1529.726,
+     "time": 88.436,
+     "reported_time": 87.847
+    },
+    {
+     "id": "q047",
+     "repeat": 1,
+     "status": "ok",
+     "start": 1558.295,
+     "time": 85.747,
+     "reported_time": 85.057
+    },
+    {
+     "id": "q088",
+     "repeat": 2,
+     "status": "ok",
+     "start": 1617.569,
+     "time": 333.961,
+     "reported_time": 330.659
+    },
+    {
+     "id": "q061",
+     "repeat": 2,
+     "status": "ok",
+     "start": 1618.162,
+     "time": 451.481,
+     "reported_time": 435.646
+    },
+    {
+     "id": "q035",
+     "repeat": 2,
+     "status": "error",
+     "start": 1644.048,
+     "time": 305.453,
+     "reported_time": null
+    },
+    {
+     "id": "q006",
+     "repeat": 1,
+     "status": "ok",
+     "start": 1714.862,
+     "time": 247.657,
+     "reported_time": 240.731
+    },
+    {
+     "id": "q027",
+     "repeat": 2,
+     "status": "ok",
+     "start": 1949.635,
+     "time": 111.142,
+     "reported_time": 106.384
+    },
+    {
+     "id": "q021",
+     "repeat": 3,
+     "status": "ok",
+     "start": 1951.538,
+     "time": 300.325,
+     "reported_time": 293.759
+    },
+    {
+     "id": "q057",
+     "repeat": 2,
+     "status": "ok",
+     "start": 1962.525,
+     "time": 107.744,
+     "reported_time": 106.677
+    },
+    {
+     "id": "q075",
+     "repeat": 3,
+     "status": "ok",
+     "start": 2060.783,
+     "time": 515.188,
+     "reported_time": 497.425
+    },
+    {
+     "id": "q031",
+     "repeat": 1,
+     "status": "ok",
+     "start": 2069.644,
+     "time": 187.376,
+     "reported_time": 174.981
+    },
+    {
+     "id": "q090",
+     "repeat": 3,
+     "status": "timeout",
+     "start": 2070.276,
+     "time": 601.289,
+     "reported_time": null
+    },
+    {
+     "id": "q035",
+     "repeat": 3,
+     "status": "timeout",
+     "start": 2251.881,
+     "time": 600.123,
+     "reported_time": null
+    },
+    {
+     "id": "q056",
+     "repeat": 1,
+     "status": "timeout",
+     "start": 2257.023,
+     "time": 600.116,
+     "reported_time": null
+    },
+    {
+     "id": "q026",
+     "repeat": 1,
+     "status": "timeout",
+     "start": 2575.977,
+     "time": 600.167,
+     "reported_time": null
+    },
+    {
+     "id": "q088",
+     "repeat": 1,
+     "status": "ok",
+     "start": 2672.528,
+     "time": 443.279,
+     "reported_time": 429.54
+    },
+    {
+     "id": "q001",
+     "repeat": 1,
+     "status": "timeout",
+     "start": 2856.13,
+     "time": 600.114,
+     "reported_time": null
+    },
+    {
+     "id": "q099",
+     "repeat": 3,
+     "status": "ok",
+     "start": 2857.307,
+     "time": 480.814,
+     "reported_time": 471.318
+    },
+    {
+     "id": "q072",
+     "repeat": 1,
+     "status": "ok",
+     "start": 3115.878,
+     "time": 145.84,
+     "reported_time": 145.069
+    },
+    {
+     "id": "q078",
+     "repeat": 1,
+     "status": "ok",
+     "start": 3176.564,
+     "time": 83.079,
+     "reported_time": 82.551
+    },
+    {
+     "id": "q095",
+     "repeat": 3,
+     "status": "ok",
+     "start": 3259.678,
+     "time": 126.23,
+     "reported_time": 125.572
+    },
+    {
+     "id": "q094",
+     "repeat": 3,
+     "status": "ok",
+     "start": 3261.721,
+     "time": 122.634,
+     "reported_time": 122.014
+    },
+    {
+     "id": "q078",
+     "repeat": 2,
+     "status": "ok",
+     "start": 3338.121,
+     "time": 51.62,
+     "reported_time": 51.282
+    },
+    {
+     "id": "q002",
+     "repeat": 1,
+     "status": "ok",
+     "start": 3384.356,
+     "time": 87.619,
+     "reported_time": 86.087
+    },
+    {
+     "id": "q058",
+     "repeat": 3,
+     "status": "ok",
+     "start": 3385.907,
+     "time": 85.789,
+     "reported_time": 84.411
+    },
+    {
+     "id": "q062",
+     "repeat": 1,
+     "status": "ok",
+     "start": 3389.745,
+     "time": 75.959,
+     "reported_time": 75.482
+    },
+    {
+     "id": "q100",
+     "repeat": 2,
+     "status": "ok",
+     "start": 3459.044,
+     "time": 57.168,
+     "reported_time": 38.49
+    },
+    {
+     "id": "q048",
+     "repeat": 2,
+     "status": "ok",
+     "start": 3465.707,
+     "time": 7.217,
+     "reported_time": 6.876
+    },
+    {
+     "id": "q050",
+     "repeat": 3,
+     "status": "error",
+     "start": 3471.701,
+     "time": 275.091,
+     "reported_time": null
+    },
+    {
+     "id": "q038",
+     "repeat": 2,
+     "status": "ok",
+     "start": 3471.976,
+     "time": 205.562,
+     "reported_time": 202.496
+    },
+    {
+     "id": "q075",
+     "repeat": 2,
+     "status": "error",
+     "start": 3472.926,
+     "time": 458.505,
+     "reported_time": null
+    },
+    {
+     "id": "q079",
+     "repeat": 2,
+     "status": "error",
+     "start": 3516.213,
+     "time": 413.057,
+     "reported_time": null
+    },
+    {
+     "id": "q050",
+     "repeat": 2,
+     "status": "ok",
+     "start": 3677.541,
+     "time": 258.784,
+     "reported_time": 256.254
+    },
+    {
+     "id": "q046",
+     "repeat": 2,
+     "status": "ok",
+     "start": 3780.813,
+     "time": 151.184,
+     "reported_time": 104.081
+    },
+    {
+     "id": "q030",
+     "repeat": 3,
+     "status": "ok",
+     "start": 3929.391,
+     "time": 7.847,
+     "reported_time": 7.437
+    },
+    {
+     "id": "q045",
+     "repeat": 1,
+     "status": "error",
+     "start": 3931.56,
+     "time": 331.346,
+     "reported_time": null
+    },
+    {
+     "id": "q042",
+     "repeat": 1,
+     "status": "error",
+     "start": 3932.007,
+     "time": 265.052,
+     "reported_time": null
+    },
+    {
+     "id": "q081",
+     "repeat": 2,
+     "status": "ok",
+     "start": 3936.325,
+     "time": 7.892,
+     "reported_time": 7.096
+    },
+    {
+     "id": "q061",
+     "repeat": 3,
+     "status": "ok",
+     "start": 3937.24,
+     "time": 404.274,
+     "reported_time": 380.633
+    },
+    {
+     "id": "q097",
+     "repeat": 3,
+     "status": "ok",
+     "start": 3944.22,
+     "time": 348.913,
+     "reported_time": 338.973
+    },
+    {
+     "id": "q058",
+     "repeat": 1,
+     "status": "ok",
+     "start": 4197.249,
+     "time": 95.749,
+     "reported_time": 94.639
+    },
+    {
+     "id": "q094",
+     "repeat": 2,
+     "status": "ok",
+     "start": 4262.98,
+     "time": 28.781,
+     "reported_time": 28.263
+    },
+    {
+     "id": "q054",
+     "repeat": 1,
+     "status": "ok",
+     "start": 4291.778,
+     "time": 79.017,
+     "reported_time": 49.567
+    },
+    {
+     "id": "q082",
+     "repeat": 2,
+     "status": "ok",
+     "start": 4293.004,
+     "time": 203.119,
+     "reported_time": 195.626
+    },
+    {
+     "id": "q058",
+     "repeat": 2,
+     "status": "ok",
+     "start": 4293.138,
+     "time": 158.206,
+     "reported_time": 128.889
+    },
+    {
+     "id": "q053",
+     "repeat": 3,
+     "status": "ok",
+     "start": 4341.514,
+     "time": 1.086,
+     "reported_time": 0.896
+    },
+    {
+     "id": "q079",
+     "repeat": 1,
+     "status": "error",
+     "start": 4342.6,
+     "time": 504.802,
+     "reported_time": null
+    },
+    {
+     "id": "q069",
+     "repeat": 3,
+     "status": "ok",
+     "start": 4370.795,
+     "time": 83.89,
+     "reported_time": 83.114
+    },
+    {
+     "id": "q025",
+     "repeat": 3,
+     "status": "ok",
+     "start": 4451.361,
+     "time": 58.509,
+     "reported_time": 56.994
+    },
+    {
+     "id": "q004",
+     "repeat": 2,
+     "status": "ok",
+     "start": 4454.685,
+     "time": 61.353,
+     "reported_time": 60.246
+    },
+    {
+     "id": "q057",
+     "repeat": 1,
+     "status": "ok",
+     "start": 4496.126,
+     "time": 41.979,
+     "reported_time": 41.318
+    },
+    {
+     "id": "q014",
+     "repeat": 3,
+     "status": "timeout",
+     "start": 4509.874,
+     "time": 600.512,
+     "reported_time": null
+    },
+    {
+     "id": "q069",
+     "repeat": 1,
+     "status": "ok",
+     "start": 4516.066,
+     "time": 425.243,
+     "reported_time": 397.986
+    },
+    {
+     "id": "q017",
+     "repeat": 3,
+     "status": "ok",
+     "start": 4538.106,
+     "time": 369.502,
+     "reported_time": 363.24
+    },
+    {
+     "id": "q038",
+     "repeat": 3,
+     "status": "ok",
+     "start": 4847.649,
+     "time": 14.863,
+     "reported_time": 14.127
+    },
+    {
+     "id": "q010",
+     "repeat": 1,
+     "status": "ok",
+     "start": 4862.561,
+     "time": 14.146,
+     "reported_time": 13.967
+    },
+    {
+     "id": "q052",
+     "repeat": 1,
+     "status": "timeout",
+     "start": 4876.713,
+     "time": 600.169,
+     "reported_time": null
+    },
+    {
+     "id": "q005",
+     "repeat": 3,
+     "status": "ok",
+     "start": 4907.677,
+     "time": 32.843,
+     "reported_time": 32.628
+    },
+    {
+     "id": "q014",
+     "repeat": 1,
+     "status": "timeout",
+     "start": 4940.528,
+     "time": 600.135,
+     "reported_time": null
+    },
+    {
+     "id": "q036",
+     "repeat": 1,
+     "status": "error",
+     "start": 4941.313,
+     "time": 531.048,
+     "reported_time": null
+    },
+    {
+     "id": "q060",
+     "repeat": 3,
+     "status": "ok",
+     "start": 5113.821,
+     "time": 107.837,
+     "reported_time": 107.347
+    },
+    {
+     "id": "q012",
+     "repeat": 1,
+     "status": "ok",
+     "start": 5221.679,
+     "time": 253.722,
+     "reported_time": 251.647
+    },
+    {
+     "id": "q098",
+     "repeat": 2,
+     "status": "ok",
+     "start": 5472.485,
+     "time": 180.293,
+     "reported_time": 155.252
+    },
+    {
+     "id": "q033",
+     "repeat": 3,
+     "status": "ok",
+     "start": 5475.41,
+     "time": 70.487,
+     "reported_time": 69.53
+    },
+    {
+     "id": "q074",
+     "repeat": 3,
+     "status": "error",
+     "start": 5477.002,
+     "time": 292.62,
+     "reported_time": null
+    },
+    {
+     "id": "q040",
+     "repeat": 2,
+     "status": "ok",
+     "start": 5543.592,
+     "time": 392.171,
+     "reported_time": 365.391
+    },
+    {
+     "id": "q019",
+     "repeat": 2,
+     "status": "timeout",
+     "start": 5545.9,
+     "time": 600.519,
+     "reported_time": null
+    },
+    {
+     "id": "q056",
+     "repeat": 2,
+     "status": "error",
+     "start": 5652.785,
+     "time": 498.169,
+     "reported_time": null
+    },
+    {
+     "id": "q049",
+     "repeat": 3,
+     "status": "ok",
+     "start": 5769.792,
+     "time": 431.089,
+     "reported_time": 417.163
+    },
+    {
+     "id": "q023",
+     "repeat": 3,
+     "status": "error",
+     "start": 5935.778,
+     "time": 566.192,
+     "reported_time": null
+    },
+    {
+     "id": "q064",
+     "repeat": 2,
+     "status": "ok",
+     "start": 6149.136,
+     "time": 8.125,
+     "reported_time": 7.824
+    },
+    {
+     "id": "q048",
+     "repeat": 1,
+     "status": "ok",
+     "start": 6151.077,
+     "time": 13.064,
+     "reported_time": 12.74
+    },
+    {
+     "id": "q097",
+     "repeat": 2,
+     "status": "ok",
+     "start": 6157.268,
+     "time": 241.665,
+     "reported_time": 232.373
+    },
+    {
+     "id": "q093",
+     "repeat": 2,
+     "status": "ok",
+     "start": 6164.142,
+     "time": 226.157,
+     "reported_time": 212.615
+    },
+    {
+     "id": "q087",
+     "repeat": 1,
+     "status": "error",
+     "start": 6200.884,
+     "time": 512.13,
+     "reported_time": null
+    },
+    {
+     "id": "q099",
+     "repeat": 1,
+     "status": "error",
+     "start": 6390.308,
+     "time": 321.335,
+     "reported_time": null
+    },
+    {
+     "id": "q008",
+     "repeat": 3,
+     "status": "ok",
+     "start": 6398.935,
+     "time": 106.517,
+     "reported_time": 105.943
+    },
+    {
+     "id": "q025",
+     "repeat": 2,
+     "status": "error",
+     "start": 6502.16,
+     "time": 208.591,
+     "reported_time": null
+    },
+    {
+     "id": "q040",
+     "repeat": 1,
+     "status": "ok",
+     "start": 6505.461,
+     "time": 247.294,
+     "reported_time": 221.46
+    },
+    {
+     "id": "q083",
+     "repeat": 2,
+     "status": "error",
+     "start": 6710.887,
+     "time": 309.115,
+     "reported_time": null
+    },
+    {
+     "id": "q051",
+     "repeat": 1,
+     "status": "ok",
+     "start": 6711.76,
+     "time": 7.216,
+     "reported_time": 6.759
+    },
+    {
+     "id": "q083",
+     "repeat": 3,
+     "status": "error",
+     "start": 6713.184,
+     "time": 177.636,
+     "reported_time": null
+    },
+    {
+     "id": "q017",
+     "repeat": 1,
+     "status": "ok",
+     "start": 6718.98,
+     "time": 173.211,
+     "reported_time": 171.244
+    },
+    {
+     "id": "q059",
+     "repeat": 2,
+     "status": "ok",
+     "start": 6752.781,
+     "time": 148.215,
+     "reported_time": 72.587
+    },
+    {
+     "id": "q021",
+     "repeat": 2,
+     "status": "ok",
+     "start": 6890.994,
+     "time": 163.455,
+     "reported_time": 155.036
+    },
+    {
+     "id": "q065",
+     "repeat": 3,
+     "status": "ok",
+     "start": 6892.193,
+     "time": 142.445,
+     "reported_time": 139.685
+    },
+    {
+     "id": "q044",
+     "repeat": 1,
+     "status": "ok",
+     "start": 6901.002,
+     "time": 117.348,
+     "reported_time": 116.751
+    },
+    {
+     "id": "q078",
+     "repeat": 3,
+     "status": "ok",
+     "start": 7018.355,
+     "time": 11.043,
+     "reported_time": 10.662
+    },
+    {
+     "id": "q009",
+     "repeat": 2,
+     "status": "ok",
+     "start": 7020.083,
+     "time": 13.76,
+     "reported_time": 12.981
+    },
+    {
+     "id": "q039",
+     "repeat": 3,
+     "status": "ok",
+     "start": 7029.414,
+     "time": 6.48,
+     "reported_time": 6.21
+    },
+    {
+     "id": "q084",
+     "repeat": 1,
+     "status": "ok",
+     "start": 7033.85,
+     "time": 7.666,
+     "reported_time": 7.165
+    },
+    {
+     "id": "q019",
+     "repeat": 3,
+     "status": "error",
+     "start": 7034.64,
+     "time": 215.545,
+     "reported_time": null
+    },
+    {
+     "id": "q054",
+     "repeat": 2,
+     "status": "ok",
+     "start": 7035.904,
+     "time": 10.603,
+     "reported_time": 9.923
+    },
+    {
+     "id": "q077",
+     "repeat": 2,
+     "status": "ok",
+     "start": 7041.517,
+     "time": 15.315,
+     "reported_time": 14.574
+    },
+    {
+     "id": "q024",
+     "repeat": 1,
+     "status": "error",
+     "start": 7046.511,
+     "time": 202.402,
+     "reported_time": null
+    },
+    {
+     "id": "q016",
+     "repeat": 1,
+     "status": "error",
+     "start": 7054.449,
+     "time": 194.42,
+     "reported_time": null
+    },
+    {
+     "id": "q034",
+     "repeat": 2,
+     "status": "ok",
+     "start": 7056.837,
+     "time": 193.51,
+     "reported_time": 192.073
+    },
+    {
+     "id": "q073",
+     "repeat": 2,
+     "status": "ok",
+     "start": 7248.943,
+     "time": 10.783,
+     "reported_time": 9.918
+    },
+    {
+     "id": "q039",
+     "repeat": 1,
+     "status": "ok",
+     "start": 7248.979,
+     "time": 5.542,
+     "reported_time": 5.123
+    },
+    {
+     "id": "q076",
+     "repeat": 3,
+     "status": "error",
+     "start": 7250.302,
+     "time": 399.201,
+     "reported_time": null
+    },
+    {
+     "id": "q084",
+     "repeat": 3,
+     "status": "ok",
+     "start": 7250.351,
+     "time": 7.729,
+     "reported_time": 7.154
+    },
+    {
+     "id": "q098",
+     "repeat": 3,
+     "status": "error",
+     "start": 7254.522,
+     "time": 296.125,
+     "reported_time": null
+    },
+    {
+     "id": "q061",
+     "repeat": 1,
+     "status": "error",
+     "start": 7258.081,
+     "time": 391.485,
+     "reported_time": null
+    },
+    {
+     "id": "q062",
+     "repeat": 3,
+     "status": "ok",
+     "start": 7259.727,
+     "time": 59.988,
+     "reported_time": 59.528
+    },
+    {
+     "id": "q092",
+     "repeat": 3,
+     "status": "ok",
+     "start": 7319.716,
+     "time": 9.027,
+     "reported_time": 8.751
+    },
+    {
+     "id": "q012",
+     "repeat": 2,
+     "status": "error",
+     "start": 7328.743,
+     "time": 319.642,
+     "reported_time": null
+    },
+    {
+     "id": "q050",
+     "repeat": 1,
+     "status": "error",
+     "start": 7550.73,
+     "time": 336.286,
+     "reported_time": null
+    },
+    {
+     "id": "q035",
+     "repeat": 1,
+     "status": "timeout",
+     "start": 7648.46,
+     "time": 600.38,
+     "reported_time": null
+    },
+    {
+     "id": "q055",
+     "repeat": 3,
+     "status": "ok",
+     "start": 7649.624,
+     "time": 3.638,
+     "reported_time": 3.157
+    },
+    {
+     "id": "q048",
+     "repeat": 3,
+     "status": "ok",
+     "start": 7649.687,
+     "time": 56.646,
+     "reported_time": 56.31
+    },
+    {
+     "id": "q026",
+     "repeat": 2,
+     "status": "timeout",
+     "start": 7653.267,
+     "time": 600.135,
+     "reported_time": null
+    },
+    {
+     "id": "q013",
+     "repeat": 1,
+     "status": "ok",
+     "start": 7706.34,
+     "time": 272.278,
+     "reported_time": 260.003
+    },
+    {
+     "id": "q041",
+     "repeat": 2,
+     "status": "ok",
+     "start": 7887.087,
+     "time": 1.275,
+     "reported_time": 1.08
+    },
+    {
+     "id": "q060",
+     "repeat": 2,
+     "status": "ok",
+     "start": 7888.371,
+     "time": 80.148,
+     "reported_time": 79.886
+    },
+    {
+     "id": "q045",
+     "repeat": 3,
+     "status": "error",
+     "start": 7968.526,
+     "time": 507.939,
+     "reported_time": null
+    },
+    {
+     "id": "q077",
+     "repeat": 3,
+     "status": "ok",
+     "start": 7978.63,
+     "time": 281.724,
+     "reported_time": 279.265
+    },
+    {
+     "id": "q007",
+     "repeat": 2,
+     "status": "ok",
+     "start": 8256.097,
+     "time": 42.85,
+     "reported_time": 42.019
+    },
+    {
+     "id": "q072",
+     "repeat": 2,
+     "status": "ok",
+     "start": 8256.133,
+     "time": 43.686,
+     "reported_time": 42.685
+    },
+    {
+     "id": "q018",
+     "repeat": 1,
+     "status": "ok",
+     "start": 8260.382,
+     "time": 144.971,
+     "reported_time": 137.603
+    },
+    {
+     "id": "q023",
+     "repeat": 2,
+     "status": "error",
+     "start": 8298.95,
+     "time": 176.345,
+     "reported_time": null
+    },
+    {
+     "id": "q047",
+     "repeat": 2,
+     "status": "ok",
+     "start": 8299.821,
+     "time": 109.176,
+     "reported_time": 108.6
+    },
+    {
+     "id": "q091",
+     "repeat": 3,
+     "status": "ok",
+     "start": 8405.371,
+     "time": 112.802,
+     "reported_time": 104.801
+    },
+    {
+     "id": "q076",
+     "repeat": 1,
+     "status": "ok",
+     "start": 8409.001,
+     "time": 135.281,
+     "reported_time": 130.061
+    },
+    {
+     "id": "q088",
+     "repeat": 3,
+     "status": "ok",
+     "start": 8475.565,
+     "time": 75.414,
+     "reported_time": 73.206
+    },
+    {
+     "id": "q022",
+     "repeat": 3,
+     "status": "ok",
+     "start": 8476.594,
+     "time": 18.524,
+     "reported_time": 17.832
+    },
+    {
+     "id": "q063",
+     "repeat": 3,
+     "status": "ok",
+     "start": 8495.134,
+     "time": 44.169,
+     "reported_time": 43.302
+    },
+    {
+     "id": "q002",
+     "repeat": 2,
+     "status": "ok",
+     "start": 8518.183,
+     "time": 30.622,
+     "reported_time": 28.915
+    },
+    {
+     "id": "q095",
+     "repeat": 1,
+     "status": "ok",
+     "start": 8539.308,
+     "time": 16.161,
+     "reported_time": 15.248
+    },
+    {
+     "id": "q086",
+     "repeat": 2,
+     "status": "ok",
+     "start": 8544.291,
+     "time": 9.529,
+     "reported_time": 8.568
+    },
+    {
+     "id": "q013",
+     "repeat": 2,
+     "status": "ok",
+     "start": 8548.805,
+     "time": 306.484,
+     "reported_time": 290.284
+    },
+    {
+     "id": "q037",
+     "repeat": 3,
+     "status": "error",
+     "start": 8550.981,
+     "time": 532.471,
+     "reported_time": null
+    },
+    {
+     "id": "q018",
+     "repeat": 3,
+     "status": "ok",
+     "start": 8553.822,
+     "time": 313.513,
+     "reported_time": 286.242
+    },
+    {
+     "id": "q051",
+     "repeat": 2,
+     "status": "ok",
+     "start": 8555.469,
+     "time": 5.016,
+     "reported_time": 4.613
+    },
+    {
+     "id": "q075",
+     "repeat": 1,
+     "status": "error",
+     "start": 8560.485,
+     "time": 522.481,
+     "reported_time": null
+    },
+    {
+     "id": "q099",
+     "repeat": 2,
+     "status": "error",
+     "start": 8855.32,
+     "time": 225.237,
+     "reported_time": null
+    },
+    {
+     "id": "q094",
+     "repeat": 1,
+     "status": "ok",
+     "start": 8867.337,
+     "time": 215.835,
+     "reported_time": 215.119
+    },
+    {
+     "id": "q093",
+     "repeat": 1,
+     "status": "ok",
+     "start": 9080.627,
+     "time": 28.848,
+     "reported_time": 17.791
+    },
+    {
+     "id": "q010",
+     "repeat": 2,
+     "status": "ok",
+     "start": 9083.084,
+     "time": 6.11,
+     "reported_time": 5.724
+    },
+    {
+     "id": "q066",
+     "repeat": 2,
+     "status": "ok",
+     "start": 9083.175,
+     "time": 269.998,
+     "reported_time": 260.05
+    },
+    {
+     "id": "q003",
+     "repeat": 2,
+     "status": "ok",
+     "start": 9083.572,
+     "time": 84.248,
+     "reported_time": 63.12
+    },
+    {
+     "id": "q024",
+     "repeat": 2,
+     "status": "error",
+     "start": 9089.195,
+     "time": 327.86,
+     "reported_time": null
+    },
+    {
+     "id": "q062",
+     "repeat": 2,
+     "status": "ok",
+     "start": 9109.477,
+     "time": 101.85,
+     "reported_time": 101.298
+    },
+    {
+     "id": "q031",
+     "repeat": 3,
+     "status": "ok",
+     "start": 9167.822,
+     "time": 48.405,
+     "reported_time": 47.679
+    },
+    {
+     "id": "q023",
+     "repeat": 1,
+     "status": "error",
+     "start": 9211.329,
+     "time": 395.036,
+     "reported_time": null
+    },
+    {
+     "id": "q097",
+     "repeat": 1,
+     "status": "ok",
+     "start": 9216.228,
+     "time": 240.126,
+     "reported_time": 231.4
+    },
+    {
+     "id": "q085",
+     "repeat": 3,
+     "status": "error",
+     "start": 9353.182,
+     "time": 252.558,
+     "reported_time": null
+    },
+    {
+     "id": "q092",
+     "repeat": 1,
+     "status": "ok",
+     "start": 9417.238,
+     "time": 52.875,
+     "reported_time": 52.43
+    },
+    {
+     "id": "q090",
+     "repeat": 1,
+     "status": "error",
+     "start": 9456.355,
+     "time": 146.802,
+     "reported_time": null
+    },
+    {
+     "id": "q065",
+     "repeat": 1,
+     "status": "ok",
+     "start": 9470.12,
+     "time": 144.738,
+     "reported_time": 143.764
+    },
+    {
+     "id": "q055",
+     "repeat": 2,
+     "status": "ok",
+     "start": 9603.273,
+     "time": 2.779,
+     "reported_time": 2.487
+    },
+    {
+     "id": "q011",
+     "repeat": 2,
+     "status": "ok",
+     "start": 9605.859,
+     "time": 2.456,
+     "reported_time": 2.088
+    },
+    {
+     "id": "q040",
+     "repeat": 3,
+     "status": "ok",
+     "start": 9606.053,
+     "time": 277.595,
+     "reported_time": 252.081
+    },
+    {
+     "id": "q085",
+     "repeat": 1,
+     "status": "error",
+     "start": 9606.49,
+     "time": 580.345,
+     "reported_time": null
+    },
+    {
+     "id": "q043",
+     "repeat": 3,
+     "status": "ok",
+     "start": 9608.318,
+     "time": 8.921,
+     "reported_time": 8.265
+    },
+    {
+     "id": "q017",
+     "repeat": 2,
+     "status": "ok",
+     "start": 9614.858,
+     "time": 260.476,
+     "reported_time": 252.107
+    },
+    {
+     "id": "q089",
+     "repeat": 3,
+     "status": "ok",
+     "start": 9617.244,
+     "time": 114.899,
+     "reported_time": 114.302
+    },
+    {
+     "id": "q071",
+     "repeat": 1,
+     "status": "ok",
+     "start": 9732.144,
+     "time": 129.479,
+     "reported_time": 129.169
+    },
+    {
+     "id": "q033",
+     "repeat": 1,
+     "status": "ok",
+     "start": 9861.628,
+     "time": 138.941,
+     "reported_time": 138.442
+    },
+    {
+     "id": "q070",
+     "repeat": 1,
+     "status": "ok",
+     "start": 9875.342,
+     "time": 7.734,
+     "reported_time": 7.42
+    },
+    {
+     "id": "q089",
+     "repeat": 1,
+     "status": "ok",
+     "start": 9883.083,
+     "time": 121.417,
+     "reported_time": 120.943
+    },
+    {
+     "id": "q016",
+     "repeat": 2,
+     "status": "ok",
+     "start": 9883.655,
+     "time": 123.637,
+     "reported_time": 122.778
+    },
+    {
+     "id": "q051",
+     "repeat": 3,
+     "status": "ok",
+     "start": 10000.577,
+     "time": 12.459,
+     "reported_time": 12.077
+    },
+    {
+     "id": "q044",
+     "repeat": 2,
+     "status": "ok",
+     "start": 10004.5,
+     "time": 4.956,
+     "reported_time": 4.763
+    },
+    {
+     "id": "q070",
+     "repeat": 3,
+     "status": "ok",
+     "start": 10007.299,
+     "time": 4.775,
+     "reported_time": 4.47
+    },
+    {
+     "id": "q066",
+     "repeat": 3,
+     "status": "error",
+     "start": 10009.456,
+     "time": 175.092,
+     "reported_time": null
+    },
+    {
+     "id": "q042",
+     "repeat": 3,
+     "status": "error",
+     "start": 10012.074,
+     "time": 172.361,
+     "reported_time": null
+    },
+    {
+     "id": "q005",
+     "repeat": 1,
+     "status": "ok",
+     "start": 10013.045,
+     "time": 1.561,
+     "reported_time": 1.277
+    },
+    {
+     "id": "q024",
+     "repeat": 3,
+     "status": "error",
+     "start": 10014.616,
+     "time": 462.26,
+     "reported_time": null
+    },
+    {
+     "id": "q057",
+     "repeat": 3,
+     "status": "ok",
+     "start": 10184.556,
+     "time": 20.355,
+     "reported_time": 19.787
+    },
+    {
+     "id": "q089",
+     "repeat": 2,
+     "status": "ok",
+     "start": 10184.615,
+     "time": 19.098,
+     "reported_time": 18.475
+    },
+    {
+     "id": "q001",
+     "repeat": 3,
+     "status": "error",
+     "start": 10186.909,
+     "time": 154.986,
+     "reported_time": null
+    },
+    {
+     "id": "q043",
+     "repeat": 2,
+     "status": "ok",
+     "start": 10203.721,
+     "time": 142.672,
+     "reported_time": 137.533
+    },
+    {
+     "id": "q060",
+     "repeat": 1,
+     "status": "ok",
+     "start": 10204.911,
+     "time": 137.107,
+     "reported_time": 135.66
+    },
+    {
+     "id": "q092",
+     "repeat": 2,
+     "status": "ok",
+     "start": 10341.962,
+     "time": 5.53,
+     "reported_time": 5.245
+    },
+    {
+     "id": "q013",
+     "repeat": 3,
+     "status": "ok",
+     "start": 10342.025,
+     "time": 143.289,
+     "reported_time": 139.438
+    },
+    {
+     "id": "q009",
+     "repeat": 3,
+     "status": "ok",
+     "start": 10346.393,
+     "time": 128.145,
+     "reported_time": 127.514
+    },
+    {
+     "id": "q037",
+     "repeat": 1,
+     "status": "error",
+     "start": 10347.494,
+     "time": 409.647,
+     "reported_time": null
+    },
+    {
+     "id": "q028",
+     "repeat": 3,
+     "status": "ok",
+     "start": 10474.541,
+     "time": 1.604,
+     "reported_time": 1.35
+    },
+    {
+     "id": "q096",
+     "repeat": 1,
+     "status": "error",
+     "start": 10476.146,
+     "time": 400.41,
+     "reported_time": null
+    },
+    {
+     "id": "q006",
+     "repeat": 3,
+     "status": "ok",
+     "start": 10477.057,
+     "time": 179.84,
+     "reported_time": 147.004
+    },
+    {
+     "id": "q072",
+     "repeat": 3,
+     "status": "ok",
+     "start": 10485.316,
+     "time": 196.096,
+     "reported_time": 188.061
+    },
+    {
+     "id": "q080",
+     "repeat": 3,
+     "status": "ok",
+     "start": 10657.766,
+     "time": 100.171,
+     "reported_time": 97.574
+    },
+    {
+     "id": "q019",
+     "repeat": 1,
+     "status": "error",
+     "start": 10681.431,
+     "time": 193.644,
+     "reported_time": null
+    },
+    {
+     "id": "q020",
+     "repeat": 1,
+     "status": "error",
+     "start": 10757.241,
+     "time": 116.836,
+     "reported_time": null
+    },
+    {
+     "id": "q091",
+     "repeat": 1,
+     "status": "ok",
+     "start": 10757.946,
+     "time": 130.613,
+     "reported_time": 126.8
+    },
+    {
+     "id": "q049",
+     "repeat": 2,
+     "status": "ok",
+     "start": 10874.198,
+     "time": 275.986,
+     "reported_time": 246.702
+    },
+    {
+     "id": "q041",
+     "repeat": 1,
+     "status": "ok",
+     "start": 10875.2,
+     "time": 1.713,
+     "reported_time": 1.395
+    },
+    {
+     "id": "q100",
+     "repeat": 3,
+     "status": "ok",
+     "start": 10876.724,
+     "time": 276.375,
+     "reported_time": 253.373
+    },
+    {
+     "id": "q054",
+     "repeat": 3,
+     "status": "ok",
+     "start": 10876.917,
+     "time": 9.538,
+     "reported_time": 8.726
+    },
+    {
+     "id": "q098",
+     "repeat": 1,
+     "status": "ok",
+     "start": 10886.457,
+     "time": 267.128,
+     "reported_time": 264.14
+    },
+    {
+     "id": "q068",
+     "repeat": 3,
+     "status": "ok",
+     "start": 10888.563,
+     "time": 30.613,
+     "reported_time": 30.287
+    },
+    {
+     "id": "q029",
+     "repeat": 1,
+     "status": "ok",
+     "start": 10919.178,
+     "time": 232.676,
+     "reported_time": 232.051
+    },
+    {
+     "id": "q018",
+     "repeat": 2,
+     "status": "ok",
+     "start": 11150.191,
+     "time": 131.949,
+     "reported_time": 122.667
+    },
+    {
+     "id": "q053",
+     "repeat": 2,
+     "status": "ok",
+     "start": 11151.855,
+     "time": 1.467,
+     "reported_time": 1.182
+    },
+    {
+     "id": "q029",
+     "repeat": 2,
+     "status": "ok",
+     "start": 11153.1,
+     "time": 267.954,
+     "reported_time": 252.489
+    },
+    {
+     "id": "q002",
+     "repeat": 3,
+     "status": "ok",
+     "start": 11153.323,
+     "time": 127.055,
+     "reported_time": 125.436
+    },
+    {
+     "id": "q059",
+     "repeat": 3,
+     "status": "ok",
+     "start": 11153.585,
+     "time": 124.533,
+     "reported_time": 99.992
+    },
+    {
+     "id": "q032",
+     "repeat": 3,
+     "status": "ok",
+     "start": 11278.119,
+     "time": 1.311,
+     "reported_time": 1.053
+    },
+    {
+     "id": "q029",
+     "repeat": 3,
+     "status": "ok",
+     "start": 11279.43,
+     "time": 4.664,
+     "reported_time": 4.247
+    },
+    {
+     "id": "q007",
+     "repeat": 1,
+     "status": "ok",
+     "start": 11280.379,
+     "time": 8.492,
+     "reported_time": 8.044
+    },
+    {
+     "id": "q031",
+     "repeat": 2,
+     "status": "ok",
+     "start": 11282.145,
+     "time": 9.395,
+     "reported_time": 8.568
+    },
+    {
+     "id": "q009",
+     "repeat": 1,
+     "status": "ok",
+     "start": 11284.094,
+     "time": 7.263,
+     "reported_time": 6.662
+    },
+    {
+     "id": "q063",
+     "repeat": 1,
+     "status": "ok",
+     "start": 11288.871,
+     "time": 12.197,
+     "reported_time": 11.723
+    },
+    {
+     "id": "q036",
+     "repeat": 2,
+     "status": "ok",
+     "start": 11291.357,
+     "time": 192.147,
+     "reported_time": 171.705
+    },
+    {
+     "id": "q030",
+     "repeat": 1,
+     "status": "ok",
+     "start": 11291.541,
+     "time": 7.912,
+     "reported_time": 7.635
+    },
+    {
+     "id": "q081",
+     "repeat": 3,
+     "status": "ok",
+     "start": 11299.454,
+     "time": 7.109,
+     "reported_time": 6.755
+    },
+    {
+     "id": "q080",
+     "repeat": 2,
+     "status": "ok",
+     "start": 11301.07,
+     "time": 7.14,
+     "reported_time": 6.726
+    },
+    {
+     "id": "q027",
+     "repeat": 3,
+     "status": "ok",
+     "start": 11306.563,
+     "time": 131.269,
+     "reported_time": 118.945
+    },
+    {
+     "id": "q020",
+     "repeat": 2,
+     "status": "error",
+     "start": 11308.212,
+     "time": 377.579,
+     "reported_time": null
+    },
+    {
+     "id": "q073",
+     "repeat": 3,
+     "status": "ok",
+     "start": 11421.055,
+     "time": 63.993,
+     "reported_time": 63.086
+    },
+    {
+     "id": "q022",
+     "repeat": 1,
+     "status": "ok",
+     "start": 11437.84,
+     "time": 40.868,
+     "reported_time": 40.474
+    },
+    {
+     "id": "q073",
+     "repeat": 1,
+     "status": "ok",
+     "start": 11478.709,
+     "time": 12.001,
+     "reported_time": 11.339
+    },
+    {
+     "id": "q011",
+     "repeat": 1,
+     "status": "ok",
+     "start": 11483.504,
+     "time": 4.844,
+     "reported_time": 4.199
+    },
+    {
+     "id": "q036",
+     "repeat": 3,
+     "status": "ok",
+     "start": 11485.048,
+     "time": 355.313,
+     "reported_time": 337.157
+    },
+    {
+     "id": "q001",
+     "repeat": 2,
+     "status": "error",
+     "start": 11488.354,
+     "time": 196.619,
+     "reported_time": null
+    },
+    {
+     "id": "q087",
+     "repeat": 2,
+     "status": "error",
+     "start": 11490.71,
+     "time": 332.974,
+     "reported_time": null
+    },
+    {
+     "id": "q086",
+     "repeat": 3,
+     "status": "ok",
+     "start": 11685.14,
+     "time": 39.762,
+     "reported_time": 39.285
+    },
+    {
+     "id": "q022",
+     "repeat": 2,
+     "status": "ok",
+     "start": 11685.873,
+     "time": 8.303,
+     "reported_time": 7.993
+    },
+    {
+     "id": "q064",
+     "repeat": 3,
+     "status": "ok",
+     "start": 11694.176,
+     "time": 109.347,
+     "reported_time": 104.988
+    },
+    {
+     "id": "q028",
+     "repeat": 2,
+     "status": "ok",
+     "start": 11724.902,
+     "time": 60.204,
+     "reported_time": 59.966
+    },
+    {
+     "id": "q044",
+     "repeat": 3,
+     "status": "ok",
+     "start": 11785.106,
+     "time": 33.005,
+     "reported_time": 32.61
+    },
+    {
+     "id": "q033",
+     "repeat": 2,
+     "status": "ok",
+     "start": 11803.523,
+     "time": 24.059,
+     "reported_time": 23.298
+    },
+    {
+     "id": "q067",
+     "repeat": 3,
+     "status": "error",
+     "start": 11818.111,
+     "time": 136.346,
+     "reported_time": null
+    },
+    {
+     "id": "q067",
+     "repeat": 1,
+     "status": "error",
+     "start": 11823.809,
+     "time": 284.18,
+     "reported_time": null
+    },
+    {
+     "id": "q037",
+     "repeat": 2,
+     "status": "error",
+     "start": 11827.583,
+     "time": 278.617,
+     "reported_time": null
+    },
+    {
+     "id": "q003",
+     "repeat": 1,
+     "status": "ok",
+     "start": 11840.363,
+     "time": 245.928,
+     "reported_time": 219.109
+    },
+    {
+     "id": "q028",
+     "repeat": 1,
+     "status": "ok",
+     "start": 11954.677,
+     "time": 89.751,
+     "reported_time": 89.45
+    },
+    {
+     "id": "q079",
+     "repeat": 3,
+     "status": "error",
+     "start": 12044.43,
+     "time": 271.434,
+     "reported_time": null
+    },
+    {
+     "id": "q096",
+     "repeat": 2,
+     "status": "error",
+     "start": 12086.294,
+     "time": 331.074,
+     "reported_time": null
+    },
+    {
+     "id": "q064",
+     "repeat": 1,
+     "status": "ok",
+     "start": 12106.278,
+     "time": 10.703,
+     "reported_time": 10.372
+    },
+    {
+     "id": "q008",
+     "repeat": 2,
+     "status": "ok",
+     "start": 12108.07,
+     "time": 10.058,
+     "reported_time": 9.44
+    },
+    {
+     "id": "q076",
+     "repeat": 2,
+     "status": "error",
+     "start": 12116.983,
+     "time": 299.526,
+     "reported_time": null
+    },
+    {
+     "id": "q071",
+     "repeat": 2,
+     "status": "ok",
+     "start": 12118.128,
+     "time": 53.621,
+     "reported_time": 52.998
+    },
+    {
+     "id": "q081",
+     "repeat": 1,
+     "status": "ok",
+     "start": 12171.749,
+     "time": 145.298,
+     "reported_time": 144.602
+    },
+    {
+     "id": "q052",
+     "repeat": 2,
+     "status": "error",
+     "start": 12316.135,
+     "time": 399.13,
+     "reported_time": null
+    },
+    {
+     "id": "q065",
+     "repeat": 2,
+     "status": "ok",
+     "start": 12317.05,
+     "time": 299.131,
+     "reported_time": 286.908
+    },
+    {
+     "id": "q084",
+     "repeat": 2,
+     "status": "ok",
+     "start": 12416.626,
+     "time": 82.294,
+     "reported_time": 81.901
+    },
+    {
+     "id": "q080",
+     "repeat": 1,
+     "status": "ok",
+     "start": 12417.537,
+     "time": 149.445,
+     "reported_time": 149.041
+    },
+    {
+     "id": "q014",
+     "repeat": 2,
+     "status": "error",
+     "start": 12498.921,
+     "time": 457.259,
+     "reported_time": null
+    },
+    {
+     "id": "q016",
+     "repeat": 3,
+     "status": "ok",
+     "start": 12566.983,
+     "time": 163.329,
+     "reported_time": 152.498
+    },
+    {
+     "id": "q015",
+     "repeat": 2,
+     "status": "ok",
+     "start": 12616.182,
+     "time": 116.475,
+     "reported_time": 115.828
+    },
+    {
+     "id": "q005",
+     "repeat": 2,
+     "status": "ok",
+     "start": 12715.334,
+     "time": 4.141,
+     "reported_time": 3.745
+    },
+    {
+     "id": "q068",
+     "repeat": 1,
+     "status": "ok",
+     "start": 12719.479,
+     "time": 1.986,
+     "reported_time": 1.675
+    },
+    {
+     "id": "q032",
+     "repeat": 1,
+     "status": "ok",
+     "start": 12721.466,
+     "time": 2.564,
+     "reported_time": 2.262
+    },
+    {
+     "id": "q045",
+     "repeat": 2,
+     "status": "error",
+     "start": 12724.031,
+     "time": 451.913,
+     "reported_time": null
+    },
+    {
+     "id": "q055",
+     "repeat": 1,
+     "status": "ok",
+     "start": 12730.318,
+     "time": 3.384,
+     "reported_time": 3.027
+    },
+    {
+     "id": "q059",
+     "repeat": 1,
+     "status": "ok",
+     "start": 12732.656,
+     "time": 303.097,
+     "reported_time": 286.159
+    },
+    {
+     "id": "q090",
+     "repeat": 2,
+     "status": "timeout",
+     "start": 12733.704,
+     "time": 600.115,
+     "reported_time": null
+    },
+    {
+     "id": "q042",
+     "repeat": 2,
+     "status": "error",
+     "start": 12956.653,
+     "time": 178.844,
+     "reported_time": null
+    },
+    {
+     "id": "q067",
+     "repeat": 2,
+     "status": "error",
+     "start": 13035.765,
+     "time": 284.726,
+     "reported_time": null
+    },
+    {
+     "id": "q071",
+     "repeat": 3,
+     "status": "ok",
+     "start": 13136.106,
+     "time": 55.307,
+     "reported_time": 54.895
+    },
+    {
+     "id": "q006",
+     "repeat": 2,
+     "status": "ok",
+     "start": 13176.034,
+     "time": 171.713,
+     "reported_time": 169.308
+    },
+    {
+     "id": "q038",
+     "repeat": 1,
+     "status": "ok",
+     "start": 13191.429,
+     "time": 162.91,
+     "reported_time": 160.954
+    },
+    {
+     "id": "q083",
+     "repeat": 1,
+     "status": "ok",
+     "start": 13320.661,
+     "time": 79.191,
+     "reported_time": 75.603
+    },
+    {
+     "id": "q039",
+     "repeat": 2,
+     "status": "ok",
+     "start": 13339.584,
+     "time": 8.839,
+     "reported_time": 8.344
+    },
+    {
+     "id": "q015",
+     "repeat": 3,
+     "status": "ok",
+     "start": 13347.757,
+     "time": 21.377,
+     "reported_time": 20.514
+    },
+    {
+     "id": "q034",
+     "repeat": 1,
+     "status": "ok",
+     "start": 13348.428,
+     "time": 12.127,
+     "reported_time": 11.483
+    }
+   ]
   }
  ],
+ "missing": [],
  "production": [
   {
    "machine": "c6a.4xlarge",
@@ -7275,6 +10102,31 @@
    "challenger_reasons": [],
    "level": "challenger",
    "demote": false
+  },
+  {
+   "machine": "c6a.4xlarge",
+   "directory": "duckdb",
+   "category": "elite",
+   "baseline": "clickhouse",
+   "restarts": 37,
+   "crashed": 0,
+   "timeouts": 13,
+   "random_gap": 16.140844776550573,
+   "standard_gap": 3.1125971657036047,
+   "standard_date": "2026-12-12",
+   "widening": 5.185651697688263,
+   "passes": false,
+   "reasons": [
+    "went down 37 times",
+    "13 executions hit the timeout of 600 s",
+    "the gap to ClickHouse widens 5.2 times"
+   ],
+   "challenger_passes": false,
+   "challenger_reasons": [
+    "went down 37 times"
+   ],
+   "level": "enthusiast",
+   "demote": true
   }
  ]
 }
