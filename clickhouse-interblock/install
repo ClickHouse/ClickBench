@@ -1,0 +1,30 @@
+#!/bin/bash
+# Intended for a clean ClickBench VM. Never substitute the stock server.
+set -euo pipefail
+
+if [[ $(uname -s) != Linux || $(uname -m) != x86_64 ]]; then
+    echo "This build requires Linux x86_64." >&2
+    exit 1
+fi
+
+release_url='^https://github[.]com/[a-zA-Z0-9_-]+/ClickHouse/releases/download/[a-zA-Z0-9._-]+/clickhouse$'
+read -r digest url < release
+if [[ ! $digest =~ ^[0-9a-f]{64}$ || ! $url =~ $release_url ]]; then
+    echo "A pinned InterBlock release and SHA-256 are required." >&2
+    exit 1
+fi
+
+if [[ ! -e /usr/bin/clickhouse ]]; then
+    tmp=$(mktemp -d)
+    trap 'rm -f -- "$tmp/clickhouse"; rmdir -- "$tmp"' EXIT
+    curl -fsSL --retry 5 --proto '=https' --proto-redir '=https' "$url" -o "$tmp/clickhouse"
+    printf '%s  %s\n' "$digest" "$tmp/clickhouse" | sha256sum --check -
+    chmod 755 "$tmp/clickhouse"
+    sudo "$tmp/clickhouse" install --noninteractive
+fi
+
+# Check an existing installation too. The upstream installer skips the
+# download if /usr/bin/clickhouse is already installed and executable.
+test -x /usr/bin/clickhouse
+printf '%s  /usr/bin/clickhouse\n' "$digest" | sha256sum --check -
+../clickhouse/install
