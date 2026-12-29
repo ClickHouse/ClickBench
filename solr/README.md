@@ -32,6 +32,8 @@ Differences from ClickBench's SQL:
 - `AVG` of an integer column casts to `DOUBLE`: Solr SQL otherwise returns an integer.
 - Q28 and Q29 measure string length in characters, not bytes.
 - Q43 returns every minute of the range, not only the requested page.
+- With several group keys and a `LIMIT`, Solr SQL keeps only the top values of each key (1.25 times the limit), so
+  such a query can miss a group.
 - `SELECT *` (Q24) also returns Solr's `id`, `score`, `_version_`, `_root_` and `_query_`.
 
 The streaming expressions run in one thread, so Q28 and Q29 grow about linearly with the number of rows. Q19 and Q29 keep

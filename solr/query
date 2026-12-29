@@ -3,7 +3,8 @@
 # statement for /sql, anything else is a streaming expression for /stream.
 #
 # Stdout: Solr's response. Stderr: the run time in seconds on the last line.
-# /sql and /stream answer 200 and put a refusal into the body as an EXCEPTION tuple, so the body is checked.
+# /sql and /stream answer 200 and put a refusal into the body as an EXCEPTION tuple, and /query answers 200 with
+# partialResults when a limit cuts a request short, so the body is checked.
 set -e
 
 url=${SOLR_URL:-http://localhost:8983}/solr/hits
@@ -19,7 +20,7 @@ esac
 
 status=$(curl -sS -o "$body" -w '%{http_code} %{time_total}' "${args[@]}")
 cat "$body"
-if [ "${status%% *}" != 200 ] || grep -q '"EXCEPTION"' "$body"; then
+if [ "${status%% *}" != 200 ] || grep -qE '"EXCEPTION"|"partialResults"' "$body"; then
     echo "query failed with HTTP ${status%% *}" >&2
     head -c 2000 "$body" >&2
     exit 1
