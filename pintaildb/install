@@ -1,0 +1,17 @@
+#!/bin/bash
+set -e
+sudo apt-get install -y curl xz-utils
+version=v0.2.5
+arch=$(uname -m)
+case "$arch" in
+    aarch64) sha=b7b6fc964beb79a19d5f6cf2ec982dfb3ebee0a3f50aac9fc0a97136a9acd125 ;;
+    x86_64)  sha=3e1ce96dc35808bd11d1b77128b2d64ee6627b8461623aa3b3ab48fd4e351093 ;;
+    *) echo "Unsupported architecture: $arch" >&2; exit 1 ;;
+esac
+
+mkdir -p .clickbench
+cd .clickbench
+archive="pintaildb-$version-$arch-unknown-linux-gnu.tar.xz"
+curl -fsSL --retry 3 -o "$archive" "https://github.com/pintaildb/pintaildb/releases/download/$version/$archive"
+echo "$sha  $archive" | sha256sum --check
+tar -xf "$archive" --strip-components=1
