@@ -1,0 +1,22 @@
+#!/bin/bash
+set -eu
+
+VERSION=10.1.0
+
+sudo apt-get update -y
+sudo apt-get install -y openjdk-21-jre-headless curl wget jq python3 python3-requests lsof
+
+[ -d solr ] || {
+    wget --continue --progress=dot:giga "https://archive.apache.org/dist/solr/solr/$VERSION/solr-$VERSION.tgz"
+    mkdir solr
+    tar -xzf "solr-$VERSION.tgz" -C solr --strip-components=1
+    rm "solr-$VERSION.tgz"
+}
+
+# Half of the machine's memory for the heap, at most 31 GB (compressed object pointers), as in ../opensearch.
+# The sql module provides the /sql handler and is not loaded by default.
+heap=$(awk '/^MemTotal:/ { h = int($2 / 1024 / 2); if (h > 31 * 1024) h = 31 * 1024; print h }' /proc/meminfo)
+cat >> solr/bin/solr.in.sh <<END
+SOLR_HEAP=${heap}m
+SOLR_MODULES=sql
+END

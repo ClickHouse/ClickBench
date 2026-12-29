@@ -1,0 +1,23 @@
+#!/bin/bash
+set -eu
+
+wget --continue --progress=dot:giga \
+    'https://datasets.clickhouse.com/hits_compatible/hits.json.gz'
+
+# Idempotency: delete the collection of a previous load.
+url=${SOLR_URL:-http://localhost:8983}/solr
+if curl -sSf "$url/admin/collections?action=LIST" | jq -e '.collections | index("hits")' >/dev/null; then
+    curl -sSf "$url/admin/collections?action=DELETE&name=hits" >/dev/null
+fi
+
+python3 load.py hits.json.gz
+
+# load.py fails if a document it sent is not searchable; this catches a short input.
+count=$(curl -sSf "$url/hits/select?q=*:*&rows=0" | jq .response.numFound)
+if [ "$count" != "${EXPECTED_ROWS:-99997497}" ]; then
+    echo "load: $count documents, expected ${EXPECTED_ROWS:-99997497}" >&2
+    exit 1
+fi
+
+rm -f hits.json.gz
+sync
