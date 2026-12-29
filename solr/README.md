@@ -3,7 +3,8 @@
 Solr 10.1.0 from the binary release, one node in SolrCloud mode (the default), with the default settings, except:
 
 - the `sql` module is enabled, for the `/sql` handler;
-- the JVM heap is half of the memory, at most 31 GB (the default is 512 MB).
+- the JVM heap is half of the memory, at most 31 GB (the default is 512 MB);
+- the timeouts of streaming requests are raised in `install`, so that Q28 and Q29 can finish on the full data.
 
 The collection has one shard and one replica. `conf/schema.xml` maps every column to a string, numeric or date field
 with docValues. `conf/solrconfig.xml` has no query result cache.
