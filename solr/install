@@ -15,8 +15,11 @@ sudo apt-get install -y openjdk-21-jre-headless curl wget jq python3 python3-req
 
 # Half of the machine's memory for the heap, at most 31 GB (compressed object pointers), as in ../opensearch.
 # The sql module provides the /sql handler and is not loaded by default.
+# Q29's hashJoin reads one stream while the other one waits, longer than the default idle timeouts of the
+# streaming client (60 s) and of Jetty (120 s).
 heap=$(awk '/^MemTotal:/ { h = int($2 / 1024 / 2); if (h > 31 * 1024) h = 31 * 1024; print h }' /proc/meminfo)
 cat >> solr/bin/solr.in.sh <<END
 SOLR_HEAP=${heap}m
 SOLR_MODULES=sql
+SOLR_OPTS="-DsocketTimeout=3600000 -Dsolr.jetty.http.idleTimeout=3600000"
 END
