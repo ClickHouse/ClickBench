@@ -1,0 +1,12 @@
+#!/bin/bash
+set -e
+query=$(cat)
+# The startup probe does not need the dataset.
+if [ "$query" != 'SELECT 1' ]; then
+    set -- --data ./.clickbench
+fi
+
+start=${EPOCHREALTIME/[^0-9]/}
+.clickbench/target/release/quackless "$@" -c "$query"
+elapsed=$(( ${EPOCHREALTIME/[^0-9]/} - start ))
+printf '%d.%06d\n' $((elapsed / 1000000)) $((elapsed % 1000000)) >&2
