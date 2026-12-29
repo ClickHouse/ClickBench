@@ -15,5 +15,4 @@ All 43 ClickHouse queries run unchanged. `curl` measures the full HTTP
 round trip, including the TabSeparated response. The shared driver restarts
 the server for cold runs and runs the concurrent throughput test.
 
-The pinned revision has no license file, so the entry uses
-`"proprietary": "yes"` for ClickBench's open source filter.
+The pinned revision is licensed under the MIT License (`"proprietary": "no"`).
