@@ -1,0 +1,17 @@
+#!/bin/bash
+set -eu
+. ./env.sh
+
+if running; then
+    kill -TERM "$pid"
+    # Wait for in-flight queries and background merges to finish.
+    for _ in {1..1200}; do
+        running || break
+        sleep 0.1
+    done
+    if running; then
+        echo "BloodHouse did not stop within 120 seconds" >&2
+        exit 1
+    fi
+fi
+rm -f server.pid
