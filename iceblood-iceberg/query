@@ -1,0 +1,35 @@
+#!/bin/bash
+# Reads a SQL query from stdin, runs it on the iceblood server.
+# Stdout: query result. Stderr: runtime in fractional seconds on the last
+# line, from sending the query to the last byte of its result, measured by
+# curl. Exit non-zero on error.
+set -e
+
+result=$(mktemp)
+trap 'rm -f "$result"' EXIT
+
+# --data-binary: --data would drop newlines.
+read -r status seconds < <(curl -sS -o "$result" -w '%{http_code} %{time_total}\n' \
+    --data-binary @- http://127.0.0.1:8123/v1/query || echo "000 0")
+
+if [ "$status" != "200" ]; then
+    cat "$result" >&2
+    echo "query failed: HTTP $status" >&2
+    exit 1
+fi
+
+# The result is an Arrow IPC stream. Reading it checks that it is complete.
+./myenv/bin/python3 -c '
+import csv, sys
+import pyarrow as pa
+table = pa.ipc.open_stream(sys.argv[1]).read_all()
+out = csv.writer(sys.stdout, delimiter="\t", lineterminator="\n")
+out.writerow(table.column_names)
+# The dataset has strings that are not valid UTF-8.
+def values(column):
+    if pa.types.is_string(column.type):
+        return [v if v is None else v.decode(errors="replace") for v in column.cast(pa.binary()).to_pylist()]
+    return column.to_pylist()
+out.writerows(zip(*map(values, table.columns)))
+' "$result"
+echo "$seconds" >&2

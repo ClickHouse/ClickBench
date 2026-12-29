@@ -1,0 +1,11 @@
+#!/bin/bash
+set -e
+
+../lib/iceberg/start
+source ../lib/iceberg/env.sh
+
+if ! [ -f server.pid ] || ! kill -0 "$(cat server.pid)" 2>/dev/null; then
+    ../lib/iceberg/substitute < attach.sql > init.sql
+    setsid nohup ./iceblood serve --init init.sql > server.log 2>&1 < /dev/null &
+    echo $! > server.pid
+fi

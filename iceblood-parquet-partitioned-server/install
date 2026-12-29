@@ -1,0 +1,27 @@
+#!/bin/bash
+# Installs the latest release of iceblood from GitHub, and pyarrow, which
+# ./query uses to print the results (the server answers in Arrow IPC).
+set -e -o pipefail
+
+if [ ! -x ./iceblood ]; then
+    case "$(uname -m)" in
+        x86_64) arch=x86_64 ;;
+        aarch64) arch=arm64 ;;
+        *) echo "iceblood has no release for $(uname -m)" >&2; exit 1 ;;
+    esac
+    # .../releases/latest redirects to .../releases/tag/v<version>.
+    tag=$(curl -fsSL --retry 10 --retry-delay 10 --retry-all-errors -o /dev/null -w '%{url_effective}' \
+        https://github.com/nicosuave/iceblood/releases/latest)
+    version=${tag##*/v}
+    curl -fsSL --retry 10 --retry-delay 10 --retry-all-errors \
+        "https://github.com/nicosuave/iceblood/releases/download/v$version/iceblood-$version-linux-$arch.tar.gz" |
+        tar xz iceblood
+fi
+./iceblood --version
+
+if [ ! -d myenv ]; then
+    sudo apt-get update -y
+    sudo apt-get install -y python3-venv
+    python3 -m venv myenv
+    ./myenv/bin/pip install --quiet pyarrow
+fi

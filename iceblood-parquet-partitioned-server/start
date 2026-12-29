@@ -1,0 +1,11 @@
+#!/bin/bash
+set -e
+
+if ! [ -f server.pid ] || ! kill -0 "$(cat server.pid)" 2>/dev/null; then
+    mkdir -p lake
+    # --folder: where ./load creates the view `hits`. --allow-paths: the
+    # server lets its clients read files, which the view does.
+    setsid nohup ./iceblood serve --init init.sql --folder lake --allow-paths \
+        > server.log 2>&1 < /dev/null &
+    echo $! > server.pid
+fi
