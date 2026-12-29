@@ -12,7 +12,7 @@ source (no pre-built bundle is published for the CH backend).
 
 ### Build
 
-The CH backend is not part of Apache Gluten's release tarball — only the Velox bundle is published. Release tags also carry a ClickHouse fork that is years old, so `install` pins a commit of Gluten `main` (currently ClickHouse 25.12, Kyligence branch `rebase_ch/20260425-25.12.10.7`) and builds two things from source:
+The CH backend is not part of Apache Gluten's release tarball — only the Velox bundle is published. `install` pins a commit of Gluten `main` from 2026-07-24 and builds two things from source. Its ClickHouse fork is 25.12 (Kyligence branch `rebase_ch/20260425-25.12.10.7`), the same as in Gluten 1.7.0 and 1.8.0.
 
 1. **`libch.so`** — built from [Kyligence/ClickHouse](https://github.com/Kyligence/ClickHouse) at the org/branch/commit pinned in `gluten/cpp-ch/clickhouse.version`, with Gluten's own wrapper (`ep/build-clickhouse/src/build-clickhouse.sh`), Clang 19, cmake and ninja. Its `extern-local-engine` module links against JNI **including AWT**, so `install` uses the full `openjdk-17-jdk` (not `-headless`). The build is a ThinLTO ClickHouse build: the final link alone needs tens of GB of RAM.
 2. **The Gluten Spark plugin** — built via Maven with `-Pbackends-clickhouse -Pspark-3.5 -Pscala-2.12 -Pdelta` under JDK 8. The `delta` profile is required by the module's enforcer. `install` adds `Option.when` for Scala 2.12 to one Delta 3.3 source file that uses it.
@@ -25,10 +25,6 @@ The CH backend is not part of Apache Gluten's release tarball — only the Velox
 - Gluten marks `delta-spark` as `provided`, but the CH backend registers Delta Lake data sources at startup, so `delta-spark` and `delta-storage` (downloaded by the Maven build) are added to the classpath.
 - Memory: 70% of the available RAM, a quarter for the Spark heap and the rest off-heap, because the ClickHouse engine does nearly all the work off-heap and each task's memory limit is `off-heap / cores`.
 - The queries are the same as in `spark-gluten/`, including Spark's `$1` backreference syntax in `REGEXP_REPLACE`: the backend translates Spark semantics.
-
-### Hangs
-
-The benchmark driver has no per-query time limit. `./query` kills a query after `QUERY_TIMEOUT` seconds (600 by default), printing the process tree, the Java stacks (`jcmd`) and the native stacks (`gdb`, aggregated by `stacks.py`) to stderr, and then fails the remaining queries at once.
 
 ### Links
 
