@@ -1,0 +1,11 @@
+#!/bin/bash
+set -e
+query=$(cat)
+
+start=${EPOCHREALTIME/[^0-9]/}
+# The shell exits successfully even on SQL errors. Those produce no table.
+result=$(.clickbench/build/miniduck -c "$query")
+test -n "$result"
+printf '%s\n' "$result"
+elapsed=$(( ${EPOCHREALTIME/[^0-9]/} - start ))
+printf '%d.%06d\n' $((elapsed / 1000000)) $((elapsed % 1000000)) >&2
