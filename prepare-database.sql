@@ -164,11 +164,15 @@ SETTINGS
     wait_for_async_insert = 1 READONLY,
     max_query_size = '1M' READONLY;
 
--- One insert per second, with room for retries, and the output of builds from source.
-CREATE QUOTA sink_logs
-KEYED BY ip_address
-FOR RANDOMIZED INTERVAL 1 MINUTE MAX query_inserts = 200, written_bytes = 50000000,
-FOR RANDOMIZED INTERVAL 1 DAY MAX query_inserts = 200000, written_bytes = 1000000000
+-- An IP-based quota gives each machine its own async insert buffer. Each
+-- machine waits for its insert to flush, so it would create a part per request.
+-- Share the quota across machines, allowing 100 writers at one insert per
+-- second plus bursts. On existing installations run just the ALTER QUOTA.
+CREATE QUOTA IF NOT EXISTS sink_logs;
+ALTER QUOTA sink_logs
+KEYED BY user_name
+FOR RANDOMIZED INTERVAL 1 MINUTE MAX query_inserts = 10000, written_bytes = 100000000,
+FOR RANDOMIZED INTERVAL 1 DAY MAX query_inserts = 1000000, written_bytes = 2000000000
 TO sink_logs;
 
 GRANT INSERT ON sink.logs TO sink_logs;

@@ -12,8 +12,9 @@ Usage (see cloud-init.sh.in):
     kill -TERM $!; wait $!
 
 The file is read from its beginning and followed like `tail -F` until SIGTERM
-or SIGINT, after which the rest of the file is read, sent, and the program
-exits, with a last empty row with `eof` = true. Lines are buffered and inserted at most once per LIVE_LOG_FLUSH_INTERVAL
+or SIGINT, after which the rest of the file is read and sent with a last
+empty row with `eof` = true. Shutdown allows up to 60 seconds for retries.
+Lines are buffered and inserted at most once per LIVE_LOG_FLUSH_INTERVAL
 seconds (default 1), as one INSERT per flush, numbered by `line_number` from 1.
 
 It must never get in the way of the benchmark: it runs under `nice`, uses
@@ -32,6 +33,7 @@ certificate is not checked, since a clock in the past makes every certificate
 look not yet valid.
 """
 
+import http.client
 import json
 import os
 import signal
@@ -56,6 +58,7 @@ MAX_BATCH_BYTES = 2_000_000     # Flush before the interval if this much is buff
 MAX_PENDING_BYTES = 16_000_000  # Discard the backlog if inserts keep failing.
 MAX_RETRY_PAUSE = 30
 HTTP_TIMEOUT = 15
+SHUTDOWN_TIMEOUT = 60
 
 DISPLACED_CLOCK = os.environ.get('LIVE_LOG_DISPLACED_CLOCK') == '1'
 SSL_CONTEXT = None
@@ -77,7 +80,14 @@ stopping = False
 
 def on_signal(signum, frame):
     global stopping
-    stopping = True
+    if signum == signal.SIGALRM:
+        report('timed out sending the end of the log')
+        sys.exit(0)
+    if not stopping:
+        stopping = True
+        # cloud-init waits for us. Bound the entire shutdown, including an
+        # in-flight request, DNS resolution and sleeps between retries.
+        signal.alarm(SHUTDOWN_TIMEOUT)
 
 
 def report(message):
@@ -122,7 +132,7 @@ class Uploader:
             time.monotonic() >= self.next_flush
             or (self.pending_bytes >= MAX_BATCH_BYTES and not self.failing))
 
-    def flush(self):
+    def flush(self, *, final=False):
         if not self.pending:
             self.next_flush = None
             return
@@ -130,14 +140,18 @@ class Uploader:
             request = urllib.request.Request(URL, data=b''.join(self.pending), method='POST')
             with urllib.request.urlopen(request, timeout=HTTP_TIMEOUT, context=SSL_CONTEXT) as response:
                 response.read()
-        except (urllib.error.URLError, OSError) as e:
+        except (OSError, http.client.HTTPException) as e:
             message = str(e)
             if isinstance(e, urllib.error.HTTPError):
-                message += ': ' + e.read(1000).decode('utf-8', errors='replace').strip()
+                with e:
+                    try:
+                        message += ': ' + e.read(1000).decode('utf-8', errors='replace').strip()
+                    except (OSError, http.client.HTTPException):
+                        pass
             if not self.failing:
                 report(f'insert failed, will retry: {message}')
             self.failing = True
-            if self.pending_bytes > MAX_PENDING_BYTES:
+            if not final and self.pending_bytes > MAX_PENDING_BYTES:
                 lost = len(self.pending)
                 report(f'discarding {lost} lines after failed inserts')
                 self.pending.clear()
@@ -155,11 +169,22 @@ class Uploader:
         self.pending_bytes = 0
         self.next_flush = None
 
+    def finish(self):
+        # Keep the exact same batch, including the EOF row, until acknowledged
+        # or the shutdown alarm fires. No more lines can accumulate here.
+        self.add(b'', eof=True)
+        self.retry_pause = 1
+        while self.pending:
+            self.flush(final=True)
+            if self.pending:
+                time.sleep(min(self.retry_pause, 5))
+
 
 def main():
     if len(sys.argv) != 2:
         sys.exit('usage: live-log.py <file>')
     path = sys.argv[1]
+    signal.signal(signal.SIGALRM, on_signal)
     signal.signal(signal.SIGTERM, on_signal)
     signal.signal(signal.SIGINT, on_signal)
 
@@ -184,19 +209,16 @@ def main():
             if len(partial) > MAX_LINE_BYTES:
                 uploader.add(partial)
                 partial = b''
+        if finishing and not data:
+            break
         if uploader.due():
             uploader.flush()
         if not data:
-            if finishing:
-                break
             time.sleep(POLL_INTERVAL)
 
     if partial:
         uploader.add(partial)
-    # The end of the log: live.html stops following the run when it gets this row.
-    uploader.add(b'', eof=True)
-    # One last attempt, no retries: the machine is about to shut down.
-    uploader.flush()
+    uploader.finish()
 
 
 if __name__ == '__main__':
