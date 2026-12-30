@@ -13,12 +13,15 @@ source myenv/bin/activate
 [ -s server.endpoint ] || exit 1
 
 python3 - <<'PY'
+import os
 from tableauhyperapi import Connection, Endpoint
 
 with open("server.endpoint") as f:
     descriptor = f.read().strip()
 
 endpoint = Endpoint(connection_descriptor=descriptor, user_agent="clickbench")
-with Connection(endpoint) as connection:
+# Include opening the database in startup, except before the initial load.
+database = "hits.hyper" if os.path.exists("hits.hyper") else None
+with Connection(endpoint, database) as connection:
     connection.execute_list_query("SELECT 1")
 PY

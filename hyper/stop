@@ -1,14 +1,11 @@
 #!/bin/bash
-# The supervisor terminates hyperd and waits for it before exiting.
 set -e
 
 if [ -f server.pid ]; then
     pid="$(cat server.pid 2>/dev/null || true)"
     if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
         kill "$pid" 2>/dev/null || true
-        # Wait for the supervisor (and thus hyperd) to actually exit so the
-        # benchmark driver's drop_caches isn't defeated by pages still pinned
-        # by a live mmap.
+        # Wait for hyperd to release its mappings before dropping caches.
         for _ in $(seq 1 60); do
             kill -0 "$pid" 2>/dev/null || break
             sleep 1
@@ -18,5 +15,6 @@ if [ -f server.pid ]; then
     fi
 fi
 
-rm -f server.pid server.endpoint
+rm -f server.pid server.endpoint server.socket/.s.PGSQL.5432
+rmdir server.socket 2>/dev/null || true
 exit 0
