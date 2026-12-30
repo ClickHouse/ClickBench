@@ -1,28 +1,48 @@
 #!/bin/bash
 # Starts the Rayforce IPC server; ./check reports it ready once server.rfl has
-# opened the table.
+# opened the table. Shell builtins only on the usual path.
 set -e
 
 port="${RAYFORCE_PORT:-5000}"
 
-# Match the whole command line: clients are also called `rayforce`.
-if pgrep -x -f "rayforce -p $port server.rfl" >/dev/null 2>&1; then
+# Already running.
+if [[ -f server.pid ]] && kill -0 "$(<server.pid)" 2>/dev/null; then
     exit 0
 fi
 
-# Wait for the port of a server that is still exiting.
-for i in $(seq 1 300); do
-    ss -ltn 2>/dev/null | grep -q ":$port " || break
+# Wait for the port of a server that is still exiting (LISTEN = state 0A).
+printf -v hexport '%04X' "$port"
+listening() {
+    local f line lines
+    for f in /proc/net/tcp /proc/net/tcp6; do
+        [[ -r $f ]] || continue
+        # One read of the file: read line by line seeks back after each
+        # line, and every seek makes the kernel walk its socket table again.
+        mapfile -t lines < "$f"
+        for line in "${lines[@]}"; do
+            [[ $line =~ ^\ *[0-9]+:\ [0-9A-F]+:$hexport\ [0-9A-F]+:[0-9A-F]+\ 0A\  ]] && return 0
+        done
+    done
+    return 1
+}
+for ((i = 0; i < 300; i++)); do
+    listening || break
     sleep 1
 done
 
 # The table must open on every start after ./load.
-if [ -d hits ]; then
+if [[ -d hits ]]; then
     export RAYFORCE_REQUIRE_TABLE=1
 else
     export RAYFORCE_REQUIRE_TABLE=0
 fi
 
-rm -f server.ready
-nohup rayforce -p "$port" server.rfl >> server.log 2>&1 &
+# A marker left by a server that died without ./stop.
+if [[ -e server.ready ]]; then
+    rm -f server.ready
+fi
+
+# What nohup did: the server ignores the hangup of the session.
+trap '' HUP
+rayforce -p "$port" server.rfl >> server.log 2>&1 < /dev/null &
 echo $! > server.pid
