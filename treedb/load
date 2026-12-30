@@ -1,0 +1,9 @@
+#!/bin/bash
+set -eu
+psql -h 127.0.0.1 -p 5432 -U postgres -v ON_ERROR_STOP=1 -c "DROP TABLE IF EXISTS hits;"
+psql -h 127.0.0.1 -p 5432 -U postgres -v ON_ERROR_STOP=1 -f create.sql
+psql -h 127.0.0.1 -p 5432 -U postgres -v ON_ERROR_STOP=1 -c "COPY hits FROM '$PWD/hits.parquet' (FORMAT parquet, COMPACT true);"
+got=$(psql -h 127.0.0.1 -p 5432 -U postgres -tAc 'SELECT count(*) FROM hits')
+[ "${got:-0}" -gt 0 ] || { echo "load: hits has ${got:-0} rows, expected > 0" >&2; exit 1; }
+rm -f hits.parquet
+sync
