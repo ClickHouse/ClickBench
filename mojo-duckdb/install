@@ -1,0 +1,19 @@
+#!/bin/bash
+set -e
+sudo apt-get install -y build-essential git curl python3-venv
+
+revision=67dc6485d1aad1ef02d3e2a5d0ee070cd3474374
+git init -q .clickbench
+cd .clickbench
+if ! git cat-file -e "$revision" 2>/dev/null; then
+    git fetch -q --depth=1 https://github.com/lee101/mojo-duckdb.git "$revision"
+fi
+git checkout -q --detach "$revision"
+
+python3 -m venv bootstrap
+bootstrap/bin/pip install uv==0.13.1
+bootstrap/bin/uv venv --python 3.13 venv
+bootstrap/bin/uv pip install --python venv/bin/python numpy==2.5.5 pyarrow==27.0.0
+bootstrap/bin/uv pip install --python venv/bin/python --index https://whl.modular.com/nightly/simple mojo==1.2.0.dev2026092605
+export PATH="$PWD/venv/bin:$PATH"
+bash build/build.sh
