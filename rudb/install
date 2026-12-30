@@ -1,0 +1,21 @@
+#!/bin/bash
+set -e
+sudo apt-get install -y build-essential git curl
+
+revision=74a1cc1931d199af0bcca71c1c702bbc1d2f5600
+git init -q .clickbench
+cd .clickbench
+if ! git cat-file -e "$revision" 2>/dev/null; then
+    git fetch -q --depth=1 https://github.com/tamnd/rudb.git "$revision"
+fi
+git checkout -q --detach "$revision"
+
+export PATH="$HOME/.cargo/bin:$PATH"
+if ! command -v rustup >/dev/null; then
+    curl -fsSL https://sh.rustup.rs -o rustup-init.sh
+    sh rustup-init.sh -y --profile minimal --default-toolchain none
+fi
+# Match upstream's rust-toolchain.toml. Rust 1.101 crashes during x86-64 code generation.
+toolchain=1.98.0
+rustup toolchain install "$toolchain" --profile minimal
+cargo +"$toolchain" build --release --locked -j 8 --bin rudb

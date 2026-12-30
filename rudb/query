@@ -1,0 +1,10 @@
+#!/bin/bash
+set -e
+query=$(cat)
+# Keep this a direct Parquet benchmark. Large inputs otherwise create a persistent native copy.
+export RUDB_PARQUET_MIRROR=0
+
+start=${EPOCHREALTIME/[^0-9]/}
+.clickbench/target/release/rudb -batch -bail -csv -noheader -c "$query"
+elapsed=$(( ${EPOCHREALTIME/[^0-9]/} - start ))
+printf '%d.%06d\n' $((elapsed / 1000000)) $((elapsed % 1000000)) >&2
