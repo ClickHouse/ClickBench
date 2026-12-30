@@ -16,7 +16,11 @@ written in Rayfall, its Lisp-like query language, so `queries.sql` holds
 `./load` streams `hits.parquet` into a compressed splayed table under
 `./hits` with `.parquet.splayed`. Types follow
 `../clickhouse/create.sql`; text columns are `SYM` (dictionary-encoded),
-each with its own symbol file.
+each with its own symbol file. Each compressed column stores per-chunk
+(65,536-row) min, max and null count, and integer columns also per-chunk
+sums; `min`/`max` of an integer or date column and `sum`/`avg` of an
+integer column over the whole table (Q3, Q4, Q7) are answered from these
+without reading the rows.
 
 ## Server mode
 
