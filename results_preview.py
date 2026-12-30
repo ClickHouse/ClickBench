@@ -3,7 +3,9 @@
 
 The preview is the website's index.html with the data of generate-results.sh
 embedded into it, for the results of the base branch (origin/main) with the
-result files of the pull request laid over them. It is published on
+result files of the pull request laid over them. When the PR includes results,
+the link selects only the tested systems and enables all categories and
+both tuned and untuned results. The preview is published on
 pastila.nl unencrypted, as a gzipped .html paste. If the pull request updates
 existing results, a second page compares them: it has only the old and the
 new results of the updated (system, machine) pairs, as separate systems,
@@ -28,6 +30,7 @@ import os
 import re
 import subprocess
 import sys
+from urllib.parse import quote
 
 import pastila
 
@@ -231,6 +234,17 @@ def publish(base, changes, head=None, page_rev=None):
     page_rev = page_rev or base
     old_data, new_data = build_data(base, changes, head)
     url = pastila.post(build_page(page_rev, new_data), extension=".html", compress=True)
+
+    # Use the display names of the changed results included on the page.
+    # Leave the defaults alone for previews of index.html without results.
+    tested = sorted({entry["system"] for entry in new_data if entry["source"] in changes})
+    if tested:
+        # "+" includes only the listed values, "-" excludes none.
+        # index.html decodes the whole fragment in applyHash(), then each name
+        # in decodeState(). Quote both so separators in system names survive.
+        systems = "|".join(quote(name) for name in tested)
+        url += f"#system=+{quote(systems)}&category=-&tuned=-"
+
     comparison = comparison_data(old_data, new_data)
     comparison_url = None
     if comparison:
