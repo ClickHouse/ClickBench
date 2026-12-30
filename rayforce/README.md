@@ -15,10 +15,8 @@ written in Rayfall, its Lisp-like query language, so `queries.sql` holds
 
 `./load` streams `hits.parquet` into a compressed splayed table under
 `./hits` with `.parquet.splayed`. Types follow
-`../clickhouse/create.sql`; text columns are `SYM` (dictionary-encoded).
-On machines with more RAM than the Parquet file the dictionaries share
-one `.sym` file, otherwise each text column gets its own compressed
-symbol file.
+`../clickhouse/create.sql`; text columns are `SYM` (dictionary-encoded),
+each with its own symbol file.
 
 ## Server mode
 
