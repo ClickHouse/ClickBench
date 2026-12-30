@@ -5,7 +5,7 @@
 ## Scripts
 
 - `install` installs the checksum-verified Go `1.26.12` toolchain, builds `treedb-pgwire` (`CGO_ENABLED=0`) from the pinned [`e333e6d1`](https://github.com/tree-db/treedb/tree/e333e6d1d535edec0b0a12d39f99f3a613c0084d) commit, installs `postgresql-client`, and configures a `systemd` service listening on `127.0.0.1:5432` with `-durability durable`, `-default-engine column`, `-compression-profile balanced`, and `-copy-from-roots "${PWD}"`.
-- `load` recreates the `hits` table (`create.sql`, using `ENGINE = column WITH (omit_primary_key_index = true) ORDER BY (CounterID, EventDate, UserID)`), loads `hits.parquet` via `COPY hits FROM '$PWD/hits.parquet' (FORMAT parquet, COMPACT true)`, asserts the exact 99,997,497 row count, removes `hits.parquet`, and runs `sync`.
+- `load` recreates the `hits` table (`create.sql`, using `ENGINE = column WITH (omit_primary_key_index = true) ORDER BY (CounterID, EventDate, UserID)`), loads `hits.parquet` via `COPY hits FROM '$PWD/hits.parquet' (FORMAT parquet, COMPACT true)` (where `COMPACT true` merges and globally sorts the ingested columnar parts by `(CounterID, EventDate, UserID)` inside the timed load), asserts the exact 99,997,497 row count, removes `hits.parquet`, and runs `sync`.
 - `queries.sql` is identical to `postgresql/queries.sql` (standard PostgreSQL SQL dialect).
 - `query` executes each query over TCP via `psql -h 127.0.0.1 -p 5432 -U postgres` and reports server+client timing from `\timing`.
 - `data-size` reports the total on-disk bytes under `/var/lib/treedb`.
