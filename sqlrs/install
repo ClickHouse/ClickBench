@@ -1,0 +1,25 @@
+#!/bin/bash
+set -e
+sudo apt-get install -y build-essential git curl
+
+revision=d406964f2c0ee27200577ad15cc1008ba6ded322
+git init -q .clickbench
+cd .clickbench
+if ! git cat-file -e "$revision" 2>/dev/null; then
+    git fetch -q --depth=1 https://github.com/Fedomn/sqlrs.git "$revision"
+fi
+git checkout -q --detach "$revision"
+
+export PATH="$HOME/.cargo/bin:$PATH"
+if ! command -v rustup >/dev/null; then
+    curl -fsSL https://sh.rustup.rs -o rustup-init.sh
+    sh rustup-init.sh -y --profile minimal --default-toolchain none
+fi
+rustup toolchain install stable --profile minimal
+rustup toolchain install nightly-2022-07-29 --profile minimal
+# Resolve the locked crates with modern Cargo, then build with the nightly
+# required by sqlrs. This nightly predates the sparse registry protocol.
+mkdir -p src/bin .cargo
+cp ../clickbench.rs src/bin/
+cargo +stable vendor --locked --versioned-dirs vendor > .cargo/config.toml
+cargo +nightly-2022-07-29 build --offline --locked --release -j 8 --bin clickbench
