@@ -22,14 +22,17 @@ settings=(
     --log-dir="$PWD"
 
     --single-file-storage-implementation=psync
-    # Keep hits.hyper attached between the readiness check and query clients.
-    --database-entry-cache-timeout=6h
     # Explicitly disable the gRPC result cache even though Hyper API bypasses it.
     --query-result-cache-probe=false
     --query-result-cache-store=false
     # Cached values expire after each execution, even when the plan is reused.
     --enable-expression-result-cache=true
 )
+
+if [[ -f hits.hyper ]]; then
+    # Keep the database attached between queries, but let load release it before sync.
+    settings+=(--database-entry-cache-timeout=6h)
+fi
 
 nohup myenv/lib/python*/site-packages/tableauhyperapi/bin/hyper/hyperd run "${settings[@]}" </dev/null >server.log 2>&1 &
 echo "$!" >server.pid
