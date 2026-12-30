@@ -1,0 +1,5 @@
+#!/bin/bash
+set -e
+raw=$(psql -h 127.0.0.1 -p 5432 -U postgres -v ON_ERROR_STOP=1 -t -c '\timing' -c "$(cat)")
+printf '%s\n' "$raw" | grep -v '^Time:' || true
+printf '%s\n' "$raw" | grep -oP 'Time: \K[0-9.]+' | awk '{ printf "%.3f\n", $1 / 1000 }' >&2
