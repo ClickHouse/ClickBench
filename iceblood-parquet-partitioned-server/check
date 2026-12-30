@@ -1,0 +1,7 @@
+#!/bin/bash
+# The benchmark driver discards the output of ./start but prints the stderr
+# of the last failed ./check, so on failure we add the end of the server log.
+if ! curl -fsS -o /dev/null --data 'SELECT 1' http://127.0.0.1:8123/v1/query; then
+    if [ -f server.log ]; then tail -n 20 server.log >&2; fi
+    exit 1
+fi
