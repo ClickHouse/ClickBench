@@ -19,8 +19,10 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import fnmatch
+import ipaddress
 import logging
 import re
+import socket
 
 log = logging.getLogger("sni_proxy")
 
@@ -37,7 +39,13 @@ DEFAULT_ALLOW: tuple[str, ...] = (
 )
 
 
+_DNS_LABEL = re.compile(r"[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?")
+
+
 def _allowed(host: str, patterns: tuple[str, ...] | list[str]) -> bool:
+    # Globs alone also match bytes that a resolver may treat as delimiters.
+    if len(host) > 253 or not all(_DNS_LABEL.fullmatch(label) for label in host.split(".")):
+        return False
     h = host.lower()
     return any(fnmatch.fnmatchcase(h, p.lower()) for p in patterns)
 
@@ -85,32 +93,39 @@ def _parse_sni(data: bytes) -> str | None:
         ext_type = (data[p] << 8) | data[p + 1]
         ext_len = (data[p + 2] << 8) | data[p + 3]
         p += 4
-        if ext_type == 0x00 and p + 2 <= end:
+        if ext_type == 0x00 and ext_len >= 2 and p + ext_len <= end:
             # server_name list length(2), then list of (type(1),len(2),name).
             sn_list_len = (data[p] << 8) | data[p + 1]
             q = p + 2
-            list_end = min(q + sn_list_len, len(data))
+            list_end = q + sn_list_len
+            if list_end != p + ext_len:
+                return None
             while q + 3 <= list_end:
                 name_type = data[q]
                 name_len = (data[q + 1] << 8) | data[q + 2]
                 q += 3
                 if name_type == 0x00 and q + name_len <= list_end:
-                    return data[q:q + name_len].decode("ascii", errors="ignore")
+                    name = data[q:q + name_len]
+                    return name.decode("ascii") if name.isascii() else None
                 q += name_len
         p += ext_len
     return None
 
 
-_HOST_HEADER_RE = re.compile(
-    rb"\r\nHost:\s*([^\r\n:]+)", re.IGNORECASE,
-)
-
-
 def _parse_http_host(data: bytes) -> str | None:
-    m = _HOST_HEADER_RE.search(data)
-    if not m:
+    headers, end, _ = data.partition(b"\r\n\r\n")
+    if not end:
         return None
-    return m.group(1).decode("ascii", errors="ignore").strip()
+    host = None
+    for line in headers.split(b"\r\n")[1:]:
+        key, sep, value = line.partition(b":")
+        if not sep or key.strip() != key or b"\n" in line or b"\r" in line:
+            return None
+        if key.lower() == b"host":
+            if host is not None or not value.isascii():
+                return None
+            host = value.strip(b" \t").removesuffix(b":80").decode("ascii")
+    return host
 
 
 async def _read_preamble(reader: asyncio.StreamReader,
@@ -139,7 +154,7 @@ async def _read_preamble(reader: asyncio.StreamReader,
             break
         buf.extend(chunk)
         # For HTTP, stop at the end of headers.
-        if b"\r\n\r\n" in buf:
+        if early_match is None and b"\r\n\r\n" in buf:
             break
         # For HTTPS / generic, early-out once the caller's matcher
         # finds what it needs.
@@ -153,20 +168,28 @@ async def _read_preamble(reader: asyncio.StreamReader,
 # requests; without this, getaddrinfo runs in the default threadpool
 # (8 threads) and serializes under the partitioned-parquet workload.
 # TTL is short so we still pick up upstream changes promptly.
-_DNS_CACHE: dict[str, tuple[float, list]] = {}
+_DNS_CACHE: dict[str, tuple[float, list[ipaddress.IPv4Address]]] = {}
 _DNS_TTL_SECONDS = 300.0
+# Python versions differ in how much of this special-purpose range is global.
+_IETF_PROTOCOLS = ipaddress.IPv4Network("192.0.0.0/24")
 
 
-async def _resolve_cached(host: str, port: int) -> list:
-    import socket
-    now = asyncio.get_event_loop().time()
+async def _resolve_cached(host: str) -> list[ipaddress.IPv4Address]:
+    """Cache public addresses only. HTTP and HTTPS share the same DNS entry."""
+    loop = asyncio.get_running_loop()
+    now = loop.time()
     cached = _DNS_CACHE.get(host)
     if cached and now - cached[0] < _DNS_TTL_SECONDS:
         return cached[1]
-    loop = asyncio.get_event_loop()
-    infos = await loop.getaddrinfo(host, port, type=socket.SOCK_STREAM)
-    _DNS_CACHE[host] = (now, infos)
-    return infos
+    # The Playground uses IPv4. Resolve an absolute name without search domains.
+    infos = await loop.getaddrinfo(host + ".", None, family=socket.AF_INET,
+                                   type=socket.SOCK_STREAM)
+    addresses = [ipaddress.IPv4Address(info[4][0]) for info in infos]
+    if not addresses or any(not ip.is_global or ip.is_multicast or ip in _IETF_PROTOCOLS
+                            for ip in addresses):
+        raise OSError("expected only public IPv4 destinations")
+    _DNS_CACHE[host] = (now, addresses)
+    return addresses
 
 
 async def _pipe(reader: asyncio.StreamReader,
@@ -188,29 +211,16 @@ async def _pipe(reader: asyncio.StreamReader,
 
 
 async def _open_upstream(host: str, port: int) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
-    """Open a connection to (host, port) using the DNS cache.
-
-    Falls back to asyncio.open_connection if resolution returns nothing
-    useful. Tries each resolved address in order — first success wins.
-    """
-    import socket
-    infos = await _resolve_cached(host, port)
-    last_exc: Exception | None = None
-    for family, socktype, proto, _canon, sockaddr in infos:
+    """Connect only to a checked numeric address, without another DNS lookup."""
+    addresses = await _resolve_cached(host)
+    last_exc = OSError("no upstream addresses")
+    for address in addresses:
         try:
-            sock = socket.socket(family, socktype, proto)
-            sock.setblocking(False)
-            loop = asyncio.get_event_loop()
-            await loop.sock_connect(sock, sockaddr)
-            return await asyncio.open_connection(sock=sock)
-        except Exception as e:
+            return await asyncio.open_connection(str(address), port, family=socket.AF_INET,
+                                                 flags=socket.AI_NUMERICHOST)
+        except OSError as e:
             last_exc = e
-            with contextlib.suppress(Exception):
-                sock.close()
-            continue
-    if last_exc is not None:
-        raise last_exc
-    return await asyncio.open_connection(host, port)
+    raise last_exc
 
 
 async def _handle(reader: asyncio.StreamReader,
@@ -220,13 +230,15 @@ async def _handle(reader: asyncio.StreamReader,
     peer = writer.get_extra_info("peername")
     try:
         matcher = _parse_sni if https else _parse_http_host
-        first = await _read_preamble(reader, want=4096, timeout=5.0,
-                                      early_match=matcher)
+        # HTTP needs the complete header block to rule out duplicate Host fields.
+        first = await _read_preamble(reader, want=4096 if https else 16384, timeout=5.0,
+                                      early_match=matcher if https else None)
         host = matcher(first)
         if not host or not _allowed(host, allow):
             log.info("blocked %s -> %r", peer, host)
             writer.close()
             return
+        host = host.lower()
         try:
             upr, upw = await asyncio.wait_for(
                 _open_upstream(host, upstream_port),
