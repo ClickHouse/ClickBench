@@ -90,7 +90,7 @@ fn build_inmemory_df(path: &PathBuf) -> PolarsResult<DataFrame> {
             col("ResolutionWidth").cast(DataType::UInt16),
             col("WindowClientWidth").cast(DataType::UInt16),
             col("WindowClientHeight").cast(DataType::UInt16),
-            col("RegionID").cast(DataType::UInt16),
+            col("RegionID").cast(DataType::UInt32),
             col("CounterID").cast(DataType::UInt32),
             col("URL").cast(DataType::String),
             col("Title").cast(DataType::String),
