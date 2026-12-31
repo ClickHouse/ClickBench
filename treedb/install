@@ -31,7 +31,7 @@ export PATH="/usr/local/go/bin:$PATH"
 
 MEM_KB=$(awk '/^MemTotal:/ {print $2}' /proc/meminfo)
 
-TREEDB_COMMIT="e333e6d1d535edec0b0a12d39f99f3a613c0084d"
+TREEDB_COMMIT="9aa5690923d0c2e12839a031cdf63effff874ee7"
 BUILD_DIR=$(mktemp -d /tmp/treedb-src-XXXXXX)
 trap 'rm -rf "$BUILD_DIR"' EXIT
 
@@ -46,8 +46,22 @@ mkdir -p "$GOPATH" "$GOCACHE"
 (
     cd "$BUILD_DIR"
     if [ "$MEM_KB" -lt 7340032 ]; then
-        GOGC=20 GOMEMLIMIT=900MiB GOMAXPROCS=1 CGO_ENABLED=0 \
-            go build -p 1 -trimpath -ldflags "-s -w" -o "$BUILD_DIR/treedb-pgwire" ./cmd/treedb-pgwire
+        BUILD_SWAP=""
+        if [ "$MEM_KB" -lt 4194304 ] && [ "$(swapon --noheadings --show | wc -l)" -eq 0 ]; then
+            BUILD_SWAP="/var/tmp/treedb-build-swapfile"
+            sudo fallocate -l 4G "$BUILD_SWAP"
+            sudo chmod 600 "$BUILD_SWAP"
+            sudo mkswap "$BUILD_SWAP" >/dev/null
+            sudo swapon "$BUILD_SWAP"
+            trap 'if [ -n "${BUILD_SWAP:-}" ]; then sudo swapoff "$BUILD_SWAP" 2>/dev/null || true; sudo rm -f "$BUILD_SWAP"; fi' EXIT
+        fi
+        GOGC=20 GOMAXPROCS=1 CGO_ENABLED=0 \
+            go build -p 1 -gcflags="all=-c=1 -dwarf=false" -trimpath -ldflags "-s -w" -o "$BUILD_DIR/treedb-pgwire" ./cmd/treedb-pgwire
+        if [ -n "$BUILD_SWAP" ]; then
+            sudo swapoff "$BUILD_SWAP"
+            sudo rm -f "$BUILD_SWAP"
+            BUILD_SWAP=""
+        fi
     else
         CGO_ENABLED=0 \
             go build -trimpath -ldflags "-s -w" -o "$BUILD_DIR/treedb-pgwire" ./cmd/treedb-pgwire
@@ -92,7 +106,7 @@ ExecStart=/usr/local/bin/treedb-pgwire \
   -addr 127.0.0.1:5432 \
   -durability durable \
   -default-engine column \
-  -compression-profile balanced \
+  -compression-profile auto \
   -allow-copy-from-file \
   -copy-from-roots "${WORK_DIR}" \
   -max-memory-bytes ${MAX_MEM_BYTES}
