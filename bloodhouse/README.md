@@ -22,11 +22,21 @@ top-level `AND` conjuncts, and single-column `ORDER BY ... LIMIT k` (`OFFSET 0`)
 TopK scans, invalidated per part/table on merges and DDL (with a monotonic
 part-set epoch for TopK), benefiting repeated selective filter and TopK queries.
 
-BloodHouse also maintains a bounded 64-shard uncompressed block cache (disabled
-on hosts with <=3 GiB RAM, auto-sized to `min(33% RAM, 10 GiB)` otherwise) with
-a 1st-touch small tier (`<=256 KiB`, `>=60%` shard floor) and a 2nd-touch large
-tier (`<=1.5 MiB`, capped at `40%`), shedding the large tier and trimming under
-memory pressure or concurrent heavy queries.
+BloodHouse also maintains a bounded 256-shard uncompressed block cache
+(disabled on `<=3 GiB` RAM, `15%` RAM on `(3 GiB, 16 GiB]` with the small tier
+`<=256 KiB` only, smooth linear ramp on `(16 GiB, 30 GiB]`, `min(33% RAM,
+10 GiB)` on `(30 GiB, 48 GiB]`, and `clamp(20% RAM, 10 GiB, 64 GiB)` on
+`>48 GiB`). The large tier (`<=1.5 MiB`) is enabled only on `>=6 GiB` caches
+(`40%`, or `65%` above `16 GiB` cache), shedding and trimming under memory
+pressure or concurrent heavy queries.
+
+For large aggregations, BloodHouse uses adaptive LZ4-compressed external
+`GROUP BY` spilling with smooth memory-budget spill thresholds.
+
+On `>48 GiB` RAM hosts, BloodHouse enables a bounded 64-shard adaptive slab
+pool (`clamp(6% RAM, 4 GiB, 24 GiB)` + `clamp(2% RAM, 1 GiB, 4 GiB)` demux,
+shedding under pressure; disabled on `<=48 GiB`), plus startup glibc `mallopt`
+tuning and multi-NUMA `MPOL_INTERLEAVE` on `>48 GiB` / `>=64` vCPU Linux hosts.
 
 At insert and merge time, MergeTree persists exact per-part column statistics
 (`count`, `min`, `max`, and 128-bit `sum` for numeric and date/time columns) in
