@@ -1,0 +1,12 @@
+#!/bin/bash
+set -euo pipefail
+if [[ -f hits.parquet ]]; then
+    export ZHDB_PYTHON="${ZHDB_PYTHON:-.venv/bin/python}"
+    export ZHDB_PARQUET_DATE_COLUMNS="${ZHDB_PARQUET_DATE_COLUMNS:-EventDate}"
+    ./zhdb copy hits.parquet hits.zdb
+    rm -f hits.parquet
+else
+    ./zhdb copy hits.tsv hits.zdb --schema=schema.tsv
+    rm -f hits.tsv
+fi
+sync
