@@ -862,13 +862,15 @@ class VMManager:
 
     # ── agent helpers ────────────────────────────────────────────────────
 
+    # A guest can replace its agent. Never follow redirects from it.
     async def _agent_healthy(self, vm: VM) -> bool:
         if not vm.pid or not _pid_alive(vm.pid):
             return False
         url = self.agent_url(vm) + "/health"
         try:
             async with aiohttp.ClientSession() as s:
-                async with s.get(url, timeout=aiohttp.ClientTimeout(total=2)) as r:
+                async with s.get(url, allow_redirects=False,
+                                 timeout=aiohttp.ClientTimeout(total=2)) as r:
                     return r.status == 200
         except Exception:
             return False
@@ -880,7 +882,8 @@ class VMManager:
         async with aiohttp.ClientSession() as s:
             while time.monotonic() - t0 < timeout:
                 try:
-                    async with s.get(url, timeout=aiohttp.ClientTimeout(total=2)) as r:
+                    async with s.get(url, allow_redirects=False,
+                                     timeout=aiohttp.ClientTimeout(total=2)) as r:
                         if r.status == 200:
                             return
                 except Exception as e:
@@ -902,7 +905,8 @@ class VMManager:
         async with aiohttp.ClientSession() as s:
             while time.monotonic() - t0 < timeout:
                 try:
-                    async with s.get(url, timeout=aiohttp.ClientTimeout(total=2)) as r:
+                    async with s.get(url, allow_redirects=False,
+                                     timeout=aiohttp.ClientTimeout(total=2)) as r:
                         if r.status == 200:
                             return
                 except Exception:
@@ -921,6 +925,7 @@ class VMManager:
         async with aiohttp.ClientSession() as s:
             async with s.post(
                 url,
+                allow_redirects=False,
                 timeout=aiohttp.ClientTimeout(
                     total=7 * 86400, sock_connect=30,
                 ),
@@ -942,7 +947,10 @@ class VMManager:
         url = self.agent_url(vm) + "/sync"
         try:
             async with aiohttp.ClientSession() as s:
-                async with s.post(url, timeout=aiohttp.ClientTimeout(total=300)) as r:
+                async with s.post(url, allow_redirects=False,
+                                  timeout=aiohttp.ClientTimeout(total=300)) as r:
+                    if r.status >= 300:
+                        raise RuntimeError(f"agent /sync failed: {r.status}")
                     body = (await r.read()).decode("utf-8", errors="replace").strip()
                     log.info("[%s] guest sync: %s", vm.system.name, body)
         except Exception as e:
