@@ -55,10 +55,12 @@ Each VM gets its own `/30` subnet on a dedicated TAP:
 | Host | `10.200.<id>.1`  | TAP device `fc-tap-<name>`     |
 | VM   | `10.200.<id>.2`  | reachable from host always     |
 
-During the install phase, `iptables FORWARD` + MASQUERADE are enabled for the
-TAP so the VM can `apt-get`/`curl`/etc. After the snapshot is taken, the
-forwarding rules are removed; the host↔VM link still works but external traffic
-is blackholed.
+The [host isolation firewall](INSTALL.md#install-the-firecracker-isolation-firewall)
+restricts guest access to the host, other guests, and private networks across
+all VM lifecycle phases. During provisioning, per-TAP forwarding and MASQUERADE
+allow public downloads. At query time, direct forwarding is blocked. Systems
+that read live S3 data use the host's DNS resolver and HTTP/SNI proxy. The host
+can still reach each VM's agent.
 
 ## Configuration
 
