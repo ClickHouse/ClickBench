@@ -103,8 +103,8 @@ This script is idempotent. It:
   `/opt/clickbench-playground/kernel/vmlinux`.
 - Sets `net.ipv4.conf.all.route_localnet=1` (needed by the SNI proxy
   REDIRECT path).
-- Installs `dnsmasq` and configures it as a UDP-only resolver on port 53
-  for the per-VM TAPs.
+- Installs `dnsmasq` on port 5353. The Playground redirects guest DNS
+  requests from UDP port 53 to that listener for systems using the S3 proxy.
 - Sanity-checks that the state dir actually supports reflink.
 
 To enable TLS for the public API at the same time, set the domain first:
@@ -118,6 +118,43 @@ sudo -E playground/scripts/install-firecracker.sh
 This invokes `certbot --standalone` to issue a cert, configures a deploy
 hook so the `ssl-cert` group can read the renewed privkey, and adds the
 operator user to the `ssl-cert` group.
+
+### Install the Firecracker isolation firewall
+
+Run this separate step before starting any guests. The installer uses
+`iptables`, `ip6tables` and systemd. The self-test runs in disposable Linux
+namespaces with simulated guests and an isolated uplink.
+
+```sh
+playground/scripts/fc-isolation-selftest.sh
+sudo playground/scripts/fc-isolation.sh --install
+sudo /usr/local/sbin/fc-isolation.sh --status
+```
+
+On systems that restrict unprivileged user namespaces, run the self-test
+with `sudo`. It never installs a unit or changes the host firewall.
+
+`--install` copies the script to `/usr/local/sbin/fc-isolation.sh`, writes
+`/etc/systemd/system/fc-isolation.service`, enables it for future boots and
+applies the rules immediately. The unit runs before `clickbench-playground`
+at boot. After installation, check `--status` for the `fc-tap+` jumps to
+`FCISO-IN` and `FCISO-FWD` in both address families. The unit can show as
+inactive until the first boot because the installer applies the rules directly.
+
+The firewall filters traffic arriving on any `fc-tap-*` interface, including
+during provisioning. IPv4 replies, TCP ports 8080 and 8443 (S3 proxy), and
+UDP port 5353 (DNS) continue through the host's normal INPUT rules. Other
+guest connections to the host are dropped. The FORWARD chain blocks traffic
+between guests and to private, link-local (including EC2 metadata), and other
+special-use ranges listed in the script. The Playground's per-VM rules still
+control public internet access. All guest IPv6 input and forwarding is dropped.
+Connections opened by host processes, including the S3 proxy, need their own
+destination checks.
+
+Use `sudo journalctl -k -g 'fciso-drop:'` to inspect rate-limited drop logs.
+Stop guests before reapplying or removing the firewall. Reapplication briefly
+removes the existing jumps while rebuilding the chains. To remove the rules
+and boot unit, run `sudo /usr/local/sbin/fc-isolation.sh --revert`.
 
 ## 5. Download the datasets (~200 GB, slow)
 
