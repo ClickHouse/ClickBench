@@ -74,17 +74,58 @@ async fn health() -> impl IntoResponse {
 
 fn build_inmemory_df(path: &PathBuf) -> PolarsResult<DataFrame> {
     let args = ScanArgsParquet::default();
-    LazyFrame::scan_parquet(path, args)?
+    let mut df = LazyFrame::scan_parquet(path, args)?
         .with_columns([
             (col("EventTime") * lit(1_000_000i64))
                 .cast(DataType::Datetime(TimeUnit::Microseconds, None)),
             col("EventDate").cast(DataType::Date),
+            col("AdvEngineID").cast(DataType::UInt8),
+            col("SearchEngineID").cast(DataType::UInt8),
+            col("MobilePhone").cast(DataType::UInt8),
+            col("IsRefresh").cast(DataType::UInt8),
+            col("DontCountHits").cast(DataType::UInt8),
+            col("IsLink").cast(DataType::UInt8),
+            col("IsDownload").cast(DataType::UInt8),
+            col("TraficSourceID").cast(DataType::Int8),
+            col("ResolutionWidth").cast(DataType::UInt16),
+            col("WindowClientWidth").cast(DataType::UInt16),
+            col("WindowClientHeight").cast(DataType::UInt16),
+            col("RegionID").cast(DataType::UInt32),
+            col("CounterID").cast(DataType::UInt32),
+            col("URL").cast(DataType::String),
+            col("Title").cast(DataType::String),
+            col("Referer").cast(DataType::String),
+            col("SearchPhrase").cast(DataType::String),
+            col("MobilePhoneModel").cast(DataType::String),
             col("Referer")
                 .str()
                 .replace(lit(r"^https?://(?:www\.)?([^/]+)/.*$"), lit("${1}"), false)
+                .cast(DataType::String)
                 .alias("RefererDomain"),
         ])
-        .collect()
+        .collect()?;
+
+    let n_threads = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(192);
+    let height = df.height();
+    if height > n_threads {
+        let chunk_size = height.div_ceil(n_threads);
+        let mut chunks = Vec::with_capacity(n_threads);
+        let mut offset = 0usize;
+        while offset < height {
+            let len = chunk_size.min(height - offset);
+            chunks.push(df.slice(offset as i64, len));
+            offset += len;
+        }
+        let mut combined = chunks[0].clone();
+        for chunk in &chunks[1..] {
+            combined.vstack_mut(chunk)?;
+        }
+        df = combined;
+    }
+
+    Ok(df)
 }
 
 async fn load_data(State(state): State<Arc<AppState>>) -> impl IntoResponse {
@@ -139,6 +180,11 @@ fn d(year: i32, month: u32, day: u32) -> Expr {
     lit(NaiveDate::from_ymd_opt(year, month, day).unwrap())
 }
 
+#[inline]
+fn non_empty_str(col_name: &str) -> Expr {
+    col(col_name).str().len_bytes().gt(lit(0u32))
+}
+
 async fn execute_query(
     State(state): State<Arc<AppState>>,
     Json(payload): Json<QueryPayload>,
@@ -173,7 +219,6 @@ async fn execute_query(
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
     }
 }
-
 fn run_query(q_id: usize, lf: LazyFrame) -> PolarsResult<String> {
     match q_id {
         1 => {
@@ -181,7 +226,7 @@ fn run_query(q_id: usize, lf: LazyFrame) -> PolarsResult<String> {
             Ok(df.column("len")?.get(0)?.to_string())
         }
         2 => {
-            let df = lf.filter(col("AdvEngineID").neq(lit(0))).select([len()]).collect()?;
+            let df = lf.filter(col("AdvEngineID").neq(lit(0u8))).select([len()]).collect()?;
             Ok(df.column("len")?.get(0)?.to_string())
         }
         3 => {
@@ -212,7 +257,7 @@ fn run_query(q_id: usize, lf: LazyFrame) -> PolarsResult<String> {
             Ok(format!("({}, {})", df.column("e_min")?.get(0)?, df.column("e_max")?.get(0)?))
         }
         8 => {
-            let df = lf.filter(col("AdvEngineID").neq(lit(0)))
+            let df = lf.filter(col("AdvEngineID").neq(lit(0u8)))
                 .group_by([col("AdvEngineID")])
                 .agg([len().alias("count")])
                 .sort(["count"], SortMultipleOptions::default().with_order_descending(true))
@@ -241,7 +286,7 @@ fn run_query(q_id: usize, lf: LazyFrame) -> PolarsResult<String> {
             Ok(df.to_string())
         }
         11 => {
-            let df = lf.filter(col("MobilePhoneModel").neq(lit("")))
+            let df = lf.filter(non_empty_str("MobilePhoneModel"))
                 .group_by([col("MobilePhoneModel")])
                 .agg([col("UserID").n_unique()])
                 .sort(["UserID"], SortMultipleOptions::default().with_order_descending(true))
@@ -250,7 +295,7 @@ fn run_query(q_id: usize, lf: LazyFrame) -> PolarsResult<String> {
             Ok(df.to_string())
         }
         12 => {
-            let df = lf.filter(col("MobilePhoneModel").neq(lit("")))
+            let df = lf.filter(non_empty_str("MobilePhoneModel"))
                 .group_by([col("MobilePhone"), col("MobilePhoneModel")])
                 .agg([col("UserID").n_unique()])
                 .sort(["UserID"], SortMultipleOptions::default().with_order_descending(true))
@@ -259,7 +304,7 @@ fn run_query(q_id: usize, lf: LazyFrame) -> PolarsResult<String> {
             Ok(df.to_string())
         }
         13 => {
-            let df = lf.filter(col("SearchPhrase").neq(lit("")))
+            let df = lf.filter(non_empty_str("SearchPhrase"))
                 .group_by([col("SearchPhrase")])
                 .agg([len().alias("count")])
                 .sort(["count"], SortMultipleOptions::default().with_order_descending(true))
@@ -268,7 +313,7 @@ fn run_query(q_id: usize, lf: LazyFrame) -> PolarsResult<String> {
             Ok(df.to_string())
         }
         14 => {
-            let df = lf.filter(col("SearchPhrase").neq(lit("")))
+            let df = lf.filter(non_empty_str("SearchPhrase"))
                 .group_by([col("SearchPhrase")])
                 .agg([col("UserID").n_unique()])
                 .sort(["UserID"], SortMultipleOptions::default().with_order_descending(true))
@@ -277,7 +322,7 @@ fn run_query(q_id: usize, lf: LazyFrame) -> PolarsResult<String> {
             Ok(df.to_string())
         }
         15 => {
-            let df = lf.filter(col("SearchPhrase").neq(lit("")))
+            let df = lf.filter(non_empty_str("SearchPhrase"))
                 .group_by([col("SearchEngineID"), col("SearchPhrase")])
                 .agg([len().alias("count")])
                 .sort(["count"], SortMultipleOptions::default().with_order_descending(true))
@@ -329,7 +374,9 @@ fn run_query(q_id: usize, lf: LazyFrame) -> PolarsResult<String> {
             Ok(df.column("len")?.get(0)?.to_string())
         }
         22 => {
-            let df = lf.filter(col("URL").str().contains_literal(lit("google")).and(col("SearchPhrase").neq(lit(""))))
+            let df = lf
+                .filter(non_empty_str("SearchPhrase"))
+                .filter(col("URL").str().contains_literal(lit("google")))
                 .group_by([col("SearchPhrase")])
                 .agg([col("URL").min(), len().alias("count")])
                 .sort(["count"], SortMultipleOptions::default().with_order_descending(true))
@@ -338,21 +385,20 @@ fn run_query(q_id: usize, lf: LazyFrame) -> PolarsResult<String> {
             Ok(df.to_string())
         }
         23 => {
-            let df = lf.filter(
-                col("Title").str().contains(lit("Google"), false)
-                    .and(col("URL").str().contains_literal(lit(".google.")).not())
-                    .and(col("SearchPhrase").neq(lit("")))
-            )
-            .group_by([col("SearchPhrase")])
-            .agg([
-                col("URL").min(),
-                col("Title").min(),
-                len().alias("count"),
-                col("UserID").n_unique(),
-            ])
-            .sort(["count"], SortMultipleOptions::default().with_order_descending(true))
-            .limit(10)
-            .collect()?;
+            let df = lf
+                .filter(non_empty_str("SearchPhrase"))
+                .filter(col("URL").str().contains_literal(lit(".google.")).not())
+                .filter(col("Title").str().contains(lit("Google"), false))
+                .group_by([col("SearchPhrase")])
+                .agg([
+                    col("URL").min(),
+                    col("Title").min(),
+                    len().alias("count"),
+                    col("UserID").n_unique(),
+                ])
+                .sort(["count"], SortMultipleOptions::default().with_order_descending(true))
+                .limit(10)
+                .collect()?;
             Ok(df.to_string())
         }
         24 => {
@@ -364,7 +410,7 @@ fn run_query(q_id: usize, lf: LazyFrame) -> PolarsResult<String> {
             Ok(df.to_string())
         }
         25 => {
-            let df = lf.filter(col("SearchPhrase").neq(lit("")))
+            let df = lf.filter(non_empty_str("SearchPhrase"))
                 .sort(["EventTime"], SortMultipleOptions::default())
                 .select([col("SearchPhrase")])
                 .limit(10)
@@ -372,7 +418,7 @@ fn run_query(q_id: usize, lf: LazyFrame) -> PolarsResult<String> {
             Ok(df.to_string())
         }
         26 => {
-            let df = lf.filter(col("SearchPhrase").neq(lit("")))
+            let df = lf.filter(non_empty_str("SearchPhrase"))
                 .sort(["SearchPhrase"], SortMultipleOptions::default())
                 .select([col("SearchPhrase")])
                 .limit(10)
@@ -380,7 +426,7 @@ fn run_query(q_id: usize, lf: LazyFrame) -> PolarsResult<String> {
             Ok(df.to_string())
         }
         27 => {
-            let df = lf.filter(col("SearchPhrase").neq(lit("")))
+            let df = lf.filter(non_empty_str("SearchPhrase"))
                 .sort(["EventTime", "SearchPhrase"], SortMultipleOptions::default())
                 .select([col("SearchPhrase")])
                 .limit(10)
@@ -388,7 +434,7 @@ fn run_query(q_id: usize, lf: LazyFrame) -> PolarsResult<String> {
             Ok(df.to_string())
         }
         28 => {
-            let df = lf.filter(col("URL").neq(lit("")))
+            let df = lf.filter(non_empty_str("URL"))
                 .group_by([col("CounterID")])
                 .agg([
                     col("URL").str().len_bytes().mean().alias("l"),
@@ -401,7 +447,7 @@ fn run_query(q_id: usize, lf: LazyFrame) -> PolarsResult<String> {
             Ok(df.to_string())
         }
         29 => {
-            let df = lf.filter(col("Referer").neq(lit("")))
+            let df = lf.filter(non_empty_str("Referer"))
                 .with_column(col("RefererDomain").alias("k"))
                 .group_by([col("k")])
                 .agg([
@@ -423,7 +469,7 @@ fn run_query(q_id: usize, lf: LazyFrame) -> PolarsResult<String> {
             Ok(df.to_string())
         }
         31 => {
-            let df = lf.filter(col("SearchPhrase").neq(lit("")))
+            let df = lf.filter(non_empty_str("SearchPhrase"))
                 .group_by([col("SearchEngineID"), col("ClientIP")])
                 .agg([
                     len().alias("c"),
@@ -436,7 +482,7 @@ fn run_query(q_id: usize, lf: LazyFrame) -> PolarsResult<String> {
             Ok(df.to_string())
         }
         32 => {
-            let df = lf.filter(col("SearchPhrase").neq(lit("")))
+            let df = lf.filter(non_empty_str("SearchPhrase"))
                 .group_by([col("WatchID"), col("ClientIP")])
                 .agg([
                     len().alias("c"),
@@ -492,12 +538,12 @@ fn run_query(q_id: usize, lf: LazyFrame) -> PolarsResult<String> {
         }
         37 => {
             let df = lf.filter(
-                col("CounterID").eq(lit(62))
+                col("CounterID").eq(lit(62u32))
                     .and(col("EventDate").gt_eq(d(2013, 7, 1)))
                     .and(col("EventDate").lt_eq(d(2013, 7, 31)))
-                    .and(col("DontCountHits").eq(lit(0)))
-                    .and(col("IsRefresh").eq(lit(0)))
-                    .and(col("URL").neq(lit("")))
+                    .and(col("DontCountHits").eq(lit(0u8)))
+                    .and(col("IsRefresh").eq(lit(0u8)))
+                    .and(non_empty_str("URL"))
             )
             .group_by([col("URL")])
             .agg([len().alias("PageViews")])
@@ -508,12 +554,12 @@ fn run_query(q_id: usize, lf: LazyFrame) -> PolarsResult<String> {
         }
         38 => {
             let df = lf.filter(
-                col("CounterID").eq(lit(62))
+                col("CounterID").eq(lit(62u32))
                     .and(col("EventDate").gt_eq(d(2013, 7, 1)))
                     .and(col("EventDate").lt_eq(d(2013, 7, 31)))
-                    .and(col("DontCountHits").eq(lit(0)))
-                    .and(col("IsRefresh").eq(lit(0)))
-                    .and(col("Title").neq(lit("")))
+                    .and(col("DontCountHits").eq(lit(0u8)))
+                    .and(col("IsRefresh").eq(lit(0u8)))
+                    .and(non_empty_str("Title"))
             )
             .group_by([col("Title")])
             .agg([len().alias("PageViews")])
@@ -524,12 +570,12 @@ fn run_query(q_id: usize, lf: LazyFrame) -> PolarsResult<String> {
         }
         39 => {
             let df = lf.filter(
-                col("CounterID").eq(lit(62))
+                col("CounterID").eq(lit(62u32))
                     .and(col("EventDate").gt_eq(d(2013, 7, 1)))
                     .and(col("EventDate").lt_eq(d(2013, 7, 31)))
-                    .and(col("IsRefresh").eq(lit(0)))
-                    .and(col("IsLink").neq(lit(0)))
-                    .and(col("IsDownload").eq(lit(0)))
+                    .and(col("IsRefresh").eq(lit(0u8)))
+                    .and(col("IsLink").neq(lit(0u8)))
+                    .and(col("IsDownload").eq(lit(0u8)))
             )
             .group_by([col("URL")])
             .agg([len().alias("PageViews")])
@@ -540,13 +586,13 @@ fn run_query(q_id: usize, lf: LazyFrame) -> PolarsResult<String> {
         }
         40 => {
             let df = lf.filter(
-                col("CounterID").eq(lit(62))
+                col("CounterID").eq(lit(62u32))
                     .and(col("EventDate").gt_eq(d(2013, 7, 1)))
                     .and(col("EventDate").lt_eq(d(2013, 7, 31)))
-                    .and(col("IsRefresh").eq(lit(0)))
+                    .and(col("IsRefresh").eq(lit(0u8)))
             )
             .with_column(
-                when(col("SearchEngineID").eq(lit(0)).and(col("AdvEngineID").eq(lit(0))))
+                when(col("SearchEngineID").eq(lit(0u8)).and(col("AdvEngineID").eq(lit(0u8))))
                     .then(col("Referer"))
                     .otherwise(lit(""))
                     .alias("Src")
@@ -566,14 +612,14 @@ fn run_query(q_id: usize, lf: LazyFrame) -> PolarsResult<String> {
         }
         41 => {
             let df = lf.filter(
-                col("CounterID").eq(lit(62))
+                col("CounterID").eq(lit(62u32))
                     .and(col("EventDate").gt_eq(d(2013, 7, 1)))
                     .and(col("EventDate").lt_eq(d(2013, 7, 31)))
-                    .and(col("IsRefresh").eq(lit(0)))
+                    .and(col("IsRefresh").eq(lit(0u8)))
                     .and(
                         col("TraficSourceID")
-                            .eq(lit(-1))
-                            .or(col("TraficSourceID").eq(lit(6))),
+                            .eq(lit(-1i8))
+                            .or(col("TraficSourceID").eq(lit(6i8))),
                     )
                     .and(col("RefererHash").eq(lit(3594120000172545465i64)))
             )
@@ -584,14 +630,13 @@ fn run_query(q_id: usize, lf: LazyFrame) -> PolarsResult<String> {
             .collect()?;
             Ok(df.to_string())
         }
-
         42 => {
             let df = lf.filter(
-                col("CounterID").eq(lit(62))
+                col("CounterID").eq(lit(62u32))
                     .and(col("EventDate").gt_eq(d(2013, 7, 1)))
                     .and(col("EventDate").lt_eq(d(2013, 7, 31)))
-                    .and(col("IsRefresh").eq(lit(0)))
-                    .and(col("DontCountHits").eq(lit(0)))
+                    .and(col("IsRefresh").eq(lit(0u8)))
+                    .and(col("DontCountHits").eq(lit(0u8)))
                     .and(col("URLHash").eq(lit(2868770270353813622i64)))
             )
             .group_by([col("WindowClientWidth"), col("WindowClientHeight")])
@@ -603,11 +648,11 @@ fn run_query(q_id: usize, lf: LazyFrame) -> PolarsResult<String> {
         }
         43 => {
             let df = lf.filter(
-                col("CounterID").eq(lit(62))
+                col("CounterID").eq(lit(62u32))
                     .and(col("EventDate").gt_eq(d(2013, 7, 14)))
                     .and(col("EventDate").lt_eq(d(2013, 7, 15)))
-                    .and(col("IsRefresh").eq(lit(0)))
-                    .and(col("DontCountHits").eq(lit(0)))
+                    .and(col("IsRefresh").eq(lit(0u8)))
+                    .and(col("DontCountHits").eq(lit(0u8)))
             )
             .group_by([col("EventTime").dt().truncate(lit("1m")).alias("M")])
             .agg([len().alias("PageViews")])
