@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+set -euo pipefail
+source ./settings.sh
+test ! -e hits
+.venv/bin/python -B - "$indexed" <<'PY'
+import json
+import sys
+from pathlib import Path
+from pack import import_table
+import pyarrow.parquet as pq
+
+parquet = Path("hits.parquet")
+target = Path("hits")
+indexed = sys.argv[1] == "yes"
+schema = json.loads(Path("schema.json").read_text())
+source = pq.ParquetFile(parquet, pre_buffer=False)
+if source.metadata.num_rows != 99_997_497 or source.schema_arrow.names != list(schema):
+    raise SystemExit("Expected all 99,997,497 rows and 105 columns in ClickBench order")
+source.close()
+indexer = Path("krustdb") if indexed else None
+import_table([parquet], target, "hits", 1_000_000, 4, indexer)
+manifest = (target / "columns").read_text().splitlines()
+if manifest[0] != "KrustColumns1 hits" or sum(map(int, manifest[1].split())) != 99_997_497:
+    raise SystemExit("Incomplete archive")
+if [line.split()[0] for line in manifest[2:]] != list(schema):
+    raise SystemExit("Archive column mismatch")
+if (target / "scan/index").is_file() != indexed:
+    raise SystemExit("Unexpected archive index state")
+PY
+./check

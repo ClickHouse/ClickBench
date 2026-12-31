@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# Install on a fresh ClickBench Ubuntu 24.04 VM. Keep all build state local.
+set -euo pipefail
+umask 077
+readonly revision=4f293f108f229d0ab09ea9c5d0f665cee1f17d37
+readonly source_sha=0e2b1a3a79fcca0da536742b3b2dc35ee966f58b278fcd6dc2dcc965586f95dd
+readonly rust=1.100.1
+case "$(uname -sm)" in
+    'Linux x86_64') rustup_sha=20a06e644b0d9bd2fbdbfd52d42540bdde820ea7df86e92e533c073da0cdd43c ;;
+    'Linux aarch64') rustup_sha=e3853c5a252fca15252d07cb23a1bdd9377a8c6f3efa01531109281ae47f841c ;;
+    *) echo 'Expected an x86_64 or aarch64 Linux machine' >&2; exit 1 ;;
+esac
+for path in hits state .venv bridge krustdb pack.py; do
+    if [[ -e "$path" || -L "$path" ]]; then
+        echo "Use a fresh directory, found $path" >&2
+        exit 1
+    fi
+done
+
+elevate=()
+if (( EUID != 0 )); then elevate=(sudo); fi
+"${elevate[@]}" apt-get -qq update
+"${elevate[@]}" env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+    build-essential ca-certificates curl libcurl4-openssl-dev libssl-dev pkg-config python3-venv wget zlib1g-dev
+
+work=$(mktemp -d "$PWD/.build.XXXXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+fetch() {
+    curl --fail --silent --show-error --location --retry 3 --proto '=https' --proto-redir '=https' "$1" -o "$2"
+    printf '%s  %s\n' "$3" "$2" | sha256sum --check -
+}
+
+echo "Building KrustDB $revision with Rust $rust"
+fetch "https://codeload.github.com/marginalzero/KrustDB/tar.gz/$revision" "$work/source.tar.gz" "$source_sha"
+mkdir "$work/source"
+tar -xzf "$work/source.tar.gz" -C "$work/source" --strip-components=1
+fetch "https://static.rust-lang.org/rustup/archive/1.28.2/$(uname -m)-unknown-linux-gnu/rustup-init" "$work/rustup-init" "$rustup_sha"
+export CARGO_HOME="$work/cargo" RUSTUP_HOME="$work/rustup"
+export PATH="$CARGO_HOME/bin:$PATH"
+chmod 700 "$work/rustup-init"
+"$work/rustup-init" -y --no-modify-path --profile minimal --default-toolchain "$rust"
+cargo build --jobs 4 --locked --release --manifest-path "$work/source/Cargo.toml" \
+    -p krustdb-engine --features sql --bin krustdb
+install -m 0755 "$work/source/target/release/krustdb" ./krustdb
+install -m 0644 "$work/source/tools/pack.py" ./pack.py
+rustc --edition 2024 -O -D warnings bridge.rs -o bridge
+python3 -m venv .venv
+.venv/bin/python -m pip install --no-cache-dir --disable-pip-version-check --only-binary=:all: numpy==2.6.0 pyarrow==27.0.0
+.venv/bin/python -B -c 'import numpy, pyarrow.parquet'
+./krustdb --version
+./krustdb --sql 'SELECT 1' >/dev/null
+mkdir -m 700 state
