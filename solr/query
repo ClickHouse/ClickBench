@@ -1,0 +1,28 @@
+#!/bin/bash
+# Reads one line of queries.sql from stdin. A line that starts with `{` is a JSON request for /query, a SELECT is a
+# statement for /sql, anything else is a streaming expression for /stream.
+#
+# Stdout: Solr's response. Stderr: the run time in seconds on the last line.
+# /sql and /stream answer 200 and put a refusal into the body as an EXCEPTION tuple, and /query answers 200 with
+# partialResults when a limit cuts a request short, so the body is checked.
+set -e
+
+url=${SOLR_URL:-http://localhost:8983}/solr/hits
+query=$(cat)
+body=$(mktemp)
+trap 'rm -f "$body"' EXIT
+
+case $query in
+    '{'*)    args=("$url/query" -H 'Content-Type: application/json' --data-binary "$query") ;;
+    SELECT*) args=("$url/sql" --data-urlencode "stmt=$query") ;;
+    *)       args=("$url/stream" --data-urlencode "expr=$query") ;;
+esac
+
+status=$(curl -sS -o "$body" -w '%{http_code} %{time_total}' "${args[@]}")
+cat "$body"
+if [ "${status%% *}" != 200 ] || grep -qE '"EXCEPTION"|"partialResults"' "$body"; then
+    echo "query failed with HTTP ${status%% *}" >&2
+    head -c 2000 "$body" >&2
+    exit 1
+fi
+echo "${status##* }" >&2

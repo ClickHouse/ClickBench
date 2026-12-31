@@ -1,0 +1,26 @@
+#!/bin/bash
+set -eu
+
+VERSION=10.1.0
+
+sudo apt-get update -y
+sudo apt-get install -y openjdk-21-jre-headless curl wget jq python3 python3-requests lsof
+
+[ -d solr ] || {
+    wget --continue --progress=dot:giga "https://archive.apache.org/dist/solr/solr/$VERSION/solr-$VERSION.tgz"
+    mkdir solr
+    tar -xzf "solr-$VERSION.tgz" -C solr --strip-components=1
+    rm "solr-$VERSION.tgz"
+}
+
+# Half of the machine's memory for the heap, at most 31 GB (compressed object pointers), as in ../opensearch.
+# The sql module provides the /sql handler and is not loaded by default.
+# Q28 and Q29 read streams for longer than the default limits on the full data: the idle timeouts of the
+# streaming client (60 s) and of Jetty (120 s), the total time of a request (600 s), and the time the export
+# handler waits while the other side of a join is read (600 s).
+heap=$(awk '/^MemTotal:/ { h = int($2 / 1024 / 2); if (h > 31 * 1024) h = 31 * 1024; print h }' /proc/meminfo)
+cat >> solr/bin/solr.in.sh <<END
+SOLR_HEAP=${heap}m
+SOLR_MODULES=sql
+SOLR_OPTS="-DsocketTimeout=36000000 -Dsolr.jetty.http.idleTimeout=36000000 -DdistribUpdateSoTimeout=36000000 -Dsolr.exportbuffers.exchange.timeout.sec=36000"
+END

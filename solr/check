@@ -1,0 +1,8 @@
+#!/bin/bash
+set -e
+url=${SOLR_URL:-http://localhost:8983}
+collections=$(curl -sSf "$url/solr/admin/collections?action=LIST")
+# Before the load there is no collection, and a running node is enough.
+if printf '%s' "$collections" | grep -q '"hits"'; then
+    curl -sSf "$url/solr/hits/select?q=*:*&rows=0" >/dev/null
+fi
