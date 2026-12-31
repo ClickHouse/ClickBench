@@ -452,12 +452,21 @@ class App:
             url = self.vmm.agent_url(vm) + "/query"
             try:
                 async with aiohttp.ClientSession() as s:
-                    async with s.post(url, data=sql,
+                    # The guest controls its HTTP responses. Never let it
+                    # choose another destination for a request from the host.
+                    async with s.post(url, data=sql, allow_redirects=False,
                                       timeout=aiohttp.ClientTimeout(total=60)) as r:
-                        body = await r.read()
-                        headers = {k: r.headers[k] for k in r.headers if k.startswith("X-")}
+                        if 300 <= r.status < 400:
+                            status = 502
+                            body = b""
+                            headers = {"X-Error": urllib.parse.quote(
+                                f"Unexpected agent redirect (HTTP {r.status})")}
+                        else:
+                            status = r.status
+                            body = await r.read()
+                            headers = {k: r.headers[k] for k in r.headers if k.startswith("X-")}
                         headers.setdefault("X-Output-Bytes", str(len(body)))
-                        if r.status >= 400:
+                        if status >= 400:
                             # ANY error tears the VM down so the next
                             # request restores from snapshot. The
                             # playground accepts destructive SQL
@@ -471,7 +480,7 @@ class App:
                             )
                             await self.vmm.kick(system_name,
                                                 "post-query-error")
-                        return body, headers, r.status
+                        return body, headers, status
             except Exception as e:
                 last_exc = e
                 self.sink.write_event(system=system_name, kind="agent-error",
