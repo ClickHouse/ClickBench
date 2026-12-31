@@ -1,0 +1,72 @@
+#!/bin/bash
+# Build/install zhdb on a fresh Ubuntu 24.04 ClickBench VM (x86_64 or aarch64).
+# The build and Python/PyArrow setup happen here, outside the measured load.
+set -euo pipefail
+
+SUDO=""
+if [[ "$(id -u)" != "0" ]]; then SUDO="sudo"; fi
+
+if ! command -v curl >/dev/null 2>&1 || ! command -v xz >/dev/null 2>&1 || ! dpkg -s git build-essential libpq-dev libicu-dev libzstd-dev python3-venv >/dev/null 2>&1; then
+    $SUDO apt-get update
+    $SUDO env DEBIAN_FRONTEND=noninteractive apt-get install -y \
+        curl xz-utils git build-essential libpq-dev libicu-dev libzstd-dev python3-venv
+fi
+
+cc -O2 -I"$(pg_config --includedir)" pgquery.c -lpq -o pgquery
+
+if [[ ! -x ./zhdb ]]; then
+    arch="$(uname -m)"
+    case "$arch" in
+        aarch64|arm64) zig_arch=aarch64;;
+        x86_64|amd64) zig_arch=x86_64;;
+        *) echo "unsupported architecture: $arch" >&2; exit 1;;
+    esac
+    tool_dir="$PWD/.zhdb-build"
+    mkdir -p "$tool_dir"
+    if [[ ! -x "$tool_dir/zig/zig" ]]; then
+        zig_tar="$tool_dir/zig.tar.xz"
+        curl -fsSL --retry 5 --retry-all-errors -o "$zig_tar" \
+            "https://ziglang.org/download/0.17.0/zig-${zig_arch}-linux-0.17.0.tar.xz"
+        rm -rf "$tool_dir/zig"
+        mkdir -p "$tool_dir/zig"
+        tar -xJf "$zig_tar" -C "$tool_dir/zig" --strip-components=1
+    fi
+    rm -rf "$tool_dir/src"
+    src_ref="${ZHDB_SOURCE_REF:-36860285d7e36c970aed99b62e63cb90a289e87c}"
+    src_url="${ZHDB_SOURCE_URL:-https://github.com/donge/zhdb/archive/${src_ref}.tar.gz}"
+    src_tar="$tool_dir/source.tar.gz"
+    curl -fsSL --retry 10 --retry-all-errors --retry-delay 2 -o "$src_tar" "$src_url"
+    mkdir -p "$tool_dir/src"
+    tar -xzf "$src_tar" -C "$tool_dir/src" --strip-components=1
+    support_rev="${ZHDB_SUPPORT_REV:-e8a6dfcc9ddfc75668c6b5d623ab46a27d3ef47e}"
+    support_url="${ZHDB_SUPPORT_URL:-https://codeload.github.com/donge/zhdb-support/tar.gz/${support_rev}}"
+    support_tar="$tool_dir/support.tar.gz"
+    curl -fsSL --retry 10 --retry-all-errors --retry-delay 2 -o "$support_tar" "$support_url"
+    rm -rf "$tool_dir/src/deps/zhdb-support"
+    mkdir -p "$tool_dir/src/deps/zhdb-support"
+    tar -xzf "$support_tar" -C "$tool_dir/src/deps/zhdb-support" --strip-components=1
+    (
+        cd "$tool_dir/src"
+        ZIG_GLOBAL_CACHE_DIR="$tool_dir/zig-global" \
+        ZIG_LOCAL_CACHE_DIR="$tool_dir/zig-local" \
+        "$tool_dir/zig/zig" build -Drelease=true
+    )
+    cp "$tool_dir/src/zig-out/bin/zhdb" ./zhdb
+    chmod +x ./zhdb
+fi
+
+./zhdb version
+
+if [[ -z "${ZHDB_PYTHON:-}" ]]; then
+    if [[ ! -x .venv/bin/python ]]; then
+        python3 -m venv .venv
+    fi
+    .venv/bin/python -m pip install --upgrade pip >/dev/null
+    .venv/bin/python -m pip install 'pyarrow==21.0.0'
+    export ZHDB_PYTHON="$PWD/.venv/bin/python"
+else
+    export ZHDB_PYTHON
+fi
+
+# Verify the importer dependency before the measured load starts.
+"$ZHDB_PYTHON" -c 'import pyarrow; print("pyarrow", pyarrow.__version__)'
