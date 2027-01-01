@@ -41,28 +41,6 @@ fn fstr<'a>(col: &'a StringCol, idx: usize) -> FastStr<'a> {
     FastStr(col.get_bytes(idx))
 }
 
-#[inline]
-fn contains_ascii_icase(haystack: &[u8], needle_lower: &[u8]) -> bool {
-    if needle_lower.is_empty() {
-        return true;
-    }
-    if haystack.len() < needle_lower.len() {
-        return false;
-    }
-    let first_l = needle_lower[0];
-    let first_u = first_l.to_ascii_uppercase();
-    let end = haystack.len() - needle_lower.len();
-    for i in 0..=end {
-        let b = haystack[i];
-        if (b == first_l || b == first_u)
-            && haystack[i..i + needle_lower.len()].eq_ignore_ascii_case(needle_lower)
-        {
-            return true;
-        }
-    }
-    false
-}
-
 fn format_rows(headers: &[&str], rows: &[Vec<String>]) -> String {
     let mut out = String::new();
     out.push_str(&headers.join("\t"));
@@ -454,6 +432,82 @@ pub fn run_query(q_id: usize, t: &HitTable) -> Result<String, String> {
             let rows: Vec<Vec<String>> = res.into_iter().map(|(k, v)| vec![k.to_string(), v.to_string()]).collect();
             Ok(format_rows(&["UserID", "count"], &rows))
         }
+        17 => {
+            let locals: Vec<HashMap<(i64, FastStr<'_>), u64, RandomState>> = chunks_for(n)
+                .into_par_iter()
+                .map(|c| {
+                    let (s, e) = chunk_bounds(c, n);
+                    let mut map: HashMap<(i64, FastStr<'_>), u64, RandomState> = HashMap::with_hasher(RandomState::new());
+                    for i in s..e {
+                        *map.entry((t.user_id[i], fstr(&t.search_phrase, i))).or_insert(0) += 1;
+                    }
+                    map
+                })
+                .collect();
+            let mut global: HashMap<(i64, FastStr<'_>), u64, RandomState> = HashMap::with_hasher(RandomState::new());
+            for m in locals {
+                for (k, v) in m {
+                    *global.entry(k).or_insert(0) += v;
+                }
+            }
+            let mut res: Vec<(i64, &str, u64)> = global
+                .into_iter()
+                .map(|((u, sp), v)| (u, unsafe { std::str::from_utf8_unchecked(sp.0) }, v))
+                .collect();
+            res.sort_by_key(|p| Reverse(p.2));
+            res.truncate(10);
+            let rows: Vec<Vec<String>> = res
+                .into_iter()
+                .map(|(u, sp, v)| vec![u.to_string(), sp.to_string(), v.to_string()])
+                .collect();
+            Ok(format_rows(&["UserID", "SearchPhrase", "count"], &rows))
+        }
+        18 => {
+            let mut map: HashMap<(i64, FastStr<'_>), u64, RandomState> = HashMap::with_hasher(RandomState::new());
+            for i in 0..n {
+                *map.entry((t.user_id[i], fstr(&t.search_phrase, i))).or_insert(0) += 1;
+                if map.len() >= 10 {
+                    break;
+                }
+            }
+            let rows: Vec<Vec<String>> = map
+                .into_iter()
+                .take(10)
+                .map(|((u, sp), v)| vec![u.to_string(), unsafe { std::str::from_utf8_unchecked(sp.0) }.to_string(), v.to_string()])
+                .collect();
+            Ok(format_rows(&["UserID", "SearchPhrase", "len"], &rows))
+        }
+        19 => {
+            let locals: Vec<HashMap<(i64, u8, FastStr<'_>), u64, RandomState>> = chunks_for(n)
+                .into_par_iter()
+                .map(|c| {
+                    let (s, e) = chunk_bounds(c, n);
+                    let mut map: HashMap<(i64, u8, FastStr<'_>), u64, RandomState> = HashMap::with_hasher(RandomState::new());
+                    for i in s..e {
+                        let min = (t.event_time[i].rem_euclid(3600) / 60) as u8;
+                        *map.entry((t.user_id[i], min, fstr(&t.search_phrase, i))).or_insert(0) += 1;
+                    }
+                    map
+                })
+                .collect();
+            let mut global: HashMap<(i64, u8, FastStr<'_>), u64, RandomState> = HashMap::with_hasher(RandomState::new());
+            for m in locals {
+                for (k, v) in m {
+                    *global.entry(k).or_insert(0) += v;
+                }
+            }
+            let mut res: Vec<(i64, u8, &str, u64)> = global
+                .into_iter()
+                .map(|((u, m, sp), v)| (u, m, unsafe { std::str::from_utf8_unchecked(sp.0) }, v))
+                .collect();
+            res.sort_by_key(|p| Reverse(p.3));
+            res.truncate(10);
+            let rows: Vec<Vec<String>> = res
+                .into_iter()
+                .map(|(u, m, sp, v)| vec![u.to_string(), m.to_string(), sp.to_string(), v.to_string()])
+                .collect();
+            Ok(format_rows(&["UserID", "EventTime", "SearchPhrase", "count"], &rows))
+        }
         20 => {
             let rows: Vec<Vec<String>> = chunks_for(n)
                 .into_par_iter()
@@ -547,13 +601,14 @@ pub fn run_query(q_id: usize, t: &HitTable) -> Result<String, String> {
                 .map(|c| {
                     let (s, e) = chunk_bounds(c, n);
                     let dot_google = Finder::new(b".google.");
+                    let google_title = Finder::new(b"Google");
                     let mut map: HashMap<FastStr<'_>, Acc23, RandomState> =
                         HashMap::with_hasher(RandomState::new());
                     for i in s..e {
                         if !t.search_phrase.is_empty_at(i)
                             && t.title.len_at(i) >= 6
                             && dot_google.find(t.url.get_bytes(i)).is_none()
-                            && contains_ascii_icase(t.title.get_bytes(i), b"google")
+                            && google_title.find(t.title.get_bytes(i)).is_some()
                         {
                             let entry = map.entry(fstr(&t.search_phrase, i)).or_insert_with(|| Acc23 {
                                 min_url: i,
@@ -636,17 +691,8 @@ pub fn run_query(q_id: usize, t: &HitTable) -> Result<String, String> {
                 .collect();
             matches.sort_by_key(|p| p.0);
             matches.truncate(10);
-            let rows: Vec<Vec<String>> = matches
-                .into_iter()
-                .map(|(_, i)| {
-                    vec![
-                        t.watch_id[i].to_string(),
-                        t.event_time[i].to_string(),
-                        t.url.get_str(i).to_string(),
-                    ]
-                })
-                .collect();
-            Ok(format_rows(&["WatchID", "EventTime", "URL"], &rows))
+            let indices: Vec<usize> = matches.into_iter().map(|(_, i)| i).collect();
+            crate::loader::read_full_rows_by_indices(std::path::Path::new("hits.parquet"), &indices)
         }
         25 => {
             let mut matches: Vec<(i64, usize)> = chunks_for(n)

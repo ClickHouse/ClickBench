@@ -153,6 +153,8 @@ fn read_i32_col(batch: &RecordBatch, idx: usize, out: &mut Vec<i32>) {
                 }),
         ),
         DataType::Int64 => out.extend(col.as_any().downcast_ref::<Int64Array>().unwrap().values().iter().map(|&v| v as i32)),
+        DataType::UInt16 => out.extend(col.as_any().downcast_ref::<UInt16Array>().unwrap().values().iter().map(|&v| v as i32)),
+        DataType::UInt32 => out.extend(col.as_any().downcast_ref::<UInt32Array>().unwrap().values().iter().map(|&v| v as i32)),
         DataType::Int16 => out.extend(col.as_any().downcast_ref::<Int16Array>().unwrap().values().iter().map(|&v| v as i32)),
         _ => panic!("Unsupported i32 column type: {:?}", col.data_type()),
     }
@@ -335,4 +337,44 @@ pub fn load_hits(path: &Path) -> Result<HitTable, Box<dyn std::error::Error + Se
     }
 
     Ok(table)
+}
+
+pub fn read_full_rows_by_indices(path: &Path, target_rows: &[usize]) -> Result<String, String> {
+    use arrow::util::display::array_value_to_string;
+    let file = File::open(path).map_err(|e| e.to_string())?;
+    let builder = ParquetRecordBatchReaderBuilder::try_new(file).map_err(|e| e.to_string())?;
+    let schema = builder.schema().clone();
+    let headers: Vec<String> = schema.fields().iter().map(|f| f.name().clone()).collect();
+    let reader = builder.with_batch_size(262_144).build().map_err(|e| e.to_string())?;
+
+    let mut found: Vec<(usize, Vec<String>)> = Vec::with_capacity(target_rows.len());
+    let mut row_offset = 0usize;
+    for batch_res in reader {
+        let batch = batch_res.map_err(|e| e.to_string())?;
+        let b_len = batch.num_rows();
+        let b_end = row_offset + b_len;
+        for (rank, &tr) in target_rows.iter().enumerate() {
+            if tr >= row_offset && tr < b_end {
+                let local_r = tr - row_offset;
+                let mut vals = Vec::with_capacity(batch.num_columns());
+                for c in 0..batch.num_columns() {
+                    let s = array_value_to_string(batch.column(c), local_r).unwrap_or_default();
+                    vals.push(s);
+                }
+                found.push((rank, vals));
+            }
+        }
+        row_offset = b_end;
+        if found.len() == target_rows.len() {
+            break;
+        }
+    }
+    found.sort_by_key(|p| p.0);
+    let mut out = headers.join("\t");
+    out.push('\n');
+    for (_, vals) in found {
+        out.push_str(&vals.join("\t"));
+        out.push('\n');
+    }
+    Ok(out)
 }
