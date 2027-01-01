@@ -1,10 +1,17 @@
 #!/bin/bash
 set -e -o pipefail
 
-# x86_64 or aarch64.
+# The release's binary for this machine, checked against its SHA-256: the files of a release can be replaced.
 if [ ! -x ./quickhouse ]; then
-    curl -fsSL --retry 10 --retry-delay 60 --retry-all-errors -o quickhouse \
+    case "$(uname -m)" in
+        x86_64) sha256=0749caeb47c2f0df1877b78935eedb962acba44dbfc5aa07584987a612afb2a2 ;;
+        aarch64) sha256=ccc8d5bd324f6677cfbf5869bee665e00eceef3c5a463caa9ac30afc86b4ae2e ;;
+        *) echo "Quickhouse has no binary for $(uname -m)" >&2; exit 1 ;;
+    esac
+    curl -fsSL --retry 10 --retry-delay 60 --retry-all-errors -o quickhouse.download \
         "https://github.com/jrdi/quickhouse/releases/download/v0.1.0/quickhouse-$(uname -m)"
+    echo "${sha256}  quickhouse.download" | sha256sum -c --quiet
+    mv quickhouse.download quickhouse
     chmod +x quickhouse
 fi
 
