@@ -1,0 +1,17 @@
+#!/bin/bash
+set -euo pipefail
+
+: "${BENCH_DATA_DIR:=/data/bluesky}"
+: "${BENCH_FILES:=1}"
+
+STAGE_DIR=$(mktemp -d /tmp/treedb-jsonbench-stage-XXXXXX)
+chmod 755 "$STAGE_DIR"
+trap 'rm -rf "$STAGE_DIR"' EXIT
+
+ls "${BENCH_DATA_DIR}"/file_*.json.gz | LC_ALL=C sort | head -n "${BENCH_FILES}" | while IFS= read -r file; do
+    ln -s "${file}" "${STAGE_DIR}/$(basename "${file}")"
+done
+
+psql -h 127.0.0.1 -p 5432 -U postgres -v ON_ERROR_STOP=1 -f ddl.sql
+psql -h 127.0.0.1 -p 5432 -U postgres -v ON_ERROR_STOP=1 \
+    -c "COPY bluesky FROM '${STAGE_DIR}/file_*.json.gz' (FORMAT ndjson, ON_ERROR ignore, COMPACT true);"
