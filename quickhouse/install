@@ -1,0 +1,15 @@
+#!/bin/bash
+set -e -o pipefail
+
+# x86_64 or aarch64.
+if [ ! -x ./quickhouse ]; then
+    curl -fsSL --retry 10 --retry-delay 60 --retry-all-errors -o quickhouse \
+        "https://github.com/jrdi/quickhouse/releases/download/v0.1.0/quickhouse-$(uname -m)"
+    chmod +x quickhouse
+fi
+
+# Only for its client: the server it installs is never started, and Quickhouse takes its port.
+if ! command -v clickhouse-client >/dev/null; then
+    curl -fsSL --retry 10 --retry-delay 60 --retry-all-errors https://clickhouse.com/ | sh
+    sudo ./clickhouse install --noninteractive
+fi
