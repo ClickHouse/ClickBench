@@ -66,6 +66,7 @@ impl StringCol {
     }
 }
 pub struct HitTable {
+    pub file_bytes: usize,
     pub num_rows: usize,
     pub watch_id: Vec<i64>,
     pub user_id: Vec<i64>,
@@ -97,7 +98,7 @@ pub struct HitTable {
 
 impl HitTable {
     pub fn estimated_bytes(&self) -> usize {
-        self.num_rows * (8 + 8 + 4 + 4 + 4 + 8 + 4 + 2 + 2 + 2 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 8 + 8)
+        self.file_bytes + self.num_rows * (8 + 8 + 4 + 4 + 4 + 8 + 4 + 2 + 2 + 2 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 8 + 8)
             + self.url.byte_size()
             + self.title.byte_size()
             + self.referer.byte_size()
@@ -256,6 +257,7 @@ fn read_str_col(batch: &RecordBatch, idx: usize, out: &mut StringCol, domain_out
 }
 
 pub fn load_hits(path: &Path) -> Result<HitTable, Box<dyn std::error::Error + Send + Sync>> {
+    let file_bytes = std::fs::metadata(path)?.len() as usize;
     let file = File::open(path)?;
     let builder = ParquetRecordBatchReaderBuilder::try_new(file)?;
     let total_rows = builder.metadata().file_metadata().num_rows() as usize;
@@ -276,6 +278,7 @@ pub fn load_hits(path: &Path) -> Result<HitTable, Box<dyn std::error::Error + Se
     let reader = builder.with_projection(mask).with_batch_size(262_144).build()?;
 
     let mut table = HitTable {
+        file_bytes,
         num_rows: 0,
         watch_id: Vec::with_capacity(total_rows),
         user_id: Vec::with_capacity(total_rows),

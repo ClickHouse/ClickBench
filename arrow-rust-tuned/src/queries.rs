@@ -463,14 +463,24 @@ pub fn run_query(q_id: usize, t: &HitTable) -> Result<String, String> {
             Ok(format_rows(&["UserID", "SearchPhrase", "count"], &rows))
         }
         18 => {
-            let mut map: HashMap<(i64, FastStr<'_>), u64, RandomState> = HashMap::with_hasher(RandomState::new());
-            for i in 0..n {
-                *map.entry((t.user_id[i], fstr(&t.search_phrase, i))).or_insert(0) += 1;
-                if map.len() >= 10 {
-                    break;
+            let locals: Vec<HashMap<(i64, FastStr<'_>), u64, RandomState>> = chunks_for(n)
+                .into_par_iter()
+                .map(|c| {
+                    let (s, e) = chunk_bounds(c, n);
+                    let mut map: HashMap<(i64, FastStr<'_>), u64, RandomState> = HashMap::with_hasher(RandomState::new());
+                    for i in s..e {
+                        *map.entry((t.user_id[i], fstr(&t.search_phrase, i))).or_insert(0) += 1;
+                    }
+                    map
+                })
+                .collect();
+            let mut global: HashMap<(i64, FastStr<'_>), u64, RandomState> = HashMap::with_hasher(RandomState::new());
+            for m in locals {
+                for (k, v) in m {
+                    *global.entry(k).or_insert(0) += v;
                 }
             }
-            let rows: Vec<Vec<String>> = map
+            let rows: Vec<Vec<String>> = global
                 .into_iter()
                 .take(10)
                 .map(|((u, sp), v)| vec![u.to_string(), unsafe { std::str::from_utf8_unchecked(sp.0) }.to_string(), v.to_string()])
