@@ -4,7 +4,6 @@ use hashbrown::{HashMap, HashSet};
 use memchr::memmem::Finder;
 use rayon::prelude::*;
 use std::cmp::Reverse;
-use std::fmt::Write;
 
 const CHUNK_SIZE: usize = 262_144;
 
