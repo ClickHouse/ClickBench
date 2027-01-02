@@ -772,7 +772,7 @@ pub fn run_query(q_id: usize, t: &HitTable) -> Result<String, String> {
                     for i in s..e {
                         if !t.search_phrase.is_empty_at(i) {
                             let cand = (t.event_time[i], i);
-                            let better = match local.last() {
+                            let better = local.len() < 10 || match local.last() {
                                 None => true,
                                 Some(&(lt, li)) => {
                                     cand.0 < lt
