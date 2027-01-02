@@ -1,5 +1,6 @@
 # ByteVerity MDM v6.0 (`v6.0-m4.2.6`)
 
+- **Company:** Byteverity Technologies Private Limited (registered in Noida, Uttar Pradesh, India) — https://www.byteverity.com
 - **Product Website:** https://byteverity.github.io/byteverity-mdm/
 - **Documentation:** https://byteverity.github.io/byteverity-mdm/docs/
 - **SQL Dialect Reference:** https://byteverity.github.io/byteverity-mdm/docs/sql-reference.md
@@ -75,4 +76,4 @@ cd byteverity-mdm
 
 ## Licence
 
-ByteVerity MDM binaries are proprietary evaluation software governed by the [ByteVerity Software & Evaluation Licence v1.0](https://byteverity.github.io/byteverity-mdm/license.html) (summarized in [`LICENSE-BENCHMARKING.md`](./LICENSE-BENCHMARKING.md)), which covers v6.0-m4.2 maintenance releases and permits public benchmarking, external behavioral inspection, and unrestricted honest publication including criticism. All scripts and SQL files in this directory are MIT-licensed.
+ByteVerity MDM binaries are proprietary evaluation software by **Byteverity Technologies Private Limited** (registered in Noida, Uttar Pradesh, India; https://www.byteverity.com), governed by the [ByteVerity Software & Evaluation Licence v1.0](https://byteverity.github.io/byteverity-mdm/license.html) (summarized in [`LICENSE-BENCHMARKING.md`](./LICENSE-BENCHMARKING.md)), which covers v6.0-m4.2 maintenance releases and permits public benchmarking, external behavioral inspection, and unrestricted honest publication including criticism. All scripts and SQL files in this directory are MIT-licensed.
