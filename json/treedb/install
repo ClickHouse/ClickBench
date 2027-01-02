@@ -1,0 +1,119 @@
+#!/bin/bash
+set -euo pipefail
+
+# Defensive HOME/GOPATH/GOCACHE exports: cloud-init runs scripts as root without HOME set.
+HOME="${HOME:-/root}"
+GOPATH="${GOPATH:-$HOME/go}"
+GOCACHE="${GOCACHE:-$HOME/.cache/go-build}"
+export HOME GOPATH GOCACHE
+export DEBIAN_FRONTEND=noninteractive
+
+sudo apt-get update -qq
+sudo apt-get install -y -qq postgresql-client curl ca-certificates git jq
+
+ARCH=$(dpkg --print-architecture)
+GO_VERSION="1.26.12"
+case "$ARCH" in
+    amd64) GO_SHA256="625e6b3f7170876645a980a9c5813c1bba8b3182ba2d06f002b8dcbb599b9f1f" ;;
+    arm64) GO_SHA256="f9d17b1a3568a74cf5ff519f43de64dd6b90460fb0fc875324b3df8aba991428" ;;
+    *) echo "Unsupported architecture: $ARCH" >&2; exit 1 ;;
+esac
+
+if ! /usr/local/go/bin/go version 2>/dev/null | grep -q "go${GO_VERSION} "; then
+    GO_TARBALL="/tmp/go${GO_VERSION}.linux-${ARCH}.tar.gz"
+    curl -fsSL "https://go.dev/dl/go${GO_VERSION}.linux-${ARCH}.tar.gz" -o "$GO_TARBALL"
+    echo "${GO_SHA256}  ${GO_TARBALL}" | sha256sum -c -
+    sudo rm -rf /usr/local/go
+    sudo tar -C /usr/local -xzf "$GO_TARBALL"
+    rm -f "$GO_TARBALL"
+fi
+export PATH="/usr/local/go/bin:$PATH"
+
+MEM_KB=$(awk '/^MemTotal:/ {print $2}' /proc/meminfo)
+
+TREEDB_COMMIT="112c58b1709cd9426c2b5988430607a0d2206e4b"
+BUILD_DIR=$(mktemp -d /tmp/treedb-src-XXXXXX)
+trap 'rm -rf "$BUILD_DIR"' EXIT
+
+git init -q "$BUILD_DIR"
+git -C "$BUILD_DIR" remote add origin https://github.com/tree-db/treedb.git
+git -C "$BUILD_DIR" fetch -q --depth 1 origin "$TREEDB_COMMIT"
+git -C "$BUILD_DIR" checkout -q FETCH_HEAD
+ACTUAL_COMMIT=$(git -C "$BUILD_DIR" rev-parse HEAD)
+[ "$ACTUAL_COMMIT" = "$TREEDB_COMMIT" ] || { echo "commit mismatch: got $ACTUAL_COMMIT, want $TREEDB_COMMIT" >&2; exit 1; }
+
+git -C "$BUILD_DIR" rev-parse --short=12 HEAD | sudo tee /etc/treedb-version >/dev/null
+
+mkdir -p "$GOPATH" "$GOCACHE"
+(
+    cd "$BUILD_DIR"
+    if [ "$MEM_KB" -lt 7340032 ]; then
+        BUILD_SWAP=""
+        if [ "$MEM_KB" -lt 4194304 ] && [ "$(swapon --noheadings --show | wc -l)" -eq 0 ]; then
+            BUILD_SWAP="/var/tmp/treedb-build-swapfile"
+            sudo fallocate -l 4G "$BUILD_SWAP"
+            sudo chmod 600 "$BUILD_SWAP"
+            sudo mkswap "$BUILD_SWAP" >/dev/null
+            sudo swapon "$BUILD_SWAP"
+            trap 'if [ -n "${BUILD_SWAP:-}" ]; then sudo swapoff "$BUILD_SWAP" 2>/dev/null || true; sudo rm -f "$BUILD_SWAP"; fi' EXIT
+        fi
+        GOGC=20 GOMAXPROCS=1 CGO_ENABLED=0 \
+            go build -p 1 -gcflags="all=-c=1 -dwarf=false" -trimpath -ldflags "-s -w" -o "$BUILD_DIR/treedb-pgwire" ./cmd/treedb-pgwire
+        if [ -n "$BUILD_SWAP" ]; then
+            sudo swapoff "$BUILD_SWAP"
+            sudo rm -f "$BUILD_SWAP"
+            BUILD_SWAP=""
+        fi
+    else
+        CGO_ENABLED=0 \
+            go build -trimpath -ldflags "-s -w" -o "$BUILD_DIR/treedb-pgwire" ./cmd/treedb-pgwire
+    fi
+)
+sudo install -m 0755 "$BUILD_DIR/treedb-pgwire" /usr/local/bin/treedb-pgwire
+go clean -modcache -cache
+
+sudo mkdir -p /var/lib/treedb
+sudo chmod 755 /var/lib/treedb
+
+if [ "$MEM_KB" -lt 3670016 ]; then
+    MAX_MEM_BYTES=805306368
+elif [ "$MEM_KB" -lt 7340032 ]; then
+    MAX_MEM_BYTES=1288490188
+elif [ "$MEM_KB" -lt 14680064 ]; then
+    MAX_MEM_BYTES=1717986918
+else
+    MAX_MEM_BYTES=$(( MEM_KB * 1024 / 6 ))
+    if [ "$MAX_MEM_BYTES" -lt 2684354560 ]; then
+        MAX_MEM_BYTES=2684354560
+    elif [ "$MAX_MEM_BYTES" -gt 19327352832 ]; then
+        MAX_MEM_BYTES=19327352832
+    fi
+fi
+
+sudo tee /etc/systemd/system/treedb-pgwire.service >/dev/null <<UNIT
+[Unit]
+Description=TreeDB PGWire Server (ClickBench JSON)
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/treedb-pgwire \
+  -dir /var/lib/treedb \
+  -network tcp \
+  -addr 127.0.0.1:5432 \
+  -durability durable \
+  -default-engine column \
+  -compression-profile auto \
+  -allow-copy-from-file \
+  -max-memory-bytes ${MAX_MEM_BYTES}
+LimitNOFILE=1048576
+KillSignal=SIGTERM
+TimeoutStopSec=120
+Restart=no
+StandardOutput=append:/var/log/treedb-pgwire.log
+StandardError=append:/var/log/treedb-pgwire.log
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+sudo systemctl daemon-reload
