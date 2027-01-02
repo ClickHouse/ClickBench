@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+set -euo pipefail
+UPSERTCH_BINARY="${UPSERTCH_BINARY:-$PWD/upsertch-bin/upsertch}"
+UPSERTCH_RUN_DIR="${UPSERTCH_RUN_DIR:-$PWD/run}"
+cd "$UPSERTCH_RUN_DIR"
+if [[ -f server.pid ]] && kill -0 "$(cat server.pid)" 2>/dev/null; then exit 0; fi
+export CLICKHOUSE_WATCHDOG_ENABLE=0
+cpus=$(python3 -c 'import os; print(",".join(map(str, sorted(os.sched_getaffinity(0))[:16])))')
+nohup taskset -c "$cpus" "$UPSERTCH_BINARY" server --config-file "$UPSERTCH_RUN_DIR/config.xml" >"$UPSERTCH_RUN_DIR/server-console.log" 2>&1 </dev/null &
+echo "$!" > server.pid
